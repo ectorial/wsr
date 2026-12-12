@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 
 use wsr_cli::{OutputFormat, RunArgs};
@@ -19,7 +19,37 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
             && matches!(args.format, OutputFormat::Human),
         "wsr run: --dry-run does not support --event, --verbose, --yes or --format gha"
     );
-    super::inspect::report(file, "run", preview)
+    let job = args.job;
+    super::inspect::report(file, "run", |mut summary| {
+        if let Some(id) = job {
+            select(&mut summary, &id).map_err(|error| {
+                anyhow::anyhow!(super::inspect::escape_unprintable(&format!(
+                    "wsr run: {}: {error}",
+                    file.display()
+                )))
+            })?;
+        }
+        preview(summary)
+    })
+}
+
+/// Keep only the exact (case-sensitive) job and its transitive needs, keeping summary order.
+fn select(summary: &mut WorkflowSummary, id: &str) -> anyhow::Result<()> {
+    let needs: BTreeMap<&str, &[String]> = summary
+        .jobs
+        .iter()
+        .map(|job| (job.id.as_str(), job.needs.as_slice()))
+        .collect();
+    anyhow::ensure!(needs.contains_key(id), "unknown job '{id}'");
+    let mut selected = BTreeSet::new();
+    let mut pending = vec![id.to_owned()];
+    while let Some(next) = pending.pop() {
+        if selected.insert(next.clone()) {
+            pending.extend(needs[next.as_str()].iter().cloned());
+        }
+    }
+    summary.jobs.retain(|job| selected.contains(&job.id));
+    Ok(())
 }
 
 fn preview(summary: WorkflowSummary) -> anyhow::Result<String> {

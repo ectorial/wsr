@@ -24,7 +24,7 @@ Help and root version reporting exit with code 0 and write to stdout. Invalid sy
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.
 
-`run` defines an optional file and `--event`, `--dry-run`, `--verbose`, `--yes`, and `--format`.
+`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
@@ -33,7 +33,9 @@ retain order and repetitions. This is not a schedule. Each job flags unevaluated
 whole-strategy expressions, matrices and reusable calls. The same source validation and size warning as inspection apply. No repository
 configuration, provider bootstrap or execution is involved. Preview requires an explicit file
 and rejects `--event`, `--verbose`, `--yes` and `--format gha` before reading it. `--yes` does
-not grant access. Help text can be inspected with `cargo run -p wsr -- --help`.
+not grant access. `--job ID` requires `--dry-run` (Clap exits 2 otherwise) and limits the preview to
+the exact, case-sensitive job and its transitive `needs`, in the same order with the same flags.
+The whole workflow is validated first; an unknown ID fails with an escaped diagnostic before stdout. Help text can be inspected with `cargo run -p wsr -- --help`.
 
 ## Static workflow inspection
 

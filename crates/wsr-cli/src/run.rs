@@ -17,6 +17,10 @@ pub struct RunArgs {
     #[arg(long)]
     pub dry_run: bool,
 
+    /// Limit the preview to one exact job ID and its transitive needs
+    #[arg(long, value_name = "ID", requires = "dry_run")]
+    pub job: Option<String>,
+
     /// Request detailed diagnostics (not implemented yet)
     #[arg(long)]
     pub verbose: bool,

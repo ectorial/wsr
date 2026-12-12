@@ -96,7 +96,14 @@ fn help_and_version_succeed_without_operational_output() {
             assert!(help.contains("not implemented yet"), "{args:?}");
         }
         if args == ["run", "--help"] {
-            for flag in ["--event", "--dry-run", "--verbose", "--yes", "--format"] {
+            for flag in [
+                "--event",
+                "--dry-run",
+                "--job",
+                "--verbose",
+                "--yes",
+                "--format",
+            ] {
                 assert!(help.contains(flag), "missing {flag} in run help");
             }
             assert!(help.contains("human") && help.contains("gha"));
@@ -277,4 +284,121 @@ jobs:
     let output = invoke(&["run", "--dry-run", "flow.yml"], dir.path());
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(String::from_utf8(output.stdout).unwrap().ends_with("build: needs [] (unevaluated: condition, matrix)\ncall: needs [build] (unevaluated: call)\n"));
+}
+
+#[test]
+fn dry_run_job_selects_exact_id_and_transitive_needs_in_preview_order() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  deploy:
+    needs: [left, right, left]
+    if: 'false'
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  unrelated:
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  left:
+    needs: base
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  right:
+    needs: [base]
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  base:
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  deployment:
+    needs: unrelated
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+"#,
+    )
+    .unwrap();
+    let output = invoke(
+        &["run", "flow.yml", "--dry-run", "--job", "deploy"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nbase: needs []\nleft: needs [base]\nright: needs [base]\ndeploy: needs [left, right, left] (unevaluated: condition)\n"
+    );
+    let leaf = invoke(
+        &["run", "--dry-run", "--job", "base", "flow.yml"],
+        dir.path(),
+    );
+    assert_eq!(leaf.status.code(), Some(0), "{leaf:?}");
+    assert!(
+        String::from_utf8(leaf.stdout)
+            .unwrap()
+            .ends_with("call resolution)\nbase: needs []\n")
+    );
+    assert!(!dir.path().join("marker").exists());
+}
+
+#[test]
+fn dry_run_job_rejects_unknown_id_and_invalid_workflow_before_stdout() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        "on: push\njobs:\n  build: {runs-on: ubuntu-latest, steps: [{run: echo}]}\n",
+    )
+    .unwrap();
+    for id in ["Build", "missing\u{1b}[31m\u{202e}"] {
+        let output = invoke(&["run", "flow.yml", "--dry-run", "--job", id], dir.path());
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            !stderr.contains('\u{1b}') && !stderr.contains('\u{202e}'),
+            "{stderr:?}"
+        );
+        assert!(
+            stderr.starts_with("error: wsr run: flow.yml: unknown job '"),
+            "{stderr:?}"
+        );
+    }
+    let output = invoke(
+        &["run", "flow.yml", "--dry-run", "--job", "Build"],
+        dir.path(),
+    );
+    assert_eq!(
+        output.stderr,
+        b"error: wsr run: flow.yml: unknown job 'Build'\n"
+    );
+    fs::write(
+        dir.path().join("bad.yml"),
+        "on: push\njobs:\n  build: {runs-on: ubuntu-latest, steps: [{run: echo}]}\n  other: {needs: missing, runs-on: ubuntu-latest, steps: [{run: echo}]}\n",
+    )
+    .unwrap();
+    let output = invoke(
+        &["run", "bad.yml", "--dry-run", "--job", "build"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("wsr run: bad.yml: jobs.other.needs: unknown job 'missing'")
+    );
+}
+
+#[test]
+fn job_selection_requires_dry_run() {
+    let dir = tempfile::tempdir().unwrap();
+    for args in [
+        &["run", "flow.yml", "--job", "build"][..],
+        &["run", "--job"][..],
+    ] {
+        let output = invoke(args, dir.path());
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&output.stderr).starts_with("error: wsr "));
+    }
 }
