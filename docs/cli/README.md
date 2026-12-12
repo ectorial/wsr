@@ -14,8 +14,8 @@ flowchart LR
 `list`, `inspect`, `cache`, `hook`, and `status`. These cover eleven operational leaf paths,
 including `cache list/verify/purge` and `hook install/remove`.
 
-The ten remaining placeholder leaves write `error: wsr <command>: not implemented yet` followed by a newline
-to stderr, leaves stdout empty, and exits with code 1. The command name includes the nested
+Plain `run` and nine other placeholder leaves write `error: wsr <command>: not implemented yet` followed by a newline
+to stderr, leave stdout empty, and exit with code 1. The command name includes the nested
 leaf, such as `wsr cache verify`. Those placeholders open no workflow file and initialize no configuration, hook, cache,
 service, provider, or execution backend. Supplied nonexistent paths reach the same placeholder.
 `inspect` instead implements the bounded source-inspection contract below.
@@ -26,7 +26,13 @@ diagnostics or usage/help to stderr.
 
 `run` defines an optional file and `--event`, `--dry-run`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
-These are parsed arguments, not implemented execution/planning/reporting behavior. `--yes` does
+Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
+Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
+Each completed listing appends newly ready dependents in identifier order. Declared `needs`
+retain order and repetitions. This is not a schedule. Each job flags unevaluated job or step conditions,
+whole-strategy expressions, matrices and reusable calls. The same source validation and size warning as inspection apply. No repository
+configuration, provider bootstrap or execution is involved. Preview requires an explicit file
+and rejects `--event`, `--verbose`, `--yes` and `--format gha` before reading it. `--yes` does
 not grant access. Help text can be inspected with `cargo run -p wsr -- --help`.
 
 ## Static workflow inspection

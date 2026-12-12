@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Preview job dependencies
+
+- Run `wsr run .github/workflows/example-shell.yml --dry-run` to list jobs after their
+  prerequisites. The preview reads only the specified workflow and never runs its steps.
+
 ### Inspect GitHub Actions workflows locally
 
 - Run `wsr inspect <file>` to check supported triggers, job dependencies, runner selectors,

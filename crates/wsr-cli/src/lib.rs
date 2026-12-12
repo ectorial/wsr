@@ -35,7 +35,7 @@ pub use run::{OutputFormat, RunArgs};
 #[command(
     name = "wsr",
     about = "A pre-alpha local CI CLI scaffold",
-    after_help = "Inspect supports static workflow summaries. Other operational commands are not implemented yet.",
+    after_help = "Inspect summarizes workflows. Run --dry-run previews static dependencies. Other operational commands are not implemented yet.",
     version,
     arg_required_else_help = true
 )]
@@ -50,7 +50,7 @@ pub enum Cmd {
     /// Set up a repository (not implemented yet)
     Init,
 
-    /// Run workflows locally (not implemented yet)
+    /// Preview dependencies with --dry-run (execution not implemented yet)
     Run(RunArgs),
 
     /// Manage workflow watching (not implemented yet)

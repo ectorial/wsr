@@ -19,7 +19,7 @@ flowchart LR
 
 This is the authoritative product decision record. Accepted decisions describe planned behavior,
 not implemented features. The current checkout is a CLI/workspace scaffold: `inspect` is
-implemented as static workflow inspection (D-031) and the other command handlers remain placeholders. Substantial prototype work remains in a local stash, separately from current
+implemented as static workflow inspection (D-031) and `run --dry-run` previews static dependencies (D-035). Substantial prototype work remains in a local stash, separately from current
 source and completion accounting.
 
 Use [ARCHITECTURE.md](architecture.md) for source inventory and target boundaries,
