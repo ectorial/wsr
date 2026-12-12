@@ -1,5 +1,7 @@
 # Permissions iteration: requested `GITHUB_TOKEN` permissions (backlog B-3)
 
+<!-- {% raw %} -->
+
 Status: **delivered on merge of its PR**, branch `feat/inspect-permissions` from `319fc07` (Schedule A).
 Implemented by Claude (claude-opus-5-5); cross-reviewed by Codex gpt-6.1-sol (high). Evidence lives in
 the [checkpoint](inspection-progress.md).
@@ -48,3 +50,5 @@ unevaluated expression that the field does not allow, also `Invalid`.
 Files: `crates/wsr-gha/src/{lib.rs,permissions.rs}`, `crates/wsr-types/src/inspection.rs`,
 `crates/wsr/src/commands/inspect.rs`, `crates/wsr/tests/inspection.rs`, `crates/wsr-gha/tests/`,
 `docs/cli/README.md`.
+
+<!-- {% endraw %} -->

@@ -1,5 +1,7 @@
 # Worker contracts and checkpoints
 
+<!-- {% raw %} -->
+
 The owner resumed Java E2E on December 12, 2026 as an integration milestone for the
 implementation loop. Start with the static dependency preview, then validated planning and
 isolated Linux execution. Recheck the Java fixture before using it. The inspection backlog
@@ -58,3 +60,5 @@ Keep these paths stable for saved external prompts. A future schedule must be re
 current owner instructions and [project decisions](../context/decisions.md); historical model,
 branch and command records are not live configuration. Completed records belong in the
 [archive](../archive/README.md), while current test evidence belongs in [coverage](../testing/coverage.md).
+
+<!-- {% endraw %} -->

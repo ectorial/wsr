@@ -1,5 +1,7 @@
 # Name and runner expression iteration: job/step `name` and `runs-on` (backlog B-24)
 
+<!-- {% raw %} -->
+
 Status: **delivered on merge of its PR**, branch `feat/b24-name-runs-on-expressions` from `4136fab`
 (Schedule A). Implemented by Claude
 (claude-opus-5-5, burn mode; `wsr-types` fields under D-033); cross-reviewed by Codex gpt-6.1-sol
@@ -25,3 +27,5 @@ stay `Unsupported` (B-13); runner-selector mappings stay `Unsupported`. No runne
 `crates/wsr-gha/tests/name_runner_expressions.rs` and a CLI golden with hostile text and an
 `executed` sentinel. Expected red: `expression is unevaluated; dynamic inspection is not supported yet`
 (`Unsupported`) at `jobs.a.name`.
+
+<!-- {% endraw %} -->

@@ -1,5 +1,7 @@
 # wsr redesign plan
 
+<!-- {% raw %} -->
+
 ```mermaid
 flowchart LR
     D[Accepted decisions] --> S[Subsystem contracts]
@@ -818,3 +820,5 @@ To be written only after the architecture decisions above are resolved.
 Before this plan becomes implementation-ready, it will be checked for hidden assumptions,
 contradictions, underspecified interfaces, infeasible compatibility claims, and whether a fresh
 implementation agent can identify the first vertical slice without conversational context.
+
+<!-- {% endraw %} -->

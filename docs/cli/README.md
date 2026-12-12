@@ -1,5 +1,7 @@
 # CLI
 
+<!-- {% raw %} -->
+
 ```mermaid
 flowchart LR
     U[Invocation] --> C[Configuration and pins]
@@ -622,3 +624,5 @@ unsupported at any depth. Matrix keys repeated ignoring case are invalid at the 
 keys containing `${{` are not compared. Matrices whose decoded nodes together cost more than twice the workflow source size (aliases
 repeating them) are unsupported and not rendered; a literal matrix is inspected at any size (B-32). See the
 [category record](../implementation/inspection-job-strategy.md).
+
+<!-- {% endraw %} -->

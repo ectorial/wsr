@@ -1,5 +1,7 @@
 # wsr implementation status
 
+<!-- {% raw %} -->
+
 ```mermaid
 flowchart LR
     D[Planned contract] --> T[Behavioral test]
@@ -174,3 +176,5 @@ The local July 29 stash contains inspection/planning, snapshots/evidence, a deve
 backend, and GitHub adapter work. The audit counted 29 test bodies but did not run them. These
 features stay unchecked above until recovered, reconciled, tested, and present in the working implementation.
 The original stash identity and recovery rules are recorded in [ARCHITECTURE.md](architecture.md).
+
+<!-- {% endraw %} -->

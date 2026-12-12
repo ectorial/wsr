@@ -1,5 +1,7 @@
 # Inspection backlog
 
+<!-- {% raw %} -->
+
 Ready slices for Schedule A, in order. Schedule B appends; Schedule A owns entries once started and
 marks them delivered with PR/commit. Every slice follows the
 [TDD contract](../testing/strategy.md#11-tdd-and-agent-implementation-contract), keeps stdout empty
@@ -517,3 +519,5 @@ Schedule A takes only ready slices.
 - Expected red (live probe): ``on.pull_request.types: unsupported field `types`; this field is not inspected yet``.
 - Files: `crates/wsr-gha/src/dispatch.rs`, trigger types, renderer, tests, docs.
 - Relies on: D-031, D-033.
+
+<!-- {% endraw %} -->
