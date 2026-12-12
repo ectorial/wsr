@@ -118,6 +118,11 @@ for delivery gates.
 - [x] `run --dry-run --job ID` limits that preview to the exact job and its transitive needs. CLI tests cover diamond and repeated needs, preserved order and flags, case-sensitive and escaped unknown IDs, whole-workflow validation and the `--dry-run` requirement. No execution.
 - [x] Static `run --dry-run --layers` groups jobs by dependency depth. CLI tests cover
   parallel roots, unequal paths, repeated edges, annotations and `--job` filtering.
+- [x] Opt-in `run --dry-run --check-linux` static runner-label preflight (D-020/D-035) for
+  exact scalar `ubuntu-latest`, `ubuntu-24.04` and `ubuntu-22.04`. CLI tests cover selected
+  job and needs, unselected jobs, whole-workflow validation, refusal of lists, selectors,
+  expressions, calls, macOS, Windows and unknown labels, and the `--dry-run` requirement.
+  Label-only: no CPU, image, VM or execution evidence.
 - [x] Typed CLI argument definitions, help/version, command dispatch, and consistent placeholder diagnostics/exit codes.
 - [x] CLI parser/executable contract tests and smoke coverage of all eleven operational command paths.
 - [x] Early serializable types, legacy provider trait, and errors.

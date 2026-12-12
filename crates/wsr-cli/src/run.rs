@@ -25,6 +25,10 @@ pub struct RunArgs {
     #[arg(long, requires = "dry_run")]
     pub layers: bool,
 
+    /// Fail unless every previewed job uses a recognized static Linux label (no execution)
+    #[arg(long, requires = "dry_run")]
+    pub check_linux: bool,
+
     /// Request detailed diagnostics (not implemented yet)
     #[arg(long)]
     pub verbose: bool,

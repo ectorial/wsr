@@ -443,3 +443,178 @@ jobs:
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
 }
+
+const LINUX_CHECK_HEADER: &str = "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nLinux runner check: static labels only (ubuntu-latest, ubuntu-24.04, ubuntu-22.04); no CPU, image, VM or execution guarantee\n";
+
+#[test]
+fn dry_run_check_linux_accepts_recognized_labels_for_selected_job_and_needs() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  deploy: {needs: [base, test], runs-on: ubuntu-22.04, steps: [{run: 'touch marker'}]}
+  base: {runs-on: ubuntu-latest, steps: [{run: 'touch marker'}]}
+  test: {needs: base, runs-on: ubuntu-24.04, steps: [{run: 'touch marker'}]}
+  mac: {runs-on: macos-latest, steps: [{run: 'touch marker'}]}
+"#,
+    )
+    .unwrap();
+    let output = invoke(
+        &[
+            "run",
+            "flow.yml",
+            "--dry-run",
+            "--check-linux",
+            "--job",
+            "deploy",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "{LINUX_CHECK_HEADER}base: needs []\ntest: needs [base]\ndeploy: needs [base, test]\n"
+        )
+    );
+    // Without the flag, existing behavior is unchanged even for non-Linux jobs.
+    let output = invoke(&["run", "flow.yml", "--dry-run"], dir.path());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(!String::from_utf8(output.stdout).unwrap().contains("Linux"));
+    assert!(!dir.path().join("marker").exists());
+}
+
+#[test]
+fn dry_run_check_linux_rejects_unsupported_runners_per_job_before_stdout() {
+    let dir = tempfile::tempdir().unwrap();
+    let cases = [
+        ("runs-on: macos-latest", "requests macOS"),
+        ("runs-on: windows-2022", "requests Windows"),
+        ("runs-on: windowsill", "uses an unrecognized runner label"),
+        ("runs-on: macosxcustom", "uses an unrecognized runner label"),
+        (
+            "runs-on: {labels: ubuntu-latest}",
+            "uses a runner label mapping",
+        ),
+        ("runs-on: self-hosted", "uses an unrecognized runner label"),
+        (
+            "runs-on: Ubuntu-Latest",
+            "uses an unrecognized runner label",
+        ),
+        ("runs-on: [ubuntu-latest]", "uses a runner label list"),
+        ("runs-on: {group: linux}", "uses a runner group selector"),
+        (
+            "runs-on: '${{ matrix.os }}'",
+            "uses a dynamic runner selector",
+        ),
+        (
+            "runs-on: ['${{ inputs.os }}']",
+            "uses a dynamic runner selector",
+        ),
+        (
+            "uses: ./.github/workflows/other.yml",
+            "is a reusable workflow call",
+        ),
+    ];
+    for (runner, reason) in cases {
+        let steps = if runner.starts_with("uses") {
+            ""
+        } else {
+            "    steps: [{run: echo}]\n"
+        };
+        fs::write(
+            dir.path().join("flow.yml"),
+            format!(
+                "on: push\njobs:\n  base:\n    {runner}\n{steps}  ok: {{needs: base, runs-on: ubuntu-latest, steps: [{{run: echo}}]}}\n"
+            ),
+        )
+        .unwrap();
+        let output = invoke(
+            &[
+                "run",
+                "flow.yml",
+                "--dry-run",
+                "--check-linux",
+                "--job",
+                "ok",
+            ],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(1), "{runner}: {output:?}");
+        assert!(output.stdout.is_empty(), "{runner}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            stderr,
+            format!(
+                "error: wsr run: flow.yml: job 'base' {reason}; --check-linux recognizes only runs-on: ubuntu-latest, ubuntu-24.04 or ubuntu-22.04\n"
+            ),
+            "{runner}"
+        );
+        assert!(!stderr.contains("${{"), "{runner}");
+    }
+}
+
+#[test]
+fn dry_run_check_linux_ignores_unselected_jobs_but_validates_whole_workflow() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        "on: push\njobs:\n  ok: {runs-on: ubuntu-latest, steps: [{run: echo}]}\n  mac: {runs-on: macos-latest, steps: [{run: echo}]}\n",
+    )
+    .unwrap();
+    let output = invoke(
+        &[
+            "run",
+            "flow.yml",
+            "--dry-run",
+            "--check-linux",
+            "--job",
+            "ok",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{LINUX_CHECK_HEADER}ok: needs []\n")
+    );
+    let output = invoke(
+        &["run", "flow.yml", "--dry-run", "--check-linux"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    fs::write(
+        dir.path().join("bad.yml"),
+        "on: push\njobs:\n  ok: {runs-on: ubuntu-latest, steps: [{run: echo}]}\n  other: {needs: missing, runs-on: ubuntu-latest, steps: [{run: echo}]}\n",
+    )
+    .unwrap();
+    let output = invoke(
+        &[
+            "run",
+            "bad.yml",
+            "--dry-run",
+            "--check-linux",
+            "--job",
+            "ok",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("wsr run: bad.yml: jobs.other.needs: unknown job 'missing'")
+    );
+}
+
+#[test]
+fn check_linux_requires_dry_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = invoke(&["run", "flow.yml", "--check-linux"], dir.path());
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}
