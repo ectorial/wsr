@@ -1,7 +1,9 @@
 # Worker contracts and checkpoints
 
-Java E2E implementation is **paused**. Read the current checkpoint before historical next actions.
-Moving or indexing these documents does not resume the worker or create a schedule.
+The owner resumed Java E2E on December 12, 2026 as an integration milestone for the
+implementation loop. Start with the static dependency preview, then validated planning and
+isolated Linux execution. Recheck the Java fixture before using it. The inspection backlog
+is historical input and its exhaustion does not pause delivery.
 
 | Document | Owns |
 | --- | --- |
@@ -50,7 +52,7 @@ Moving or indexing these documents does not resume the worker or create a schedu
 | [Step identity iteration](inspection-step-identities.md) | Authorized explicit step-ID inspection slice and usage-aware continuity considerations |
 | [Proposed beta dependencies](beta-dependencies.md) | Feature prerequisites and proposed beta gates; only inspection is currently authorized |
 | [Java E2E contract](java-e2e.md) | Historical authorized scope, prerequisites, bounded TDD loop and acceptance gates |
-| [Java progress](java-progress.md) | Current hold, pinned source identities, dated preparation evidence and remaining work |
+| [Java progress](java-progress.md) | Historical hold, pinned source identities, dated preparation evidence and remaining work |
 
 Keep these paths stable for saved external prompts. A future schedule must be reconciled with
 current owner instructions and [project decisions](../context/decisions.md); historical model,

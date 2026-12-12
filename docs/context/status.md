@@ -125,7 +125,7 @@ Bun is now the intended GHA JavaScript compatibility runtime; this adds no imple
 
 ## Not implemented in the current checkout
 
-- [ ] Complete inspection milestone: richer source forms and diagnostics.
+- [ ] Extend the field inventory and diagnostics beyond closed Gate 1a (D-035).
 - [ ] Functional planning and executable canonical workflow compilation.
 - [ ] Repository setup, configuration loading/generation, and provider bootstrap/pinning.
 - [ ] Signed Component Model provider execution and canonical expression lowering.
