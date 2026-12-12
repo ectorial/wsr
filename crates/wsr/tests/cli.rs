@@ -46,7 +46,6 @@ fn valid_options_and_nonexistent_paths_still_reach_placeholders() {
     let directory = tempfile::tempdir().unwrap();
     for (args, command) in [
         (&["run", "missing.yml"][..], "run"),
-        (&["run", "--dry-run", "--yes", "--format", "gha"][..], "run"),
         (
             &[
                 "run",
@@ -172,20 +171,31 @@ fn operational_commands_leave_repository_sentinels_untouched() {
     let mut before = BTreeMap::new();
     snapshot(root, root, &mut before);
     let mut cases = LEAVES.to_vec();
-    cases.extend([
-        (
-            &[
-                "run",
-                "workflow.yml",
-                "--dry-run",
-                "--yes",
-                "--format",
-                "gha",
-            ][..],
-            "run",
-        ),
-        (&["daemon", "--install"][..], "daemon"),
-    ]);
+    cases.push((&["daemon", "--install"][..], "daemon"));
+    for flags in [
+        &["--yes"][..],
+        &["--format", "gha"],
+        &["--event", "push"],
+        &["--verbose"],
+        &["--yes", "--format", "gha"],
+    ] {
+        let mut args = vec!["run", "workflow.yml", "--dry-run"];
+        args.extend_from_slice(flags);
+        let output = invoke(&args, root);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run does not support"));
+        let mut after = BTreeMap::new();
+        snapshot(root, root, &mut after);
+        assert_eq!(before, after, "files changed by {args:?}");
+    }
+    let missing = invoke(&["run", "--dry-run", "--yes", "--format", "gha"], root);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(missing.stdout.is_empty());
+    assert_eq!(
+        missing.stderr,
+        b"error: wsr run: --dry-run requires a workflow file\n"
+    );
     for (args, command) in cases {
         assert_placeholder(&invoke(args, root), command);
         let mut after = BTreeMap::new();
@@ -199,4 +209,72 @@ fn operational_commands_leave_repository_sentinels_untouched() {
     let mut after = BTreeMap::new();
     snapshot(root, root, &mut after);
     assert_eq!(before, after, "files changed by failed inspection");
+}
+
+#[test]
+fn dry_run_previews_dependencies_without_running_or_loading_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("wsr.toml"), "invalid [").unwrap();
+    fs::write(
+        root.join("flow.yml"),
+        r#"on: push
+jobs:
+  a:
+    needs: [z, b, z]
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  z:
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  b:
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+"#,
+    )
+    .unwrap();
+    let output = invoke(&["run", "flow.yml", "--dry-run"], root);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nb: needs []\nz: needs []\na: needs [z, b, z]\n"
+    );
+    assert!(!root.join("marker").exists());
+}
+
+#[test]
+fn dry_run_rejects_invalid_graph_before_stdout() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("flow.yml"), "on: push\njobs:\n  build: {needs: missing, runs-on: ubuntu-latest, steps: [{run: echo}]}\n").unwrap();
+    let output = invoke(&["run", "--dry-run", "flow.yml"], dir.path());
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("wsr run: flow.yml: jobs.build.needs: unknown job 'missing'")
+    );
+}
+
+#[test]
+fn dry_run_marks_unresolved_semantics_per_job() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  build:
+    if: 'false'
+    strategy: {matrix: {version: [one, two]}}
+    runs-on: ubuntu-latest
+    steps: [{run: echo}]
+  call:
+    needs: build
+    uses: ./.github/workflows/missing.yml
+"#,
+    )
+    .unwrap();
+    let output = invoke(&["run", "--dry-run", "flow.yml"], dir.path());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(String::from_utf8(output.stdout).unwrap().ends_with("build: needs [] (unevaluated: condition, matrix)\ncall: needs [build] (unevaluated: call)\n"));
 }

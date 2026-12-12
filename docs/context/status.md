@@ -114,6 +114,7 @@ for delivery gates.
   native Python pass/failure references, and Cargo integration coverage. See
   [tests/README.md](../../tests/README.md). This does not validate WSR workflow execution or security.
 - [x] Sixteen-product-crate Cargo workspace and binary entry point, with private template-based xtask tooling.
+- [x] D-035 static dependency preview for explicit files. Executable CLI tests cover ordering, repeated edges, invalid references and unsupported flags. No execution or Gate 1b claim.
 - [x] Typed CLI argument definitions, help/version, command dispatch, and consistent placeholder diagnostics/exit codes.
 - [x] CLI parser/executable contract tests and smoke coverage of all eleven operational command paths.
 - [x] Early serializable types, legacy provider trait, and errors.
