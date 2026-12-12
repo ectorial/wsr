@@ -785,3 +785,43 @@ fn dry_run_hides_malformed_uses_references() {
         );
     }
 }
+
+#[test]
+fn longest_chain_follows_dependencies_in_the_selected_preview() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  a: {runs-on: ubuntu-latest, steps: [{run: echo}]}
+  b: {needs: a, runs-on: ubuntu-latest, steps: [{run: echo}]}
+  c: {needs: a, runs-on: ubuntu-latest, steps: [{run: echo}]}
+  d: {needs: [a, c, b, b], runs-on: ubuntu-latest, steps: [{run: echo}]}
+"#,
+    )
+    .unwrap();
+    for (id, expected) in [("d", "a -> c -> d"), ("b", "a -> b"), ("a", "a")] {
+        let output = invoke(
+            &[
+                "run",
+                "flow.yml",
+                "--dry-run",
+                "--layers",
+                "--longest-chain",
+                "--job",
+                id,
+            ],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains("Layer 1:\na: needs []"));
+        assert!(
+            text.ends_with(&format!("Longest chain by job count: {expected}\n")),
+            "{text}"
+        );
+    }
+    let output = invoke(&["run", "flow.yml", "--longest-chain"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}

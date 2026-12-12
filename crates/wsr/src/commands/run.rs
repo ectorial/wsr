@@ -54,12 +54,7 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
                 }
             }
         }
-        preview(
-            summary,
-            args.layers,
-            args.check_linux,
-            args.check_action_pins,
-        )
+        preview(summary, &args)
     })
 }
 
@@ -149,12 +144,7 @@ fn select(summary: &mut WorkflowSummary, ids: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn preview(
-    summary: WorkflowSummary,
-    layers: bool,
-    check_linux: bool,
-    check_pins: bool,
-) -> anyhow::Result<String> {
+fn preview(summary: WorkflowSummary, args: &RunArgs) -> anyhow::Result<String> {
     // Inspection has validated every edge and rejected cycles. Count repeated needs
     // on both sides so each job becomes ready exactly once.
     let mut dependents = BTreeMap::new();
@@ -172,16 +162,21 @@ fn preview(
     let mut out = String::from(
         "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\n",
     );
-    if check_linux {
+    if args.check_linux {
         out.push_str("Linux runner check: static labels only (ubuntu-latest, ubuntu-24.04, ubuntu-22.04); no CPU, image, VM or execution guarantee\n");
     }
-    if check_pins {
+    if args.check_action_pins {
         out.push_str("Action pin check: direct remote step and call refs use 40-hex commit SHAs; local ./ and docker:// refs skipped; nothing fetched, resolved or trusted\n");
     }
     let mut layer = 0;
     let mut layer_remaining = 0;
+    let mut parents = args.longest_chain.then(|| vec![None; summary.jobs.len()]);
+    let mut last = None;
+    let mut visited = 0;
     while let Some(index) = ready.pop_front() {
-        if layers {
+        visited += 1;
+        last = Some(index);
+        if args.layers {
             // Jobs unlocked while draining this batch belong to the next layer.
             if layer_remaining == 0 {
                 layer += 1;
@@ -217,10 +212,26 @@ fn preview(
             for &child in children {
                 remaining[child] -= 1;
                 if remaining[child] == 0 {
+                    // FIFO drains jobs by depth. The final prerequisite to release
+                    // a job is always one of its deepest parents.
+                    if let Some(parents) = &mut parents {
+                        parents[child] = Some(index);
+                    }
                     ready.push_back(child);
                 }
             }
         }
+    }
+    anyhow::ensure!(
+        visited == summary.jobs.len(),
+        "wsr run: incomplete dependency graph"
+    );
+    if let (Some(parents), Some(end)) = (parents, last) {
+        let mut chain = std::iter::successors(Some(end), |&i| parents[i])
+            .map(|i| summary.jobs[i].id.as_str())
+            .collect::<Vec<_>>();
+        chain.reverse();
+        writeln!(out, "Longest chain by job count: {}", chain.join(" -> "))?;
     }
     Ok(out)
 }
