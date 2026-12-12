@@ -24,7 +24,7 @@ Help and root version reporting exit with code 0 and write to stdout. Invalid sy
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.
 
-`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--verbose`, `--yes`, and `--format`.
+`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
@@ -36,6 +36,12 @@ and rejects `--event`, `--verbose`, `--yes` and `--format gha` before reading it
 not grant access. `--job ID` requires `--dry-run` (Clap exits 2 otherwise) and limits the preview to
 the exact, case-sensitive job and its transitive `needs`, in the same order with the same flags.
 The whole workflow is validated first; an unknown ID fails with an escaped diagnostic before stdout. Help text can be inspected with `cargo run -p wsr -- --help`.
+
+Use `wsr run FILE --dry-run --layers` to group jobs by dependency depth. Layer 1 contains
+jobs without prerequisites. Each later job appears one layer after its deepest prerequisite.
+Jobs in a layer have no dependency on each other. Conditions, concurrency limits and runner
+availability can still prevent parallel execution. Combine with `--job ID` to focus on one
+job and its prerequisites. Omitting `--layers` preserves the flat preview.
 
 ## Static workflow inspection
 

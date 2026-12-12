@@ -402,3 +402,44 @@ fn job_selection_requires_dry_run() {
         assert!(!String::from_utf8_lossy(&output.stderr).starts_with("error: wsr "));
     }
 }
+
+#[test]
+fn dry_run_layers_group_jobs_by_longest_dependency_path() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  deploy:
+    needs: [base, test, test]
+    if: 'false'
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  base: {runs-on: ubuntu-latest, steps: [{run: echo}]}
+  lint: {runs-on: ubuntu-latest, steps: [{run: echo}]}
+  test: {needs: base, runs-on: ubuntu-latest, steps: [{run: echo}]}
+"#,
+    )
+    .unwrap();
+    for (filter, extra) in [
+        (&[][..], "lint: needs []\n"),
+        (&["--job", "deploy"][..], ""),
+    ] {
+        let mut args = vec!["run", "flow.yml", "--dry-run", "--layers"];
+        args.extend_from_slice(filter);
+        let output = invoke(&args, dir.path());
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(output.stderr.is_empty());
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!(
+                "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nLayer 1:\nbase: needs []\n{extra}Layer 2:\ntest: needs [base]\nLayer 3:\ndeploy: needs [base, test, test] (unevaluated: condition)\n"
+            )
+        );
+    }
+    assert!(!dir.path().join("marker").exists());
+    let output = invoke(&["run", "flow.yml", "--layers"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}
