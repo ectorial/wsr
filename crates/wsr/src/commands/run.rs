@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
 
 use wsr_cli::{OutputFormat, RunArgs};
-use wsr_types::inspection::{JobSummary, RunnerRequirement, SourceText, Strategy, WorkflowSummary};
+use wsr_types::inspection::{
+    JobSummary, RunnerRequirement, SourceText, StepSummaryKind, Strategy, WorkflowSummary,
+};
 
 /// Hosted labels the initial D-020 preflight recognizes; matched exactly as a scalar.
 const LINUX_LABELS: [&str; 3] = ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"];
@@ -22,7 +24,7 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
             && matches!(args.format, OutputFormat::Human),
         "wsr run: --dry-run does not support --event, --verbose, --yes or --format gha"
     );
-    super::inspect::report(file, "run", |mut summary| {
+    super::inspect::report(file, "run", args.check_action_pins, |mut summary| {
         let fail = |error: anyhow::Error| {
             anyhow::anyhow!(super::inspect::escape_unprintable(&format!(
                 "wsr run: {}: {error}",
@@ -42,7 +44,22 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
                 }
             }
         }
-        preview(summary, args.layers, args.check_linux)
+        if args.check_action_pins {
+            for job in &summary.jobs {
+                if let Some(place) = unpinned(job) {
+                    return Err(fail(anyhow::anyhow!(
+                        "job '{}' {place} uses a remote ref that is not a 40-character hexadecimal commit SHA; --check-action-pins does not resolve tags or branches",
+                        job.id
+                    )));
+                }
+            }
+        }
+        preview(
+            summary,
+            args.layers,
+            args.check_linux,
+            args.check_action_pins,
+        )
     })
 }
 
@@ -72,6 +89,31 @@ fn linux_refusal(job: &JobSummary) -> Option<&'static str> {
         Some(RunnerRequirement::Selector { group: None, .. }) => "uses a runner label mapping",
         Some(RunnerRequirement::Selector { .. }) => "uses a runner group selector",
     })
+}
+
+/// The first direct remote step action or workflow call without an exact SHA ref; never echoes it.
+fn unpinned(job: &JobSummary) -> Option<String> {
+    let pinned = |uses: &str| {
+        uses.split_once('@')
+            .is_some_and(|(_, sha)| sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
+    if let Some(call) = &job.call {
+        return (!call.uses.starts_with("./") && !pinned(&call.uses)).then(|| "call".to_owned());
+    }
+    job.steps
+        .iter()
+        .enumerate()
+        .find_map(|(index, step)| match &step.kind {
+            StepSummaryKind::Uses(uses)
+                if !["./", ".\\", "docker://"]
+                    .iter()
+                    .any(|p| uses.starts_with(p))
+                    && !pinned(uses) =>
+            {
+                Some(format!("step {}", index + 1))
+            }
+            _ => None,
+        })
 }
 
 /// Follow the union of all requested dependency paths, visiting each job once.
@@ -107,7 +149,12 @@ fn select(summary: &mut WorkflowSummary, ids: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn preview(summary: WorkflowSummary, layers: bool, check_linux: bool) -> anyhow::Result<String> {
+fn preview(
+    summary: WorkflowSummary,
+    layers: bool,
+    check_linux: bool,
+    check_pins: bool,
+) -> anyhow::Result<String> {
     // Inspection has validated every edge and rejected cycles. Count repeated needs
     // on both sides so each job becomes ready exactly once.
     let mut dependents = BTreeMap::new();
@@ -127,6 +174,9 @@ fn preview(summary: WorkflowSummary, layers: bool, check_linux: bool) -> anyhow:
     );
     if check_linux {
         out.push_str("Linux runner check: static labels only (ubuntu-latest, ubuntu-24.04, ubuntu-22.04); no CPU, image, VM or execution guarantee\n");
+    }
+    if check_pins {
+        out.push_str("Action pin check: direct remote step and call refs use 40-hex commit SHAs; local ./ and docker:// refs skipped; nothing fetched, resolved or trusted\n");
     }
     let mut layer = 0;
     let mut layer_remaining = 0;

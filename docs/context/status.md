@@ -124,6 +124,10 @@ for delivery gates.
   job and needs, unselected jobs, whole-workflow validation, refusal of lists, selectors,
   expressions, calls, macOS, Windows and unknown labels, and the `--dry-run` requirement.
   Label-only: no CPU, image, VM or execution evidence.
+- [x] Opt-in `run --dry-run --check-action-pins` requires 40-hex SHA refs on direct remote
+  step actions and reusable calls of previewed jobs. CLI tests cover selection, local and
+  docker skips, short, non-hex, tag and multiple-`@` refs, unechoed diagnostics and the
+  `--dry-run` requirement. No fetching, resolution or trust evidence.
 - [x] Typed CLI argument definitions, help/version, command dispatch, and consistent placeholder diagnostics/exit codes.
 - [x] CLI parser/executable contract tests and smoke coverage of all eleven operational command paths.
 - [x] Early serializable types, legacy provider trait, and errors.

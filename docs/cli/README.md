@@ -24,7 +24,7 @@ Help and root version reporting exit with code 0 and write to stdout. Invalid sy
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.
 
-`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--check-linux`, `--verbose`, `--yes`, and `--format`.
+`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--check-linux`, `--check-action-pins`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
@@ -54,6 +54,14 @@ expressions, reusable calls, macOS, Windows and other labels fail with exit 1, e
 job-specific diagnostic that never echoes the runner source text. Unselected jobs are not checked.
 Success adds a caveat line: the check compares static labels only and guarantees no CPU
 architecture, runner image, VM boundary or execution. Omitting the flag preserves the preview.
+
+Use `wsr run FILE --dry-run --check-action-pins` as an opt-in static pin check. It requires
+`--dry-run` and checks only previewed jobs after `--job` selection. Each direct remote step
+`uses` and reusable workflow call must have exactly 40 ASCII hexadecimal characters after a
+single `@`. Local `./` (and `.\` for steps) and `docker://` refs are skipped, as are nested
+actions and called workflows. A failure exits 1 with empty stdout and names the job and the
+1-based step or `call` without echoing the ref. Success adds a scope line. Nothing is fetched or
+resolved; a SHA-shaped ref is not proof that the commit exists or is trustworthy.
 
 ## Static workflow inspection
 

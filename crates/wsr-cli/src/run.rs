@@ -29,6 +29,10 @@ pub struct RunArgs {
     #[arg(long, requires = "dry_run")]
     pub check_linux: bool,
 
+    /// Fail unless remote step actions and workflow calls pin a 40-hex commit SHA (no fetching)
+    #[arg(long, requires = "dry_run")]
+    pub check_action_pins: bool,
+
     /// Request detailed diagnostics (not implemented yet)
     #[arg(long)]
     pub verbose: bool,

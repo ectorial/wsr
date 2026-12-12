@@ -669,3 +669,119 @@ jobs:
         assert!(String::from_utf8_lossy(&output.stderr).contains(reason));
     }
 }
+
+const PIN_LINE: &str = "Action pin check: direct remote step and call refs use 40-hex commit SHAs; local ./ and docker:// refs skipped; nothing fetched, resolved or trusted\n";
+const SHA: &str = "0123456789abcdef0123456789ABCDEF01234567";
+
+#[test]
+fn dry_run_check_action_pins_accepts_shas_for_selected_job_and_needs() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        format!(
+            "on: push\njobs:\n  base:\n    runs-on: ubuntu-latest\n    steps: [{{uses: actions/checkout@{SHA}}}, {{uses: ./local}}, {{uses: docker://alpine:3}}, {{run: echo}}]\n  call: {{needs: base, uses: o/r/.github/workflows/w.yml@{SHA}}}\n  local: {{needs: call, uses: ./.github/workflows/w.yml}}\n  loose: {{runs-on: ubuntu-latest, steps: [{{uses: actions/checkout@v4}}]}}\n"
+        ),
+    )
+    .unwrap();
+    let args = [
+        "run",
+        "flow.yml",
+        "--dry-run",
+        "--check-action-pins",
+        "--job",
+        "local",
+    ];
+    let output = invoke(&args, dir.path());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        stdout,
+        format!(
+            "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\n{PIN_LINE}base: needs []\ncall: needs [base] (unevaluated: call)\nlocal: needs [call] (unevaluated: call)\n"
+        )
+    );
+    // Unselected jobs are not checked; without --job the loose job fails.
+    let output = invoke(&args[..4], dir.path());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    // Without the flag, the default preview is unchanged.
+    let output = invoke(&args[..3], dir.path());
+    assert_eq!(output.status.code(), Some(0));
+    assert!(!String::from_utf8(output.stdout).unwrap().contains("pin"));
+}
+
+#[test]
+fn dry_run_check_action_pins_rejects_unpinned_refs_without_echoing_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let short = &SHA[..39];
+    let cases = [
+        format!("steps: [{{run: echo}}, {{uses: 'o/r@{short}'}}]"),
+        format!("steps: [{{uses: 'o/r@{short}g'}}]"),
+        "steps: [{uses: 'o/r@v4-secret'}]".to_owned(),
+        format!("uses: 'o/r/w.yml@{SHA}@x'"),
+        "uses: 'o/r/w.yml@main-secret'".to_owned(),
+    ];
+    let places = ["step 2", "step 1", "step 1", "call", "call"];
+    for (body, place) in cases.iter().zip(places) {
+        let runner = if body.starts_with("steps") {
+            "runs-on: ubuntu-latest, "
+        } else {
+            ""
+        };
+        fs::write(
+            dir.path().join("flow.yml"),
+            format!("on: push\njobs:\n  build: {{{runner}{body}}}\n"),
+        )
+        .unwrap();
+        let output = invoke(
+            &["run", "flow.yml", "--dry-run", "--check-action-pins"],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(1), "{body}: {output:?}");
+        assert!(output.stdout.is_empty(), "{body}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            stderr,
+            format!(
+                "error: wsr run: flow.yml: job 'build' {place} uses a remote ref that is not a 40-character hexadecimal commit SHA; --check-action-pins does not resolve tags or branches\n"
+            ),
+            "{body}"
+        );
+        assert!(
+            !stderr.contains("secret") && !stderr.contains("o/r"),
+            "{body}"
+        );
+    }
+    let output = invoke(&["run", "flow.yml", "--check-action-pins"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}
+
+#[test]
+fn dry_run_hides_malformed_uses_references() {
+    let dir = tempfile::tempdir().unwrap();
+    for (body, route) in [
+        (
+            "runs-on: ubuntu-latest, steps: [{uses: o/r@private@bad}]",
+            "jobs.a.steps[1].uses",
+        ),
+        ("uses: o/r/private.yml", "jobs.a.uses"),
+    ] {
+        fs::write(
+            dir.path().join("flow.yml"),
+            format!("on: push\njobs:\n  a: {{{body}}}\n"),
+        )
+        .unwrap();
+        let output = invoke(
+            &["run", "flow.yml", "--dry-run", "--check-action-pins"],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            format!("error: wsr run: flow.yml: {route}: cannot validate reference\n")
+        );
+    }
+}
