@@ -7,12 +7,12 @@ flowchart LR
     Q[Open questions] --> D
 ```
 
-> Status: **pre-alpha design in progress; Java E2E implementation paused**
+> Status: **pre-alpha design in progress; Java E2E resumed as an integration milestone**
 >
 > This document is the durable record of the design feedback loop. Confirmed decisions,
 > rejected alternatives, unresolved questions, and their consequences are recorded here as the
 > conversation progresses. The [Java worker contract](../implementation/java-e2e.md) records the
-> historical bounded slice; implementation requires explicit resumption. Unresolved architecture
+> bounded slice resumed on December 12, 2026. Unresolved architecture
 > choices still require decisions.
 
 ## Documentation status and ownership
@@ -27,11 +27,8 @@ Use [ARCHITECTURE.md](architecture.md) for source inventory and target boundarie
 and [the security model](../security/README.md) for the accepted trust contract and open exceptions.
 Organization docs summarize these records. Historical drafts do not override them.
 
-Documentation can be made consistent while design questions remain open. The owner authorized the
-bounded Java E2E worker on November 1, 2026; this does not authorize stash restoration, publication,
-or silently selecting unresolved runtime/backend or policy contracts.
-The later owner stop recorded in the [November 5 checkpoint](../implementation/java-progress.md#current-checkpoint--november-5-2026)
-takes precedence. Documentation and metadata sanitization does not resume that worker.
+The December 12, 2026 owner authorization supersedes the [November hold](../implementation/java-progress.md).
+The implementation loop may resume Java E2E under D-035. Prototype recovery remains separate.
 The [crate inventory](../../crates/README.md#maintenance-dispositions--november-6-2026) records maintenance
 dispositions and publication constraints without selecting new product interfaces or deleting packages.
 
@@ -649,8 +646,7 @@ host evidence. Only explicit user-configured connectors may publish externally.
 **Decision (November 6, 2026):** the owner authorized option 1 of the inspection prerequisite
 review: temporarily link the GHA compiler into the host for explicit local-file inspection.
 This is a scoped exception to the Component-only activation path in D-007/D-009/D-010, not a
-replacement of the target architecture. It does not authorize workflow execution or resuming
-the paused Java worker.
+replacement of the target architecture. It grants no execution rights. See D-035 for the later preview scope.
 
 Keep parsing and validation in `wsr-gha`, temporary GHA-derived source summaries in `wsr-types` (D-033), and
 file IO/rendering in the CLI host. Do not reinterpret legacy `WorkflowIR` as the accepted model.
@@ -674,8 +670,8 @@ nothing is set aside up front. A job is admitted when its expected use fits in t
 budget; expected use is the measured peak from earlier runs (D-026) or a small default for a first
 run. The budget is a hard limit across running jobs. Under memory pressure, admission holds new jobs;
 if the budget is exceeded, the most recently started job is stopped, requeued and reported. A job
-exceeding its own ceiling is stopped alone. On macOS, Linux jobs run in a VM (D-020), so the budget
-maps to the VM's memory size.
+exceeding its own ceiling is stopped alone. Count guest memory and virtualization overhead across all concurrent jobs
+against the same budget (D-035).
 
 WSR imposes no workflow file-size limit. A workflow file over GitHub's documented 500 KB limit
 produces a warning that GitHub would not run it; inspection continues. Local inspection measured about
@@ -698,6 +694,32 @@ freeze these types as canonical IR.
 **Decision (November 13, 2026):** DR-004 option 1. Gate 1 splits into 1a, D-031 static inspection,
 which can be completed and verified independently, and 1b, Component compilation and planning, which
 depends on the pin schema, the canonical-IR boundary and the Component host contract.
+
+### D-035 — From inspection to local execution
+
+**Decision (December 12, 2026):** accept DR-005 option 1. Gate 1a closes on the
+[verified static contract](status.md). Maintain the [field inventory](../cli/README.md)
+as support changes. Full GHA coverage remains open.
+
+Extend D-031 only for an explicit local file with `wsr run --dry-run`. Render a deterministic
+dependency preview from validated literal job IDs and needs. Label it static, reject unsupported
+semantics explicitly and never print scripts or resolve actions, secrets or tools. This preview
+cannot authorize execution or satisfy Gate 1b. Skip repository configuration and bootstrap.
+Reject event selection, GHA output, verbose mode and approval flags for this initial preview.
+Explicitly identify unevaluated conditions, matrices and calls or reject them.
+
+For Gate 1b, pin provider identity, exact version, artifact digest and protocol version per
+repository under D-010. Keep source syntax in the provider. A versioned Component interface
+accepts source bytes and returns diagnostics or a provider-neutral job graph with dependencies,
+ordered steps and capability requests. The host validates the graph and grants before scheduling.
+Keep this contract internal until compatibility tests cover version and digest mismatches.
+
+Target Linux jobs on Linux and macOS first. Require a VM boundary on developer hosts. Prefer a minimal disposable Linux
+guest per job, with OCI containers inside when the workflow requires them. Use a full VM for
+guest requirements a minimal image cannot satisfy. Fail closed when isolation is unavailable.
+Enforce per-step grants inside the guest. Never expose the host Docker socket or daemon.
+Reject CPU mismatches until emulation is qualified. Measure cold start, warm start, peak memory and parallel job throughput before enabling reuse.
+Never share writable guest state across jobs. These are design choices pending implementation.
 
 ## 3. Superseded or unconfirmed prior claims
 
@@ -758,29 +780,21 @@ Questions are resolved in dependency order, one at a time:
 
 ## 6. Open decision
 
-### Q-020 — Outer isolation for system jobs
+### Q-020 — Developer isolation resolved by D-035, CI qualification open
 
 Q-017 is resolved by D-019: system execution requires explicit grants and rejects execution
 when restrictions cannot be enforced. The platform portion of Q-018 is resolved by D-020:
 Linux jobs from macOS and Linux hosts first. Q-019 is resolved by D-021: workloads may be
 deliberately malicious on a single-user machine.
 
-Next, decide whether system jobs require a VM boundary from a developer's personal host on both
-macOS and Linux, or whether a hardened container sharing the Linux host kernel is acceptable.
-Per-step capability enforcement remains necessary inside either environment.
+On personal hosts, system jobs require a separate guest kernel even under broad runner grants.
+Container-only isolation does not qualify.
 
 The GitHub Actions integration also needs a boundary qualification contract: a dedicated,
 disposable CI VM may be a candidate outer boundary, but its lifecycle, resident credentials,
 WSR control state, and step enforcement must be evaluated. It must not be assumed equivalent
 merely because the runner is called a VM. Nested virtualization must not become an unexamined
 requirement for engine reuse in GitHub Actions.
-
-Current recommendation: require a VM outer boundary for system jobs on developer machines,
-then explicitly qualify dedicated CI environments. This is a proposal, not an accepted decision.
-
-D-022 adds an explicit broad-access profile. Its wildcard scope must be resolved separately:
-broad access within a managed runner does not by itself decide whether the personal-host boundary
-is a VM or a hardened container. The proposed runner-only scope is awaiting user confirmation.
 
 **Research constraints:** containers share their execution host's kernel; VM boundaries add a
 separate guest kernel but do not replace capability enforcement or safe host interfaces.

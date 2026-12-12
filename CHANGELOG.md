@@ -1,3 +1,17 @@
+## [Unreleased]
+
+### Inspect GitHub Actions workflows locally
+
+- Run `wsr inspect <file>` to check supported triggers, job dependencies, runner selectors,
+  matrix definitions and steps without running the workflow. See the [supported fields](docs/cli/README.md).
+- Diagnostics distinguish invalid input from valid syntax WSR cannot inspect yet.
+  Inspection does not expand matrices, evaluate expressions or execute scripts.
+
+## [0.0.3] - 2026-10-07
+
+- Rebuilt WSR as a Rust workspace with shared types and a CLI scaffold. The command
+  handlers in this release returned “not yet implemented.” Workflow execution was unavailable.
+
 ## [0.0.2] - 2026-04-10
 
 ### 🚀 Features
