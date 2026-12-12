@@ -12,6 +12,9 @@
 - Add `--check-linux` to a dry run to confirm each previewed job asks for `ubuntu-latest`,
   `ubuntu-24.04` or `ubuntu-22.04`. Other runners fail with a message naming the job. This
   checks labels only; it does not prove a matching CPU, image or VM, and nothing runs.
+- Add `--check-action-pins` to a dry run to require a full 40-character commit SHA on each
+  remote action and reusable workflow the previewed jobs use directly. Local and `docker://`
+  references are skipped. WSR does not download or verify the referenced code.
 
 ### Inspect GitHub Actions workflows locally
 

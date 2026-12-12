@@ -13,17 +13,18 @@ use wsr_types::inspection::{
 const GITHUB_WORKFLOW_LIMIT: usize = 512_000;
 
 pub fn run(file: &Path) -> anyhow::Result<()> {
-    report(file, "inspect", render)
+    report(file, "inspect", false, render)
 }
 
 pub(super) fn report(
     file: &Path,
     command: &str,
+    redact_uses: bool,
     format: impl FnOnce(wsr_types::inspection::WorkflowSummary) -> anyhow::Result<String>,
 ) -> anyhow::Result<()> {
     // Workflow content is untrusted and reaches diagnostics (serde field names, `on:` keys),
     // so escape unprintable characters before the message can be written to a terminal.
-    let (size, report) = read(file, command)
+    let (size, report) = read(file, command, redact_uses)
         .map_err(|error| anyhow::anyhow!(escape_unprintable(&error.to_string())))?;
     let report = format(report)?;
     if size > GITHUB_WORKFLOW_LIMIT {
@@ -62,6 +63,7 @@ pub(super) fn escape_unprintable(text: &str) -> String {
 fn read(
     file: &Path,
     command: &str,
+    redact_uses: bool,
 ) -> anyhow::Result<(usize, wsr_types::inspection::WorkflowSummary)> {
     let metadata = std::fs::metadata(file)
         .map_err(|error| anyhow::anyhow!("wsr {command}: {}: {error}", file.display()))?;
@@ -85,8 +87,18 @@ fn read(
     handle
         .read_to_end(&mut raw)
         .map_err(|error| anyhow::anyhow!("wsr {command}: {}: {error}", file.display()))?;
-    let summary = wsr_gha::inspect(&raw)
-        .map_err(|error| anyhow::anyhow!("wsr {command}: {}: {error}", file.display()))?;
+    let summary = wsr_gha::inspect(&raw).map_err(|error| {
+        if let Some(route) = error
+            .route()
+            .filter(|r| redact_uses && r.ends_with(".uses"))
+        {
+            return anyhow::anyhow!(
+                "wsr {command}: {}: {route}: cannot validate reference",
+                file.display()
+            );
+        }
+        anyhow::anyhow!("wsr {command}: {}: {error}", file.display())
+    })?;
     Ok((raw.len(), summary))
 }
 
