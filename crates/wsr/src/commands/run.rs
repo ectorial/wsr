@@ -29,7 +29,7 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
                 )))
             })?;
         }
-        preview(summary)
+        preview(summary, args.layers)
     })
 }
 
@@ -52,7 +52,7 @@ fn select(summary: &mut WorkflowSummary, id: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn preview(summary: WorkflowSummary) -> anyhow::Result<String> {
+fn preview(summary: WorkflowSummary, layers: bool) -> anyhow::Result<String> {
     // Inspection has validated every edge and rejected cycles. Count repeated needs
     // on both sides so each job becomes ready exactly once.
     let mut dependents = BTreeMap::new();
@@ -70,7 +70,18 @@ fn preview(summary: WorkflowSummary) -> anyhow::Result<String> {
     let mut out = String::from(
         "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\n",
     );
+    let mut layer = 0;
+    let mut layer_remaining = 0;
     while let Some(index) = ready.pop_front() {
+        if layers {
+            // Jobs unlocked while draining this batch belong to the next layer.
+            if layer_remaining == 0 {
+                layer += 1;
+                writeln!(out, "Layer {layer}:")?;
+                layer_remaining = ready.len() + 1;
+            }
+            layer_remaining -= 1;
+        }
         let job = &summary.jobs[index];
         write!(out, "{}: needs [{}]", job.id, job.needs.join(", "))?;
         let mut unresolved = Vec::new();

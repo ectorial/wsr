@@ -21,6 +21,10 @@ pub struct RunArgs {
     #[arg(long, value_name = "ID", requires = "dry_run")]
     pub job: Option<String>,
 
+    /// Group the static preview by dependency depth, starting at layer 1
+    #[arg(long, requires = "dry_run")]
+    pub layers: bool,
+
     /// Request detailed diagnostics (not implemented yet)
     #[arg(long)]
     pub verbose: bool,
