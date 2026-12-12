@@ -618,3 +618,54 @@ fn check_linux_requires_dry_run() {
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
 }
+
+#[test]
+fn repeated_job_selects_a_validated_union_before_linux_checks() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  base: {runs-on: ubuntu-latest, steps: [{run: echo}]}
+  build: {needs: base, runs-on: ubuntu-latest, steps: [{run: echo}]}
+  lint: {needs: base, runs-on: ubuntu-latest, steps: [{run: echo}]}
+  mac: {runs-on: macos-latest, steps: [{run: echo}]}
+"#,
+    )
+    .unwrap();
+    let args = [
+        "run",
+        "flow.yml",
+        "--dry-run",
+        "--layers",
+        "--check-linux",
+        "--job",
+        "lint",
+        "--job",
+        "build",
+        "--job",
+    ];
+    let check = |id| {
+        let mut command = args.to_vec();
+        command.push(id);
+        invoke(&command, dir.path())
+    };
+    let output = check("lint");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "{LINUX_CHECK_HEADER}Layer 1:\nbase: needs []\nLayer 2:\nbuild: needs [base]\nlint: needs [base]\n"
+        )
+    );
+    for (id, reason) in [
+        ("missing", "unknown job 'missing'"),
+        ("mac", "job 'mac' requests macOS"),
+    ] {
+        let output = check(id);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(reason));
+    }
+}

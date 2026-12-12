@@ -116,6 +116,7 @@ for delivery gates.
 - [x] Sixteen-product-crate Cargo workspace and binary entry point, with private template-based xtask tooling.
 - [x] D-035 static dependency preview for explicit files. Executable CLI tests cover ordering, repeated edges, invalid references and unsupported flags. No execution or Gate 1b claim.
 - [x] `run --dry-run --job ID` limits that preview to the exact job and its transitive needs. CLI tests cover diamond and repeated needs, preserved order and flags, case-sensitive and escaped unknown IDs, whole-workflow validation and the `--dry-run` requirement. No execution.
+- [x] Repeated `--job` selections share one dependency traversal. CLI tests cover duplicate targets, shared needs, layer ordering, unknown IDs and Linux checks across the selection.
 - [x] Static `run --dry-run --layers` groups jobs by dependency depth. CLI tests cover
   parallel roots, unequal paths, repeated edges, annotations and `--job` filtering.
 - [x] Opt-in `run --dry-run --check-linux` static runner-label preflight (D-020/D-035) for

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
 
 use wsr_cli::{OutputFormat, RunArgs};
@@ -22,7 +22,6 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
             && matches!(args.format, OutputFormat::Human),
         "wsr run: --dry-run does not support --event, --verbose, --yes or --format gha"
     );
-    let job = args.job;
     super::inspect::report(file, "run", |mut summary| {
         let fail = |error: anyhow::Error| {
             anyhow::anyhow!(super::inspect::escape_unprintable(&format!(
@@ -30,8 +29,8 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
                 file.display()
             )))
         };
-        if let Some(id) = job {
-            select(&mut summary, &id).map_err(fail)?;
+        if !args.job.is_empty() {
+            select(&mut summary, &args.job).map_err(fail)?;
         }
         if args.check_linux {
             for job in &summary.jobs {
@@ -75,22 +74,36 @@ fn linux_refusal(job: &JobSummary) -> Option<&'static str> {
     })
 }
 
-/// Keep only the exact (case-sensitive) job and its transitive needs, keeping summary order.
-fn select(summary: &mut WorkflowSummary, id: &str) -> anyhow::Result<()> {
-    let needs: BTreeMap<&str, &[String]> = summary
+/// Follow the union of all requested dependency paths, visiting each job once.
+fn select(summary: &mut WorkflowSummary, ids: &[String]) -> anyhow::Result<()> {
+    let indices: BTreeMap<_, _> = summary
         .jobs
         .iter()
-        .map(|job| (job.id.as_str(), job.needs.as_slice()))
+        .enumerate()
+        .map(|(i, job)| (job.id.as_str(), i))
         .collect();
-    anyhow::ensure!(needs.contains_key(id), "unknown job '{id}'");
-    let mut selected = BTreeSet::new();
-    let mut pending = vec![id.to_owned()];
-    while let Some(next) = pending.pop() {
-        if selected.insert(next.clone()) {
-            pending.extend(needs[next.as_str()].iter().cloned());
+    let mut selected = vec![false; summary.jobs.len()];
+    let mut pending = Vec::new();
+    for id in ids {
+        let &index = indices
+            .get(id.as_str())
+            .ok_or_else(|| anyhow::anyhow!("unknown job '{id}'"))?;
+        pending.push(index);
+    }
+    while let Some(index) = pending.pop() {
+        if !selected[index] {
+            selected[index] = true;
+            // Inspection validated all references before selection.
+            pending.extend(
+                summary.jobs[index]
+                    .needs
+                    .iter()
+                    .map(|id| indices[id.as_str()]),
+            );
         }
     }
-    summary.jobs.retain(|job| selected.contains(&job.id));
+    let mut keep = selected.into_iter();
+    summary.jobs.retain(|_| keep.next().unwrap());
     Ok(())
 }
 

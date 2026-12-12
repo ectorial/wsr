@@ -35,13 +35,16 @@ configuration, provider bootstrap or execution is involved. Preview requires an 
 and rejects `--event`, `--verbose`, `--yes` and `--format gha` before reading it. `--yes` does
 not grant access. `--job ID` requires `--dry-run` (Clap exits 2 otherwise) and limits the preview to
 the exact, case-sensitive job and its transitive `needs`, in the same order with the same flags.
+Repeat the flag to preview several targets together, for example
+`wsr run workflow.yml --dry-run --job build --job lint`. Shared prerequisites and duplicate
+targets appear once. Selection order does not change dependency order or layer numbers.
 The whole workflow is validated first; an unknown ID fails with an escaped diagnostic before stdout. Help text can be inspected with `cargo run -p wsr -- --help`.
 
 Use `wsr run FILE --dry-run --layers` to group jobs by dependency depth. Layer 1 contains
 jobs without prerequisites. Each later job appears one layer after its deepest prerequisite.
 Jobs in a layer have no dependency on each other. Conditions, concurrency limits and runner
-availability can still prevent parallel execution. Combine with `--job ID` to focus on one
-job and its prerequisites. Omitting `--layers` preserves the flat preview.
+availability can still prevent parallel execution. Combine with `--job ID` to focus on selected
+jobs and their prerequisites. Omitting `--layers` preserves the flat preview.
 
 Use `wsr run FILE --dry-run --check-linux` as an opt-in static runner-label preflight (D-020).
 It requires `--dry-run` (Clap exits 2 otherwise). After whole-workflow validation and any `--job`
