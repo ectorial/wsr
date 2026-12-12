@@ -25,6 +25,10 @@ pub struct RunArgs {
     #[arg(long, requires = "dry_run")]
     pub layers: bool,
 
+    /// Show one longest dependency chain by job count, ignoring duration
+    #[arg(long, requires = "dry_run")]
+    pub longest_chain: bool,
+
     /// Fail unless every previewed job uses a recognized static Linux label (no execution)
     #[arg(long, requires = "dry_run")]
     pub check_linux: bool,
