@@ -1,5 +1,7 @@
 # Event-filter iteration: `push` and pull request filters (backlog B-22)
 
+<!-- {% raw %} -->
+
 Status: **delivered on merge of its PR**, branch `feat/b22-event-filters` from `7c2225e`
 (Schedule A). Implemented by Claude
 (claude-opus-5-5, burn mode; `wsr-types` variant under D-033); cross-reviewed by Codex gpt-6.1-sol
@@ -37,3 +39,5 @@ with the dogfood shim and an `executed` marker and pins the first diagnostic of 
 `crates/wsr-gha/tests/triggers.rs` (forms and categories, including `tags`/`tags-ignore` rejected under
 both pull request events and accepted under `push`) and two CLI tests (hostile golden with sentinel;
 exact diagnostics). Expected red: ``on.push: event configuration is not inspected yet``.
+
+<!-- {% endraw %} -->

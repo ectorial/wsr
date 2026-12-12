@@ -1,5 +1,7 @@
 # Runner selector iteration (backlog B-35)
 
+<!-- {% raw %} -->
+
 Scope: a job `runs-on` mapping with `group` and/or `labels` is retained as written and rendered
 without selecting, discovering or provisioning a runner. Labels keep their source form (scalar or
 list, order, spelling, repetitions), as top-level `runs-on` does. `RunnerRequirement::Selector` is a
@@ -47,3 +49,5 @@ Expected red (live probe): `jobs.a.runs-on: unsupported runner-selector mapping 
   rows and `name_runner_expressions.rs` (`{group: '${{ x }}'}` now inspects; `{}` replaces it).
 - Green: `runner_selector.rs` (2 tests, 25 cases), the `wsr-gha` and CLI suites (73), `cargo xtask ci`,
   `git diff --check`.
+
+<!-- {% endraw %} -->

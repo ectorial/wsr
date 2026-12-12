@@ -1,5 +1,7 @@
 # Job strategy iteration (B-30)
 
+<!-- {% raw %} -->
+
 Status: **delivered on merge of its PR**.
 Implemented by Codex gpt-6.1-sol (reasoningEffort medium), steady mode; cross-review by Claude.
 
@@ -96,3 +98,5 @@ Cross-review follow-up: like the pinned reader (template-reader.ts L180-195), ke
 are not compared, though their values still are; boolean or number keys are `Unsupported` at any
 depth (`non-string key is not inspected yet`), not only at the matrix and include/exclude level.
 Observed red: the `{a: [{'${{ x }}': 1, '${{ X }}': 2}]}` probe was rejected as a duplicate.
+
+<!-- {% endraw %} -->

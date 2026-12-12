@@ -1,5 +1,7 @@
 # Owner decision requests
 
+<!-- {% raw %} -->
+
 Appended by the Schedule B architecture review. Each request is open until the owner records a decision
 in [decisions.md](../context/decisions.md). Do not implement a request's options before resolution. DR-001 was not filed
 (audit F1 was reclassified as a bounded correction, backlog B-0).
@@ -44,3 +46,5 @@ in [decisions.md](../context/decisions.md). Do not implement a request's options
 - Historical gaps at filing (see the [current field inventory](../cli/README.md)): workflow `description`; job `cancel-timeout-minutes`, `services`,
   `snapshot`, runs-on group/labels mapping; step `parallel`; events `schedule`, configured
   `workflow_call` inputs/secrets/outputs, `pull_request[_target].types`, other nonempty event configurations.
+
+<!-- {% endraw %} -->
