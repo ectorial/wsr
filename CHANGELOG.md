@@ -8,6 +8,9 @@
   how many dependency stages lead to a selected job.
 - Add `--job ID` to preview only that job and the jobs it needs. Job IDs are case-sensitive,
   and an unknown ID is an error.
+- Add `--check-linux` to a dry run to confirm each previewed job asks for `ubuntu-latest`,
+  `ubuntu-24.04` or `ubuntu-22.04`. Other runners fail with a message naming the job. This
+  checks labels only; it does not prove a matching CPU, image or VM, and nothing runs.
 
 ### Inspect GitHub Actions workflows locally
 

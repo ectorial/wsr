@@ -24,7 +24,7 @@ Help and root version reporting exit with code 0 and write to stdout. Invalid sy
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.
 
-`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--verbose`, `--yes`, and `--format`.
+`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--check-linux`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
@@ -42,6 +42,15 @@ jobs without prerequisites. Each later job appears one layer after its deepest p
 Jobs in a layer have no dependency on each other. Conditions, concurrency limits and runner
 availability can still prevent parallel execution. Combine with `--job ID` to focus on one
 job and its prerequisites. Omitting `--layers` preserves the flat preview.
+
+Use `wsr run FILE --dry-run --check-linux` as an opt-in static runner-label preflight (D-020).
+It requires `--dry-run` (Clap exits 2 otherwise). After whole-workflow validation and any `--job`
+selection, every previewed job must declare exactly one scalar literal `runs-on` label:
+`ubuntu-latest`, `ubuntu-24.04` or `ubuntu-22.04` (case-sensitive). Label lists, group selectors,
+expressions, reusable calls, macOS, Windows and other labels fail with exit 1, empty stdout and a
+job-specific diagnostic that never echoes the runner source text. Unselected jobs are not checked.
+Success adds a caveat line: the check compares static labels only and guarantees no CPU
+architecture, runner image, VM boundary or execution. Omitting the flag preserves the preview.
 
 ## Static workflow inspection
 
