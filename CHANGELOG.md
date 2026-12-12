@@ -4,6 +4,8 @@
 
 - Run `wsr run .github/workflows/example-shell.yml --dry-run` to list jobs after their
   prerequisites. The preview reads only the specified workflow and never runs its steps.
+- Add `--job ID` to preview only that job and the jobs it needs. Job IDs are case-sensitive,
+  and an unknown ID is an error.
 
 ### Inspect GitHub Actions workflows locally
 

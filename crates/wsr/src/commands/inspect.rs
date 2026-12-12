@@ -19,7 +19,7 @@ pub fn run(file: &Path) -> anyhow::Result<()> {
 pub(super) fn report(
     file: &Path,
     command: &str,
-    format: fn(wsr_types::inspection::WorkflowSummary) -> anyhow::Result<String>,
+    format: impl FnOnce(wsr_types::inspection::WorkflowSummary) -> anyhow::Result<String>,
 ) -> anyhow::Result<()> {
     // Workflow content is untrusted and reaches diagnostics (serde field names, `on:` keys),
     // so escape unprintable characters before the message can be written to a terminal.
@@ -45,7 +45,7 @@ pub(super) fn report(
     }
 }
 
-fn escape_unprintable(text: &str) -> String {
+pub(super) fn escape_unprintable(text: &str) -> String {
     text.chars()
         .map(|c| {
             // `escape_debug` also covers Unicode format characters (bidi overrides and isolates,
