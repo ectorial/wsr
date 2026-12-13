@@ -85,7 +85,7 @@ pub enum Cmd {
 
     /// Check a provider artifact on stdin against a SHA-256 pin and optionally validate its Component binary
     #[command(
-        after_help = "Streams stdin and compares its SHA-256 digest with the pin. The artifact is never loaded or executed, and nothing is downloaded. By default this checks the digest only, not authenticity, identity, protocol or Component validity. With --component, the bounded bytes are also validated as a WebAssembly Component binary after the digest matches; WIT interfaces and trust are still not checked. With --no-imports, a valid Component that declares any top-level import is rejected; nested modules and components are not inspected separately."
+        after_help = "Streams stdin and compares its SHA-256 digest with the pin. The artifact is never loaded or executed, and nothing is downloaded. By default this checks the digest only, not authenticity, identity, protocol or Component validity. With --component, the bounded bytes are also validated as a WebAssembly Component binary after the digest matches; WIT interfaces and trust are still not checked. With --no-imports, a valid Component that declares any top-level import is rejected; nested modules and components are not inspected separately. With --require-interface NAME, the valid Component must export a top-level Component instance whose name exactly matches NAME, case-sensitively and including any version; the instance's WIT signatures are not checked."
     )]
     VerifyProvider {
         /// Expected digest: 64 lowercase hexadecimal characters
@@ -100,5 +100,8 @@ pub enum Cmd {
         /// After Component validation, reject any top-level import (needs --component)
         #[arg(long, requires = "component")]
         no_imports: bool,
+        /// After Component validation, require a top-level instance export with exactly this name (needs --component)
+        #[arg(long, value_name = "NAME", requires = "component")]
+        require_interface: Option<String>,
     },
 }

@@ -2,6 +2,8 @@
 
 ### Check a provider artifact digest
 
+- Add `--require-interface NAME` to `wsr verify-provider --component` to require a top-level
+  Component instance export named exactly NAME. It does not check WIT signatures or run anything.
 - Add `--no-imports` to `wsr verify-provider --component` to reject a valid Component that
   declares any top-level import. It does not inspect nested modules or run anything.
 - Add `--component` to `wsr verify-provider --max-bytes N --sha256 HEX` to also validate the
