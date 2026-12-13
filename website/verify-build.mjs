@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync, statSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { posix, resolve, sep } from 'node:path';
 
 // A successful Astro build can still ship a blank page under a project subpath.
 const root = resolve(process.argv[2] ?? 'dist');
@@ -34,7 +34,7 @@ function verifyGuide(page, titleId, content, mapped) {
   const html = readFileSync(resolve(root, page, 'index.html'), 'utf8');
   const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
   assert.equal(main.match(/<h1[ >]/g)?.length, 1, `${page} needs exactly one heading`);
-  assert.match(main, new RegExp(`<h2 id="${content}"`), `Missing ${page} content`);
+  if (content) assert.match(main, new RegExp(`<h2 id="${content}"`), `Missing ${page} content`);
   assert.doesNotMatch(main, /\{%|%\}/, 'Liquid wrapper leaked');
   const ids = new Set([...main.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id));
   assert.ok(ids.has(titleId), `Missing legacy ${page} title anchor`);
@@ -47,14 +47,14 @@ function verifyGuide(page, titleId, content, mapped) {
   console.log(`Verified ${page} guide with ${links.length} links`);
   return main;
 }
-verifyGuide('cli', 'cli', 'current-scaffold', [
+const cli = verifyGuide('cli', 'cli', 'current-scaffold', [
   `${source}crates/wsr-cli/src/lib.rs`,
-  `${source}docs/config/README.md`,
+  '/wsr/config/',
 ]);
 const hub = verifyGuide('docs', 'wsr-documentation', 'ownership-map', [
   '/wsr/cli/',
   `${source}AGENTS.md`,
-  `${source}docs/context/README.md`,
+  '/wsr/context/',
   `${source}tests/README.md`,
 ]);
 
@@ -63,3 +63,34 @@ const redirects = JSON.parse(home.match(/const legacy = (\[[^\]]*\]);/)?.[1] ?? 
 const headings = ['wsr-documentation', ...[...hub.matchAll(/<h2 id="([^"]+)"/g)].map(([, id]) => id)];
 assert.deepEqual(redirects?.toSorted(), headings.toSorted(), 'Legacy hub anchors out of sync');
 console.log(`Verified ${headings.length} legacy hub anchors`);
+
+// Every docs/<section>/README.md is a guide at /wsr/<section>/. Relative links between
+// loaded guides, including anchors, must reach the rendered target heading.
+const docs = resolve(import.meta.dirname, '../docs');
+const guides = { 'docs/README.md': 'docs' };
+for (const dir of readdirSync(docs)) {
+  if (existsSync(resolve(docs, dir, 'README.md'))) guides[`docs/${dir}/README.md`] = dir;
+}
+assert.equal(Object.keys(guides).length, 18, 'Expected 17 section guides plus the hub');
+const pages = {};
+for (const [path, page] of Object.entries(guides)) {
+  const markdown = readFileSync(resolve(docs, '..', path), 'utf8');
+  const title = markdown.match(/^# (.+)$/m)[1];
+  const titleId = title.toLowerCase().replace(/[^\w\s-]/g, '').replace(/\s+/g, '-');
+  const main = { docs: hub, cli }[page] ?? verifyGuide(page, titleId, null, []);
+  const ids = new Set([...main.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id));
+  pages[page] = { path, markdown, main, ids };
+}
+let crossLinks = 0;
+for (const { path, markdown, main } of Object.values(pages)) {
+  for (const [, ref] of markdown.matchAll(/\]\((?![a-z]+:|#)([^)\s]+)\)/g)) {
+    const [target, anchor] = ref.split('#');
+    const page = guides[posix.normalize(posix.join(posix.dirname(path), target))];
+    if (!page) continue;
+    const href = `/wsr/${page}/${anchor ? `#${anchor}` : ''}`;
+    assert.ok(main.includes(`href="${href}"`), `${path} missing internal link: ${href}`);
+    if (anchor) assert.ok(pages[page].ids.has(anchor), `${path} broken anchor: ${href}`);
+    crossLinks++;
+  }
+}
+console.log(`Verified ${Object.keys(pages).length} guides and ${crossLinks} internal links`);

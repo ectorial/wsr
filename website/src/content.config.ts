@@ -1,11 +1,17 @@
-import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
 import { posix } from 'node:path';
 import { defineCollection } from 'astro:content';
 import { docsLoader } from '@astrojs/starlight/loaders';
 import { docsSchema } from '@astrojs/starlight/schema';
 
 // Canonical guides, still published by Jekyll; the preview renders them without tracked copies.
-const guides = { cli: 'docs/cli/README.md', docs: 'docs/README.md' };
+// The hub keeps /wsr/docs/; each docs/<section>/README.md keeps its Jekyll /wsr/<section>/ URL.
+const docsRoot = new URL('../../docs/', import.meta.url);
+const guides: Record<string, string> = { docs: 'docs/README.md' };
+for (const section of await readdir(docsRoot)) {
+  if (existsSync(new URL(`${section}/README.md`, docsRoot))) guides[section] = `docs/${section}/README.md`;
+}
 const sources = 'https://github.com/ectorial/wsr/blob/main/';
 const pages = Object.fromEntries(Object.entries(guides).map(([id, path]) => [path, `/wsr/${id}/`]));
 
