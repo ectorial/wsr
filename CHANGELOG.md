@@ -68,10 +68,11 @@
 - Add `--source-sha256 HEX` to a dry run to fail before parsing unless the workflow file's
   bytes match the SHA-256 pin. Mismatches never echo the source or either digest. A match
   does not cover referenced actions or images and does not mean the workflow is trusted.
-- Add `--literal-plan` to a dry run to decode a private plan for an `on: push` workflow with one
-  `ubuntu-24.04` job of one or more literal `shell: sh` run steps. It reports the shell and
-  each script's size without printing scripts; any other shape, including one unsupported
-  step, fails with a fixed message and nothing runs.
+- Add `--literal-plan` to a dry run to decode a private plan for an `on: push` workflow of
+  `ubuntu-24.04` jobs, each of one or more literal `shell: sh` run steps with optional `needs`.
+  It reports the shell and each script's size, per job in dependency order for several jobs,
+  without printing scripts; any other shape, including one unsupported step in an unselected
+  job, fails with a fixed message and nothing runs.
 
 ### Inspect GitHub Actions workflows locally
 

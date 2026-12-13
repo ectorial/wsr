@@ -176,13 +176,17 @@ or digest echo. Success adds a scope line. Referenced actions, calls and images 
 and a match is not proof of authorship, review or trust.
 
 Use `wsr run FILE --dry-run --literal-plan` to decode a private literal-step plan from the same
-bytes after ordinary inspection succeeds. It requires `--dry-run` and accepts only `on: push`, one
-job with `runs-on: ubuntu-24.04` and one or more steps, each with only `shell: sh` and a literal
-`run` script (no `${{`, blank text or NUL), with no other fields at any level. Scripts are kept
-privately in step order. Success adds a line with the shell and the script byte count, or for
-several steps the step count and numbered byte counts (`1: 16, 2: 8`); scripts are never printed
-and nothing runs. Any unsupported step rejects the whole plan before output: exit 1, empty stdout
-and one fixed message. The plan has no public schema.
+bytes after ordinary inspection succeeds. It requires `--dry-run` and accepts only `on: push` and
+jobs with `runs-on: ubuntu-24.04`, optional `needs` (one ID or a list, already validated by
+inspection) and one or more steps, each with only `shell: sh` and a literal `run` script (no `${{`,
+blank text or NUL), with no other fields at any level. Scripts are kept privately in step order,
+keyed by job ID. For a one-job file, success adds a line with the shell and the script byte count,
+or for several steps the step count and numbered byte counts (`1: 16, 2: 8`). For a file with
+several jobs, it adds a shell line and one `  ID: 1: 16, 2: 8` line per previewed job in the same
+FIFO dependency order as the preview, limited to the `--job` closure when given. Scripts are never
+printed and nothing runs. Every job is decoded before selection, so an unsupported step or field
+in any job, selected or not, rejects the whole plan before output: exit 1, empty stdout and one
+fixed message. The plan has no public schema.
 
 ## Static workflow inspection
 
