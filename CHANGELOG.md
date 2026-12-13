@@ -20,6 +20,9 @@
 - Add `--check-action-pins` to a dry run to require a full 40-character commit SHA on each
   remote action and reusable workflow the previewed jobs use directly. Local and `docker://`
   references are skipped. WSR does not download or verify the referenced code.
+- Add `--check-docker-pins` to a dry run to require `@sha256:` and 64 lowercase hexadecimal
+  digits on each `docker://` step in the previewed jobs. WSR does not pull, resolve or verify
+  images, and does not validate image names.
 
 ### Inspect GitHub Actions workflows locally
 

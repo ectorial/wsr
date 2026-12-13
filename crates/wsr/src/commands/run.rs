@@ -46,7 +46,8 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
             && matches!(args.format, OutputFormat::Human),
         "wsr run: --dry-run does not support --event, --verbose, --yes or --format gha"
     );
-    super::inspect::report(file, "run", args.check_action_pins, |mut summary| {
+    let redact = args.check_action_pins || args.check_docker_pins;
+    super::inspect::report(file, "run", redact, |mut summary| {
         let fail = |error: anyhow::Error| {
             anyhow::anyhow!(super::inspect::escape_unprintable(&format!(
                 "wsr run: {}: {error}",
@@ -71,6 +72,16 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
                 if let Some(place) = unpinned(job) {
                     return Err(fail(anyhow::anyhow!(
                         "job '{}' {place} uses a remote ref that is not a 40-character hexadecimal commit SHA; --check-action-pins does not resolve tags or branches",
+                        job.id
+                    )));
+                }
+            }
+        }
+        if args.check_docker_pins {
+            for job in &summary.jobs {
+                if let Some(step) = undigested(job) {
+                    return Err(fail(anyhow::anyhow!(
+                        "job '{}' step {step} uses a docker:// image without a static @sha256: digest of 64 lowercase hexadecimal digits; --check-docker-pins does not resolve tags or verify images",
                         job.id
                     )));
                 }
@@ -133,6 +144,27 @@ fn unpinned(job: &JobSummary) -> Option<String> {
         })
 }
 
+/// The 1-based index of the first direct docker:// step without a static digest; never echoes it.
+fn undigested(job: &JobSummary) -> Option<usize> {
+    let pinned = |image: &str| {
+        image.matches('@').count() == 1
+            && image.split_once("@sha256:").is_some_and(|(name, digest)| {
+                !name.is_empty()
+                    && digest.len() == 64
+                    && digest
+                        .bytes()
+                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            })
+    };
+    job.steps
+        .iter()
+        .position(|step| {
+            matches!(&step.kind, StepSummaryKind::Uses(uses)
+            if uses.strip_prefix("docker://").is_some_and(|image| !pinned(image)))
+        })
+        .map(|index| index + 1)
+}
+
 /// Follow the union of all requested dependency paths, visiting each job once.
 fn select(summary: &mut WorkflowSummary, ids: &[String]) -> anyhow::Result<()> {
     let indices: BTreeMap<_, _> = summary
@@ -186,6 +218,9 @@ fn preview(summary: WorkflowSummary, args: &RunArgs) -> anyhow::Result<String> {
     }
     if args.check_action_pins {
         out.push_str("Action pin check: direct remote step and call refs use 40-hex commit SHAs; local ./ and docker:// refs skipped; nothing fetched, resolved or trusted\n");
+    }
+    if args.check_docker_pins {
+        out.push_str("Docker pin check: direct docker:// step refs use @sha256: plus 64 lowercase hex digits; image names, existence and trust not checked; nothing pulled\n");
     }
     // FIFO order is sorted by depth, so a layer starts wherever the depth increases.
     let mut depths = args.layers.then(|| vec![0; summary.jobs.len()]);
