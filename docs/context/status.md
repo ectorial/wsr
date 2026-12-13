@@ -177,9 +177,10 @@ for delivery gates.
   selection, line-ending and malformed-YAML mismatches, invalid pins, unechoed diagnostics and
   the `--dry-run` requirement. Byte identity only: no authorship, review or trust evidence.
 - [x] Opt-in `run --dry-run --literal-plan` strictly decodes the inspected bytes into a private
-  single-step plan (`on: push`, one `ubuntu-24.04` job, one literal `shell: sh` run step, no
-  other fields). CLI tests cover success without execution or script echo, fixed-message
-  refusals and the `--dry-run` requirement; a unit test distinguishes equal-length scripts.
+  plan (`on: push`, one `ubuntu-24.04` job, one or more literal `shell: sh` run steps, no
+  other fields). CLI tests cover single and numbered multi-step success without execution or
+  script echo, whole-plan fixed-message refusals including an invalid later step, and the
+  `--dry-run` requirement; unit tests distinguish equal-length scripts and keep step order.
   Decode only: no execution, isolation or public plan schema evidence.
 - [x] `wsr list` prints sorted direct regular `.yml`/`.yaml` files in `.github/workflows`
   without reading or following symlinks. CLI tests cover filtering, missing/empty directories,
