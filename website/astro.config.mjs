@@ -4,7 +4,7 @@ import tailwind from '@tailwindcss/vite';
 import { copyFile, readdir } from 'node:fs/promises';
 
 // Jekyll served docs/<section>/<slug>.md at /wsr/<section>/<slug>.html, as the content loader's
-// articles (implementation pending; provider/gha nested). Keep those deep links as copies of the
+// articles (provider/gha nested). Keep those deep links as copies of the
 // canonical page; Starlight emits absolute links and assets, so they still resolve.
 const docs = new URL('../docs/', import.meta.url);
 const articleAliases = {
@@ -12,7 +12,7 @@ const articleAliases = {
   hooks: {
     'astro:build:done': async ({ dir }) => {
       const sections = (await readdir(docs, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name);
-      for (const section of [...sections.filter((s) => s !== 'implementation'), 'provider/gha']) {
+      for (const section of [...sections, 'provider/gha']) {
         for (const file of await readdir(new URL(`${section}/`, docs))) {
           if (!file.endsWith('.md') || file === 'README.md') continue;
           const page = `${section}/${file.slice(0, -3)}`;
