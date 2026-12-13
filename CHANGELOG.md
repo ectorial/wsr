@@ -2,6 +2,8 @@
 
 ### Check a provider artifact digest
 
+- Limit provider artifact hashing with `wsr verify-provider --max-bytes N --sha256 HEX`.
+  Oversized inputs fail even when their first N bytes match the pin.
 - Run `wsr verify-provider --sha256 HEX < artifact.wasm` to compare an artifact's SHA-256
   digest with a 64-character lowercase hex pin. It works offline and never loads or runs
   the artifact. A match proves only the digest, not who published the artifact or whether

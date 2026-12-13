@@ -91,5 +91,8 @@ pub enum Cmd {
         /// Expected digest: 64 lowercase hexadecimal characters
         #[arg(long, value_name = "HEX")]
         sha256: String,
+        /// Reject stdin larger than N bytes (positive integer, unlimited by default)
+        #[arg(long, value_name = "N")]
+        max_bytes: Option<std::num::NonZeroU64>,
     },
 }
