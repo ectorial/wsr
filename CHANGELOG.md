@@ -34,6 +34,10 @@
 - Add `--check-docker-pins` to a dry run to require `@sha256:` and 64 lowercase hexadecimal
   digits on each `docker://` step in the previewed jobs. WSR does not pull, resolve or verify
   images, and does not validate image names.
+- Add `--check-shells` to a dry run to require every step of the previewed jobs to be a `run`
+  step with a declared `sh` or `bash` shell from the step, job defaults or workflow defaults.
+  Other steps fail with a message naming the job and step. No default shell is assumed, the
+  shell's availability is not checked, and nothing runs.
 
 ### Inspect GitHub Actions workflows locally
 

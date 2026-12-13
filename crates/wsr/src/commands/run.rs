@@ -141,7 +141,7 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
             && matches!(args.format, OutputFormat::Human),
         "wsr run: --dry-run does not support --event, --verbose, --yes or --format gha"
     );
-    let redact = args.check_action_pins || args.check_docker_pins;
+    let redact = args.check_action_pins || args.check_docker_pins || args.check_shells;
     super::inspect::report(file, "run", redact, |mut summary| {
         let fail = |error: anyhow::Error| {
             anyhow::anyhow!(super::inspect::escape_unprintable(&format!(
@@ -182,7 +182,35 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
                 }
             }
         }
+        if args.check_shells {
+            for job in &summary.jobs {
+                if let Some(reason) = shell_refusal(job, summary.defaults.as_ref()) {
+                    return Err(fail(anyhow::anyhow!(
+                        "job '{}' {reason}; --check-shells accepts only run steps with a static sh or bash shell",
+                        job.id
+                    )));
+                }
+            }
+        }
         preview(summary, &args)
+    })
+}
+
+/// Why the job is not only run steps with a static sh or bash shell. Never echoes source text.
+fn shell_refusal(job: &JobSummary, workflow: Option<&RunDefaults>) -> Option<String> {
+    if job.call.is_some() {
+        return Some("is a reusable workflow call".to_owned());
+    }
+    job.steps.iter().enumerate().find_map(|(index, step)| {
+        let reason = match declared_shell(step, job.defaults.as_ref(), workflow) {
+            Some((DeclaredShell::Known("sh" | "bash"), _)) => return None,
+            _ if !matches!(step.kind, StepSummaryKind::Run { .. }) => "is not a run step",
+            None => "declares no shell",
+            Some((DeclaredShell::Custom, _)) => "declares a custom shell",
+            Some((DeclaredShell::Unevaluated, _)) => "declares an unevaluated shell",
+            Some((DeclaredShell::Known(_), _)) => "declares a shell other than sh or bash",
+        };
+        Some(format!("step {} {reason}", index + 1))
     })
 }
 
@@ -316,6 +344,9 @@ fn preview(summary: WorkflowSummary, args: &RunArgs) -> anyhow::Result<String> {
     }
     if args.check_docker_pins {
         out.push_str("Docker pin check: direct docker:// step refs use @sha256: plus 64 lowercase hex digits; image names, existence and trust not checked; nothing pulled\n");
+    }
+    if args.check_shells {
+        out.push_str("Shell check: run steps declare static sh or bash by step, job or workflow defaults; no platform default assumed; shell availability and behavior not checked; nothing runs\n");
     }
     if args.timeouts {
         out.push_str("Timeouts: declared values only; no defaults inferred; nothing enforced\n");

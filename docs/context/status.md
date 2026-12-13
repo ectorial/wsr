@@ -148,6 +148,11 @@ for delivery gates.
   tags, empty image, uppercase, short, long, multiple-`@` and non-sha256 digests, redacted
   dynamic refusal, unechoed diagnostics and the `--dry-run` requirement. No image name,
   existence, pull or trust evidence.
+- [x] Opt-in `run --dry-run --check-shells` requires every step of previewed jobs to be a run
+  step whose nearest declared shell is static `sh` or `bash`. CLI tests cover selection and
+  needs, step/job/workflow precedence, absent, custom, unevaluated and other shells, `uses`
+  steps, reusable calls, unechoed diagnostics and the `--dry-run` requirement. No platform
+  default, shell availability or execution evidence.
 - [x] `wsr list` prints sorted direct regular `.yml`/`.yaml` files in `.github/workflows`
   without reading or following symlinks. CLI tests cover filtering, missing/empty directories,
   symlinked directories, a non-directory, escaped names and (Linux-only) non-UTF-8 names. No validation.

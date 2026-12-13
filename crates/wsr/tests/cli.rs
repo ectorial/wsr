@@ -856,6 +856,109 @@ fn dry_run_check_docker_pins_rejects_unpinned_images_without_echoing_them() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
 }
 
+const SHELL_LINE: &str = "Shell check: run steps declare static sh or bash by step, job or workflow defaults; no platform default assumed; shell availability and behavior not checked; nothing runs\n";
+
+#[test]
+fn dry_run_check_shells_accepts_static_sh_or_bash_for_selected_job_and_needs() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        "on: push\ndefaults: {run: {shell: sh}}\njobs:\n  base: {runs-on: ubuntu-latest, steps: [{run: echo}, {run: echo, shell: BASH}]}\n  top: {needs: base, runs-on: ubuntu-latest, defaults: {run: {shell: bash}}, steps: [{run: echo}]}\n  other: {runs-on: ubuntu-latest, steps: [{uses: o/r@v4}]}\n",
+    )
+    .unwrap();
+    let args = [
+        "run",
+        "flow.yml",
+        "--dry-run",
+        "--check-shells",
+        "--job",
+        "top",
+    ];
+    let output = invoke(&args, dir.path());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\n{SHELL_LINE}base: needs []\ntop: needs [base]\n"
+        )
+    );
+    // Unselected jobs are not checked; without --job the uses step fails.
+    let output = invoke(&args[..4], dir.path());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    // Without the flag, the default preview is unchanged.
+    let output = invoke(&args[..3], dir.path());
+    assert_eq!(output.status.code(), Some(0));
+    assert!(!String::from_utf8(output.stdout).unwrap().contains("Shell"));
+    let output = invoke(&["run", "flow.yml", "--check-shells"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}
+
+#[test]
+fn dry_run_check_shells_rejects_other_steps_per_job_without_echoing_them() {
+    let dir = tempfile::tempdir().unwrap();
+    for (job, reason) in [
+        ("steps: [{run: echo}]", "step 1 declares no shell"),
+        (
+            "steps: [{run: echo, shell: bash}, {run: echo, shell: 'private {0}'}]",
+            "step 2 declares a custom shell",
+        ),
+        (
+            "defaults: {run: {shell: '${{ matrix.private }}'}}, steps: [{run: echo}]",
+            "step 1 declares an unevaluated shell",
+        ),
+        (
+            "steps: [{run: echo, shell: pwsh}]",
+            "step 1 declares a shell other than sh or bash",
+        ),
+        (
+            "steps: [{run: echo, shell: sh}, {uses: private/action@v1}]",
+            "step 2 is not a run step",
+        ),
+    ] {
+        fs::write(
+            dir.path().join("flow.yml"),
+            format!("on: push\njobs:\n  build: {{runs-on: ubuntu-latest, {job}}}\n"),
+        )
+        .unwrap();
+        let output = invoke(
+            &["run", "flow.yml", "--dry-run", "--check-shells"],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(1), "{job}: {output:?}");
+        assert!(output.stdout.is_empty(), "{job}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            stderr,
+            format!(
+                "error: wsr run: flow.yml: job 'build' {reason}; --check-shells accepts only run steps with a static sh or bash shell\n"
+            ),
+            "{job}"
+        );
+        assert!(
+            !stderr.contains("private") && !stderr.contains("{0}"),
+            "{job}"
+        );
+    }
+    fs::write(
+        dir.path().join("flow.yml"),
+        "on: push\njobs:\n  call: {uses: ./.github/workflows/private.yml}\n",
+    )
+    .unwrap();
+    let output = invoke(
+        &["run", "flow.yml", "--dry-run", "--check-shells"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "error: wsr run: flow.yml: job 'call' is a reusable workflow call; --check-shells accepts only run steps with a static sh or bash shell\n"
+    );
+}
+
 #[test]
 fn dry_run_hides_malformed_uses_references() {
     let dir = tempfile::tempdir().unwrap();
@@ -871,16 +974,15 @@ fn dry_run_hides_malformed_uses_references() {
             format!("on: push\njobs:\n  a: {{{body}}}\n"),
         )
         .unwrap();
-        let output = invoke(
-            &["run", "flow.yml", "--dry-run", "--check-action-pins"],
-            dir.path(),
-        );
-        assert_eq!(output.status.code(), Some(1));
-        assert!(output.stdout.is_empty());
-        assert_eq!(
-            String::from_utf8(output.stderr).unwrap(),
-            format!("error: wsr run: flow.yml: {route}: cannot validate reference\n")
-        );
+        for flag in ["--check-action-pins", "--check-shells"] {
+            let output = invoke(&["run", "flow.yml", "--dry-run", flag], dir.path());
+            assert_eq!(output.status.code(), Some(1));
+            assert!(output.stdout.is_empty());
+            assert_eq!(
+                String::from_utf8(output.stderr).unwrap(),
+                format!("error: wsr run: flow.yml: {route}: cannot validate reference\n")
+            );
+        }
     }
 }
 
