@@ -52,6 +52,12 @@ lowercase hexadecimal characters, empty stdin, a mismatch or a read error exits 
 stdout. Diagnostics never echo the pin, the computed digest or the input. There is no repository
 pin schema yet; D-010 bootstrap and D-023 lock files remain unimplemented.
 
+Add `--max-bytes N` to reject oversized artifacts before comparing the digest. N must be a
+positive 64-bit unsigned integer (usage error, exit 2 otherwise). An exact fit requires EOF.
+The verifier probes one more byte and exits 1 with empty stdout on excess input, even if the
+prefix matches. This bounds hashing, not time spent waiting for input. The default has no
+configured limit.
+
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.

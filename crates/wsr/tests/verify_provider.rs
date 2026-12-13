@@ -105,3 +105,40 @@ fn help_states_scope_and_missing_pin_is_a_usage_error() {
     assert_eq!(missing.status.code(), Some(2), "{missing:?}");
     assert!(missing.stdout.is_empty());
 }
+
+fn bounded(limit: &str, input: &[u8]) -> Output {
+    let mut child = wsr(
+        &["verify-provider", "--sha256", ABC, "--max-bytes", limit],
+        Stdio::piped(),
+    );
+    let _ = child.stdin.take().unwrap().write_all(input);
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn byte_limit_accepts_exact_and_larger_bounds_without_changing_digest_checks() {
+    let expected = verify(ABC, b"abc");
+    for limit in ["3", "4", "18446744073709551615"] {
+        let output = bounded(limit, b"abc");
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stdout, expected.stdout);
+        assert!(output.stderr.is_empty());
+    }
+    assert_error(&bounded("3", b"abd"), "sha256 does not match the pin\n");
+    assert_error(
+        &bounded("3", b""),
+        "input is empty; pipe the provider artifact\n",
+    );
+}
+
+#[test]
+fn byte_limit_rejects_a_matching_prefix_and_invalid_limits() {
+    for input in [b"abcPrivate".as_slice(), b"abcd", b"abcdifferent"] {
+        assert_error(&bounded("3", input), "input exceeds --max-bytes\n");
+    }
+    for limit in ["0", "-1", "18446744073709551616", "many"] {
+        let output = bounded(limit, b"abc");
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty());
+    }
+}

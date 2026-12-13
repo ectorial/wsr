@@ -117,6 +117,8 @@ for delivery gates.
   native Python pass/failure references, and Cargo integration coverage. See
   [tests/README.md](../../tests/README.md). This does not validate WSR workflow execution or security.
 - [x] Sixteen-product-crate Cargo workspace and binary entry point, with private template-based xtask tooling.
+- [x] `verify-provider --max-bytes N` bounds hashing and rejects matching prefixes with trailing
+  bytes. CLI tests cover exact fits, oversized input, malformed limits and digest failures.
 - [x] Gate 1b building block: `wsr verify-provider --sha256 HEX` streams stdin and checks only its
   SHA-256 against a lowercase-hex pin. CLI tests cover FIPS and independent binary vectors,
   mismatch, empty input, malformed pins, read errors and help, without echoing pin or input.
