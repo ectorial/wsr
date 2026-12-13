@@ -1,5 +1,372 @@
-use wsr_cli::RunArgs;
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
-pub fn run(_args: RunArgs) -> anyhow::Result<()> {
-    super::not_implemented("run")
+mod order;
+
+use wsr_cli::{OutputFormat, RunArgs};
+use wsr_types::inspection::{
+    JobSummary, RunDefaults, RunnerRequirement, SourceText, StepSummary, StepSummaryKind, Strategy,
+    WorkflowSummary,
+};
+
+/// Hosted labels the initial D-020 preflight recognizes; matched exactly as a scalar.
+const LINUX_LABELS: [&str; 3] = ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"];
+
+/// Canonical built-in shell names; any other declared shell is redacted as custom.
+const KNOWN_SHELLS: [&str; 6] = ["bash", "sh", "pwsh", "powershell", "python", "cmd"];
+
+/// A run step's declared shell, classified without echoing custom or expression text.
+#[derive(Debug, PartialEq, Eq)]
+enum DeclaredShell {
+    Known(&'static str),
+    Custom,
+    Unevaluated,
+}
+
+/// Which declaration supplies a run step's shell.
+#[derive(Debug, PartialEq, Eq)]
+enum ShellOrigin {
+    Step,
+    Job,
+    Workflow,
+}
+
+/// The nearest declared shell of a run step: step, then job `defaults.run.shell`, then the
+/// workflow's. An unevaluated default stops the search. None when nothing declares a shell;
+/// no platform default is assumed.
+fn declared_shell(
+    step: &StepSummary,
+    job: Option<&RunDefaults>,
+    workflow: Option<&RunDefaults>,
+) -> Option<(DeclaredShell, ShellOrigin)> {
+    if !matches!(step.kind, StepSummaryKind::Run { .. }) {
+        return None;
+    }
+    let classify = |text: &str| {
+        let command = text.trim_end();
+        KNOWN_SHELLS
+            .iter()
+            .find(|known| known.eq_ignore_ascii_case(command))
+            .map_or(DeclaredShell::Custom, |known| DeclaredShell::Known(known))
+    };
+    if let Some(shell) = &step.shell {
+        return Some((classify(shell), ShellOrigin::Step));
+    }
+    [(job, ShellOrigin::Job), (workflow, ShellOrigin::Workflow)]
+        .into_iter()
+        .find_map(|(defaults, origin)| match defaults?.shell.as_ref()? {
+            SourceText::Literal(shell) => Some((classify(shell), origin)),
+            SourceText::Unevaluated(_) => Some((DeclaredShell::Unevaluated, origin)),
+        })
+}
+
+fn write_steps(
+    out: &mut String,
+    job: &JobSummary,
+    workflow: Option<&RunDefaults>,
+) -> std::fmt::Result {
+    if job.call.is_some() {
+        return writeln!(out, "  workflow call (unresolved)");
+    }
+    for (index, step) in job.steps.iter().enumerate() {
+        let kind = match &step.kind {
+            StepSummaryKind::Run { unevaluated: false } => "run",
+            StepSummaryKind::Run { unevaluated: true } => "run (expression unevaluated)",
+            StepSummaryKind::Uses(_) => "uses",
+        };
+        let condition = if step.condition.is_some() {
+            " (condition unevaluated)"
+        } else {
+            ""
+        };
+        write!(out, "  {}. {kind}{condition}", index + 1)?;
+        if let Some((shell, origin)) = declared_shell(step, job.defaults.as_ref(), workflow) {
+            let shell = match shell {
+                DeclaredShell::Known(name) => name,
+                DeclaredShell::Custom => "custom",
+                DeclaredShell::Unevaluated => "unevaluated",
+            };
+            let origin = match origin {
+                ShellOrigin::Step => "step",
+                ShellOrigin::Job => "job defaults",
+                ShellOrigin::Workflow => "workflow defaults",
+            };
+            write!(out, " (shell {shell} from {origin})")?;
+        }
+        out.push('\n');
+    }
+    Ok(())
+}
+
+/// Declared job and step timeouts; expressions are labelled unevaluated, never echoed.
+fn write_timeouts(out: &mut String, job: &JobSummary) -> std::fmt::Result {
+    let value = |text: &SourceText| match text {
+        SourceText::Literal(minutes) => minutes.clone(),
+        SourceText::Unevaluated(_) => "unevaluated".to_owned(),
+    };
+    let mut rows = Vec::new();
+    if let Some(minutes) = &job.timeout_minutes {
+        rows.push(format!("job timeout-minutes: {}", value(minutes)));
+    }
+    if let Some(minutes) = &job.cancel_timeout_minutes {
+        rows.push(format!("job cancel-timeout-minutes: {}", value(minutes)));
+    }
+    for (index, step) in job.steps.iter().enumerate() {
+        if let Some(minutes) = &step.timeout_minutes {
+            rows.push(format!(
+                "step {} timeout-minutes: {}",
+                index + 1,
+                value(minutes)
+            ));
+        }
+    }
+    if rows.is_empty() {
+        return writeln!(out, "  no declared timeouts");
+    }
+    rows.iter().try_for_each(|row| writeln!(out, "  {row}"))
+}
+
+pub fn run(args: RunArgs) -> anyhow::Result<()> {
+    if !args.dry_run {
+        return super::not_implemented("run");
+    }
+    let file = args
+        .file
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("wsr run: --dry-run requires a workflow file"))?;
+    anyhow::ensure!(
+        args.event.is_none()
+            && !args.verbose
+            && !args.yes
+            && matches!(args.format, OutputFormat::Human),
+        "wsr run: --dry-run does not support --event, --verbose, --yes or --format gha"
+    );
+    let redact = args.check_action_pins || args.check_docker_pins;
+    super::inspect::report(file, "run", redact, |mut summary| {
+        let fail = |error: anyhow::Error| {
+            anyhow::anyhow!(super::inspect::escape_unprintable(&format!(
+                "wsr run: {}: {error}",
+                file.display()
+            )))
+        };
+        if !args.job.is_empty() {
+            select(&mut summary, &args.job).map_err(fail)?;
+        }
+        if args.check_linux {
+            for job in &summary.jobs {
+                if let Some(reason) = linux_refusal(job) {
+                    return Err(fail(anyhow::anyhow!(
+                        "job '{}' {reason}; --check-linux recognizes only runs-on: ubuntu-latest, ubuntu-24.04 or ubuntu-22.04",
+                        job.id
+                    )));
+                }
+            }
+        }
+        if args.check_action_pins {
+            for job in &summary.jobs {
+                if let Some(place) = unpinned(job) {
+                    return Err(fail(anyhow::anyhow!(
+                        "job '{}' {place} uses a remote ref that is not a 40-character hexadecimal commit SHA; --check-action-pins does not resolve tags or branches",
+                        job.id
+                    )));
+                }
+            }
+        }
+        if args.check_docker_pins {
+            for job in &summary.jobs {
+                if let Some(step) = undigested(job) {
+                    return Err(fail(anyhow::anyhow!(
+                        "job '{}' step {step} uses a docker:// image without a static @sha256: digest of 64 lowercase hexadecimal digits; --check-docker-pins does not resolve tags or verify images",
+                        job.id
+                    )));
+                }
+            }
+        }
+        preview(summary, &args)
+    })
+}
+
+/// Why the job's runner is not a recognized static Linux label. Never echoes source text.
+fn linux_refusal(job: &JobSummary) -> Option<&'static str> {
+    let dynamic = |text: &SourceText| matches!(text, SourceText::Unevaluated(_));
+    Some(match &job.runner {
+        None => "is a reusable workflow call",
+        Some(RunnerRequirement::Label(SourceText::Literal(label))) => {
+            if LINUX_LABELS.contains(&label.as_str()) {
+                return None;
+            }
+            let lower = label.to_ascii_lowercase();
+            if lower.starts_with("macos-") {
+                "requests macOS"
+            } else if lower.starts_with("windows-") {
+                "requests Windows"
+            } else {
+                "uses an unrecognized runner label"
+            }
+        }
+        Some(RunnerRequirement::Label(_)) => "uses a dynamic runner selector",
+        Some(RunnerRequirement::Labels(labels)) if labels.iter().any(dynamic) => {
+            "uses a dynamic runner selector"
+        }
+        Some(RunnerRequirement::Labels(_)) => "uses a runner label list",
+        Some(RunnerRequirement::Selector { group: None, .. }) => "uses a runner label mapping",
+        Some(RunnerRequirement::Selector { .. }) => "uses a runner group selector",
+    })
+}
+
+/// The first direct remote step action or workflow call without an exact SHA ref; never echoes it.
+fn unpinned(job: &JobSummary) -> Option<String> {
+    let pinned = |uses: &str| {
+        uses.split_once('@')
+            .is_some_and(|(_, sha)| sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
+    if let Some(call) = &job.call {
+        return (!call.uses.starts_with("./") && !pinned(&call.uses)).then(|| "call".to_owned());
+    }
+    job.steps
+        .iter()
+        .enumerate()
+        .find_map(|(index, step)| match &step.kind {
+            StepSummaryKind::Uses(uses)
+                if !["./", ".\\", "docker://"]
+                    .iter()
+                    .any(|p| uses.starts_with(p))
+                    && !pinned(uses) =>
+            {
+                Some(format!("step {}", index + 1))
+            }
+            _ => None,
+        })
+}
+
+/// The 1-based index of the first direct docker:// step without a static digest; never echoes it.
+fn undigested(job: &JobSummary) -> Option<usize> {
+    let pinned = |image: &str| {
+        image.matches('@').count() == 1
+            && image.split_once("@sha256:").is_some_and(|(name, digest)| {
+                !name.is_empty()
+                    && digest.len() == 64
+                    && digest
+                        .bytes()
+                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            })
+    };
+    job.steps
+        .iter()
+        .position(|step| {
+            matches!(&step.kind, StepSummaryKind::Uses(uses)
+            if uses.strip_prefix("docker://").is_some_and(|image| !pinned(image)))
+        })
+        .map(|index| index + 1)
+}
+
+/// Follow the union of all requested dependency paths, visiting each job once.
+fn select(summary: &mut WorkflowSummary, ids: &[String]) -> anyhow::Result<()> {
+    let indices: BTreeMap<_, _> = summary
+        .jobs
+        .iter()
+        .enumerate()
+        .map(|(i, job)| (job.id.as_str(), i))
+        .collect();
+    let mut selected = vec![false; summary.jobs.len()];
+    let mut pending = Vec::new();
+    for id in ids {
+        let &index = indices
+            .get(id.as_str())
+            .ok_or_else(|| anyhow::anyhow!("unknown job '{id}'"))?;
+        pending.push(index);
+    }
+    while let Some(index) = pending.pop() {
+        if !selected[index] {
+            selected[index] = true;
+            // Inspection validated all references before selection.
+            pending.extend(
+                summary.jobs[index]
+                    .needs
+                    .iter()
+                    .map(|id| indices[id.as_str()]),
+            );
+        }
+    }
+    let mut keep = selected.into_iter();
+    summary.jobs.retain(|_| keep.next().unwrap());
+    Ok(())
+}
+
+fn preview(summary: WorkflowSummary, args: &RunArgs) -> anyhow::Result<String> {
+    let graph: Vec<_> = summary
+        .jobs
+        .iter()
+        .map(|job| (job.id.as_str(), job.needs.as_slice()))
+        .collect();
+    // Inspection already validated references; this guards the order's own invariants.
+    let order = order::order(&graph).map_err(|error| {
+        anyhow::anyhow!(super::inspect::escape_unprintable(&format!(
+            "wsr run: {error}"
+        )))
+    })?;
+    let mut out = String::from(
+        "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\n",
+    );
+    if args.check_linux {
+        out.push_str("Linux runner check: static labels only (ubuntu-latest, ubuntu-24.04, ubuntu-22.04); no CPU, image, VM or execution guarantee\n");
+    }
+    if args.check_action_pins {
+        out.push_str("Action pin check: direct remote step and call refs use 40-hex commit SHAs; local ./ and docker:// refs skipped; nothing fetched, resolved or trusted\n");
+    }
+    if args.check_docker_pins {
+        out.push_str("Docker pin check: direct docker:// step refs use @sha256: plus 64 lowercase hex digits; image names, existence and trust not checked; nothing pulled\n");
+    }
+    if args.timeouts {
+        out.push_str("Timeouts: declared values only; no defaults inferred; nothing enforced\n");
+    }
+    // FIFO order is sorted by depth, so a layer starts wherever the depth increases.
+    let mut depths = args.layers.then(|| vec![0; summary.jobs.len()]);
+    let mut layer = 0;
+    for &index in &order.jobs {
+        if let Some(depths) = &mut depths {
+            depths[index] = order.parents[index].map_or(1, |parent| depths[parent] + 1);
+            if depths[index] > layer {
+                layer = depths[index];
+                writeln!(out, "Layer {layer}:")?;
+            }
+        }
+        let job = &summary.jobs[index];
+        write!(out, "{}: needs [{}]", job.id, job.needs.join(", "))?;
+        let mut unresolved = Vec::new();
+        if job.condition.is_some() {
+            unresolved.push("condition");
+        }
+        if job.steps.iter().any(|step| step.condition.is_some()) {
+            unresolved.push("step condition");
+        }
+        match &job.strategy {
+            Some(Strategy::Unevaluated(_)) => unresolved.push("strategy"),
+            Some(Strategy::Mapping {
+                matrix: Some(_), ..
+            }) => unresolved.push("matrix"),
+            _ => {}
+        }
+        if job.call.is_some() {
+            unresolved.push("call");
+        }
+        if !unresolved.is_empty() {
+            write!(out, " (unevaluated: {})", unresolved.join(", "))?;
+        }
+        out.push('\n');
+        if args.steps {
+            write_steps(&mut out, job, summary.defaults.as_ref())?;
+        }
+        if args.timeouts {
+            write_timeouts(&mut out, job)?;
+        }
+    }
+    if let (true, Some(&end)) = (args.longest_chain, order.jobs.last()) {
+        let mut chain = std::iter::successors(Some(end), |&i| order.parents[i])
+            .map(|i| summary.jobs[i].id.as_str())
+            .collect::<Vec<_>>();
+        chain.reverse();
+        writeln!(out, "Longest chain by job count: {}", chain.join(" -> "))?;
+    }
+    Ok(out)
 }

@@ -1,5 +1,7 @@
 # Job cancellation timeout inspection (B-34)
 
+<!-- {% raw %} -->
+
 ## Scope and pinned basis
 
 Job `cancel-timeout-minutes` is retained in `JobSummary.cancel_timeout_minutes` as source data
@@ -61,3 +63,5 @@ Claude review (claude-opus-5-5, medium): no P1/P2. P3s: the line label became
 inherited from job `timeout-minutes`, a non-positive value before `uses` past the scan budget reports
 Unsupported (`expected a positive number`) instead of Invalid. That residual is left for Schedule B.
 `cargo xtask ci` and `git diff --check` pass after these fixes.
+
+<!-- {% endraw %} -->

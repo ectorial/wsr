@@ -1,5 +1,7 @@
 # Continue-on-error iteration: job/step `continue-on-error`, step `timeout-minutes` (backlog B-17)
 
+<!-- {% raw %} -->
+
 Status: **delivered on merge of its PR**, branch `feat/b17-continue-timeout` from `472887c`
 (Schedule A). Implemented by Claude (claude-opus-5-5, orchestrator, burn mode; `wsr-types` fields
 under D-033). Evidence lives in the [checkpoint](inspection-progress.md).
@@ -23,3 +25,5 @@ timeout reuses the job decoder (finite positive number; non-positive `Unsupporte
 `continue-on-error: 5` and `timeout-minutes: true`. Expected red: ``unknown field `continue-on-error` ``
 and `` `timeout-minutes` `` (`Unsupported`). Contract change: `diagnostics.rs` samples move to job
 `cancel-timeout-minutes` and step `name: 5` (a converted scalar).
+
+<!-- {% endraw %} -->

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use clap::{Args, ValueEnum, ValueHint};
 
-/// Arguments for `wsr run`; all options describe unimplemented behavior.
+/// Arguments for `wsr run`.
 #[derive(Args, Debug)]
 pub struct RunArgs {
     /// Workflow file to select
@@ -13,9 +13,41 @@ pub struct RunArgs {
     #[arg(long)]
     pub event: Option<String>,
 
-    /// Request a plan without execution (not implemented yet)
+    /// Preview static job dependencies for an explicit file without execution
     #[arg(long)]
     pub dry_run: bool,
+
+    /// Select an exact job ID and its prerequisites (repeat for multiple jobs)
+    #[arg(long, value_name = "ID", requires = "dry_run")]
+    pub job: Vec<String>,
+
+    /// Group the static preview by dependency depth, starting at layer 1
+    #[arg(long, requires = "dry_run")]
+    pub layers: bool,
+
+    /// List step kinds in declaration order without printing scripts or action references
+    #[arg(long, requires = "dry_run")]
+    pub steps: bool,
+
+    /// List declared job and step timeouts without inferring defaults or enforcing them
+    #[arg(long, requires = "dry_run")]
+    pub timeouts: bool,
+
+    /// Show one longest dependency chain by job count, ignoring duration
+    #[arg(long, requires = "dry_run")]
+    pub longest_chain: bool,
+
+    /// Fail unless every previewed job uses a recognized static Linux label (no execution)
+    #[arg(long, requires = "dry_run")]
+    pub check_linux: bool,
+
+    /// Fail unless remote step actions and workflow calls pin a 40-hex commit SHA (no fetching)
+    #[arg(long, requires = "dry_run")]
+    pub check_action_pins: bool,
+
+    /// Fail unless direct docker:// steps pin an @sha256: digest (no pulling or verification)
+    #[arg(long, requires = "dry_run")]
+    pub check_docker_pins: bool,
 
     /// Request detailed diagnostics (not implemented yet)
     #[arg(long)]
@@ -25,12 +57,12 @@ pub struct RunArgs {
     #[arg(long)]
     pub yes: bool,
 
-    /// Requested output format (not implemented yet)
+    /// Only human output is supported for the static preview
     #[arg(long, value_enum, default_value = "human")]
     pub format: OutputFormat,
 }
 
-/// Requested presentation format; neither format implements operational reporting yet.
+/// Requested presentation format; execution reporting is not implemented yet.
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputFormat {
     /// Human-readable output.

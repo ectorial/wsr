@@ -1,10 +1,7 @@
 # Java E2E implementation worker
 
-> Status: **paused**. The owner stop recorded in the
-> [current checkpoint](java-progress.md#current-checkpoint--november-5-2026) supersedes the historical
-> authorization below. This document preserves the worker contract; it does not authorize resumption.
-> Before product work, obtain explicit resumption and reconcile the bounded behavior, architecture
-> and external worker prompt. Documentation cleanup does not change or restart any schedule.
+> Resumed December 12, 2026 in the shared implementation loop under D-035.
+> Recheck the [fixture evidence](java-progress.md) before executing the Java milestone.
 
 ```mermaid
 flowchart LR

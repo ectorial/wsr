@@ -1,5 +1,7 @@
 # Next inspection iteration: unevaluated run-name inspection
 
+<!-- {% raw %} -->
+
 Status: **delivered** in [PR #27](https://github.com/ectorial/wsr/pull/27), commit `fd574dc`
 (owner-approved Schedule A backlog item 1). Baseline `main`: `1c565a4`, PR #26 merged. Evidence lives in the
 [checkpoint](inspection-progress.md).
@@ -90,3 +92,5 @@ Rough estimate: **6k–12k additional tokens**, including implementation, tests/
 follow-up. This is workload planning, not a measured account quota. Owner reported a manual usage
 reset; no automatic reset or account action is needed. Save revision, owned files, red/green evidence,
 PR head/checks and next action on interruption; never count an opened PR as completed delivery.
+
+<!-- {% endraw %} -->

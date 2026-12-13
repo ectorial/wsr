@@ -24,7 +24,7 @@ Root PLAN, ARCHITECTURE, ROADMAP and CHECKLIST files are redirects, not addition
 | Rust changes and verification | [Contribution guide](../../CONTRIBUTING.md), [test strategy](../testing/strategy.md), [coverage evidence](../testing/coverage.md), [current test commands](../../tests/README.md) |
 | Subsystem design | [Ownership map](../README.md#ownership-map), then the owning guide |
 | GHA compatibility | [GHA provider](../provider/gha/README.md), including its validation gates |
-| Java worker or scheduled implementation | [Worker index](../implementation/README.md), contract and current checkpoint; Java implementation remains paused pending explicit owner resumption |
+| Java worker or scheduled implementation | [Worker index](../implementation/README.md), contract and current checkpoint; Java E2E resumed under D-035 as an execution milestone |
 | Tooling or prototype recovery | [Template migration](../development/template-migration.md), [crate inventory](../../crates/README.md) and architecture's preservation rules |
 | Past implementation or documentation audits | [Archive index](../archive/README.md); historical next actions are not current instructions |
 
