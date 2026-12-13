@@ -1,5 +1,7 @@
 # Conditions iteration: job and step `if` as unevaluated text (backlog B-12)
 
+<!-- {% raw %} -->
+
 Status: **delivered on merge of its PR**, branch `feat/b12-if-conditions` from `b686358` (Schedule A).
 Implemented by Claude (claude-opus-5-5, orchestrator, burn mode); cross-reviewed by Codex gpt-6.1-sol
 (high): no blockers; one P2 fixed (a null condition is schema-valid, so `Unsupported`, not `Invalid`). Evidence lives in the
@@ -26,3 +28,5 @@ CLI tests for bare, fenced and hostile text with a no-execution sentinel, and si
 `wsr-gha` tests for kept text and category/route. Expected red: the existing Unsupported ``unknown
 field `if` `` diagnostic. Contract change: the B-0 job-`if` Unsupported example is replaced by
 `continue-on-error`, and decoder "expected one of" lists now include `if`.
+
+<!-- {% endraw %} -->

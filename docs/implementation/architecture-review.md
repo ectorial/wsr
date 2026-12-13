@@ -1,5 +1,7 @@
 # Architecture review log (Schedule B)
 
+<!-- {% raw %} -->
+
 Owned by the Schedule B architecture review. Each run appends a section; earlier sections are history.
 Findings are classified (a) bounded correction, (b) owner decision — see
 [decision requests](decision-requests.md), (c) not acted on. Ready work goes to the [backlog](backlog.md).
@@ -195,3 +197,5 @@ Findings are classified (a) bounded correction, (b) owner decision — see
 - PR: this PR (`arch/review-2026-11-14-run6`). Ready backlog depth after this PR: 5 (B-32..B-36).
 - Next focus: B-32 then B-33..B-36; owner DR-005; Gate 1b remains blocked on pin schema,
   canonical-IR boundary and Component host contract.
+
+<!-- {% endraw %} -->

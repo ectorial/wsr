@@ -1,5 +1,9 @@
 # Execution backends
 
+[D-035](../context/decisions.md#d-035--from-inspection-to-local-execution) requires a VM
+boundary for system jobs on developer machines. OCI containers run inside that boundary.
+Per-step grants still apply. This design has no implementation or isolation evidence yet.
+
 ```mermaid
 flowchart LR
     R[Authorized requirements] --> C{Enforceable backend?}

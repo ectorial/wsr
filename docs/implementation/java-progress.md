@@ -20,7 +20,7 @@ repository. Native Maven success, the intended assertion failure, JAR checks and
 remain unverified. Liberica 25 / clean verify evidence below is an adapted reference; the Java
 walkthrough requests Temurin 21 / verify and requires separately matching evidence.
 
-The owner stopped smoke-test implementation during the subsequent design discussion. This document
+The December 12, 2026 resumption supersedes this historical hold. The owner stopped smoke-test implementation during the subsequent design discussion. This document
 does not resume that work. Before implementation resumes, reconcile the live owner instruction and
 external worker prompt with the current architecture, verify the required orchestrator model,
 and settle the next bounded behavior. Documentation-only approval does not resume the Java milestone.

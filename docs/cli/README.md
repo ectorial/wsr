@@ -1,5 +1,7 @@
 # CLI
 
+<!-- {% raw %} -->
+
 ```mermaid
 flowchart LR
     U[Invocation] --> C[Configuration and pins]
@@ -14,20 +16,91 @@ flowchart LR
 `list`, `inspect`, `cache`, `hook`, and `status`. These cover eleven operational leaf paths,
 including `cache list/verify/purge` and `hook install/remove`.
 
-The ten remaining placeholder leaves write `error: wsr <command>: not implemented yet` followed by a newline
-to stderr, leaves stdout empty, and exits with code 1. The command name includes the nested
+Plain `run` and eight other placeholder leaves write `error: wsr <command>: not implemented yet` followed by a newline
+to stderr, leave stdout empty, and exit with code 1. The command name includes the nested
 leaf, such as `wsr cache verify`. Those placeholders open no workflow file and initialize no configuration, hook, cache,
 service, provider, or execution backend. Supplied nonexistent paths reach the same placeholder.
 `inspect` instead implements the bounded source-inspection contract below.
+
+`wsr list` prints `.github/workflows/<name>` for each regular file directly in the current
+directory's `.github/workflows` whose extension is exactly `yml` or `yaml`, one per line in byte
+order. It does not recurse, read files or follow symbolic links: a symlinked `.github` or
+`workflows` directory fails, and symlinked or non-regular entries are skipped. A missing or empty
+directory prints nothing and exits 0. A non-directory path, read error or non-UTF-8 matching name
+fails with exit 1 before any stdout. Unprintable characters in names are escaped as in `inspect`.
 
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.
 
-`run` defines an optional file and `--event`, `--dry-run`, `--verbose`, `--yes`, and `--format`.
+`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--check-docker-pins`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
-These are parsed arguments, not implemented execution/planning/reporting behavior. `--yes` does
-not grant access. Help text can be inspected with `cargo run -p wsr -- --help`.
+Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
+Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
+Each completed listing appends newly ready dependents in identifier order. Declared `needs`
+retain order and repetitions. This is not a schedule. Each job flags unevaluated job or step conditions,
+whole-strategy expressions, matrices and reusable calls. The same source validation and size warning as inspection apply. No repository
+configuration, provider bootstrap or execution is involved. Preview requires an explicit file
+and rejects `--event`, `--verbose`, `--yes` and `--format gha` before reading it. `--yes` does
+not grant access. `--job ID` requires `--dry-run` (Clap exits 2 otherwise) and limits the preview to
+the exact, case-sensitive job and its transitive `needs`, in the same order with the same flags.
+Repeat the flag to preview several targets together, for example
+`wsr run workflow.yml --dry-run --job build --job lint`. Shared prerequisites and duplicate
+targets appear once. Selection order does not change dependency order or layer numbers.
+The whole workflow is validated first; an unknown ID fails with an escaped diagnostic before stdout. Help text can be inspected with `cargo run -p wsr -- --help`.
+
+Use `wsr run FILE --dry-run --layers` to group jobs by dependency depth. Layer 1 contains
+jobs without prerequisites. Each later job appears one layer after its deepest prerequisite.
+Jobs in a layer have no dependency on each other. Conditions, concurrency limits and runner
+availability can still prevent parallel execution. Combine with `--job ID` to focus on selected
+jobs and their prerequisites. Omitting `--layers` preserves the flat preview.
+
+Use `wsr run FILE --dry-run --steps` to list numbered `run` and `uses` steps under each
+selected job and its prerequisites in declaration order. Numbering restarts for each job.
+The rows flag unevaluated run expressions and explicit step conditions. They omit scripts,
+names, references and inputs. Reusable workflow calls stay unresolved. No steps run.
+A `run` step with a declared shell also shows that shell and where it comes from, for example
+`(shell bash from job defaults)`. The step's `shell` overrides job `defaults.run.shell`, which
+overrides the workflow's. Only `bash`, `sh`, `pwsh`, `powershell`, `python` and `cmd` are shown
+by name, normalized to lowercase. Any other shell appears as `custom`. An expression in job defaults
+appears as `unevaluated` and does not fall back to the workflow's shell. When nothing declares a
+shell, the row stays unchanged; no platform default is assumed and no shell is invoked.
+
+Use `wsr run FILE --dry-run --timeouts` to list explicitly declared `timeout-minutes` for each
+selected job and its steps, plus the job's `cancel-timeout-minutes`, after any `--steps` rows.
+Step rows carry the step number, such as `step 2 timeout-minutes: 1.5`, even without `--steps`.
+A job with neither shows `no declared timeouts`; no GitHub default is inferred. Expressions appear
+as `unevaluated` without their text. Nothing is enforced, and no job or step runs.
+
+Use `wsr run FILE --dry-run --longest-chain` to append one longest path by job count.
+The path covers only the previewed jobs, including prerequisites selected through `--job`.
+Ties use the last job in preview order and the last listed prerequisite in preview order
+at each fork. Conditions and matrices remain unevaluated. Job durations are unknown, so
+the chain does not predict elapsed time.
+
+Use `wsr run FILE --dry-run --check-linux` as an opt-in static runner-label preflight (D-020).
+It requires `--dry-run` (Clap exits 2 otherwise). After whole-workflow validation and any `--job`
+selection, every previewed job must declare exactly one scalar literal `runs-on` label:
+`ubuntu-latest`, `ubuntu-24.04` or `ubuntu-22.04` (case-sensitive). Label lists, group selectors,
+expressions, reusable calls, macOS, Windows and other labels fail with exit 1, empty stdout and a
+job-specific diagnostic that never echoes the runner source text. Unselected jobs are not checked.
+Success adds a caveat line: the check compares static labels only and guarantees no CPU
+architecture, runner image, VM boundary or execution. Omitting the flag preserves the preview.
+
+Use `wsr run FILE --dry-run --check-action-pins` as an opt-in static pin check. It requires
+`--dry-run` and checks only previewed jobs after `--job` selection. Each direct remote step
+`uses` and reusable workflow call must have exactly 40 ASCII hexadecimal characters after a
+single `@`. Local `./` (and `.\` for steps) and `docker://` refs are skipped, as are nested
+actions and called workflows. A failure exits 1 with empty stdout and names the job and the
+1-based step or `call` without echoing the ref. Success adds a scope line. Nothing is fetched or
+resolved; a SHA-shaped ref is not proof that the commit exists or is trustworthy.
+
+Use `wsr run FILE --dry-run --check-docker-pins` as the complementary static image-digest check.
+It requires `--dry-run` and checks only direct `docker://` step refs of previewed jobs after
+`--job` selection. Each must be a nonempty image, a single `@sha256:`, then exactly 64 lowercase
+hexadecimal digits. Dynamic expressions are refused by inspection before the check. A failure
+exits 1 with empty stdout and names the job and 1-based step without echoing the ref. Success
+adds a scope line. Image names, existence and trust are not checked; nothing is pulled.
 
 ## Static workflow inspection
 
@@ -588,3 +661,5 @@ unsupported at any depth. Matrix keys repeated ignoring case are invalid at the 
 keys containing `${{` are not compared. Matrices whose decoded nodes together cost more than twice the workflow source size (aliases
 repeating them) are unsupported and not rendered; a literal matrix is inspected at any size (B-32). See the
 [category record](../implementation/inspection-job-strategy.md).
+
+<!-- {% endraw %} -->

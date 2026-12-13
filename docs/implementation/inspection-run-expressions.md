@@ -1,4 +1,6 @@
-# Run expression iteration: `${{` in step `run` (backlog B-28)
+# Run expression iteration: expression syntax in step `run` (backlog B-28)
+
+<!-- {% raw %} -->
 
 Status: **delivered on merge of its PR**, branch `feat/b28-run-expressions` from `e4a7ac8`
 (Schedule A). Implemented by Claude (claude-opus-5-5, orchestrator, steady mode); cross-reviewed by
@@ -30,3 +32,5 @@ Audit F40: the repository-workflow test asserts that its case names equal the so
 
 Expected red: ``jobs.a.steps[1].run: expression is unevaluated; dynamic inspection is not supported
 yet`` (`Unsupported`).
+
+<!-- {% endraw %} -->

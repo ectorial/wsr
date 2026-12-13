@@ -1,5 +1,7 @@
 # Timeout and shell iteration: job `timeout-minutes` and step `shell` (backlog B-4)
 
+<!-- {% raw %} -->
+
 Status: **delivered on merge of its PR**, branch `feat/inspect-timeout-shell` from `40f1354` (Schedule A).
 Implemented by Claude (claude-opus-5-5). Evidence lives in the [checkpoint](inspection-progress.md).
 
@@ -37,3 +39,5 @@ Job `cancel-timeout-minutes` remains unsupported; step `timeout-minutes` was add
 CLI tests for literal (integer and fractional), expression and escaped hostile shell text, and
 exact-stderr rejections; `wsr-gha` tests for summary structure and category/route. Expected red:
 ``unknown field `timeout-minutes` `` / `` `shell` ``.
+
+<!-- {% endraw %} -->
