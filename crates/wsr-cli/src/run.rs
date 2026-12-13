@@ -49,6 +49,10 @@ pub struct RunArgs {
     #[arg(long, requires = "dry_run")]
     pub check_docker_pins: bool,
 
+    /// Fail unless every previewed step is a run step with a static sh or bash shell (no execution)
+    #[arg(long, requires = "dry_run")]
+    pub check_shells: bool,
+
     /// Request detailed diagnostics (not implemented yet)
     #[arg(long)]
     pub verbose: bool,
