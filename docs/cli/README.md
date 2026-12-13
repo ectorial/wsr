@@ -62,7 +62,7 @@ Help and root version reporting exit with code 0 and write to stdout. Invalid sy
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.
 
-`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--check-static-graph`, `--verbose`, `--yes`, and `--format`.
+`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--check-static-graph`, `--source-sha256`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
@@ -153,6 +153,13 @@ reusable workflow call (the default preview's unevaluated markers) fails with ex
 and a diagnostic naming the job and those markers without echoing source text. Success adds a
 scope line. It describes graph shape only, not execution readiness; expressions and scripts are
 not validated, and nothing runs.
+
+Use `wsr run FILE --dry-run --source-sha256 HEX` to require that the workflow file's exact bytes
+match a SHA-256 pin of 64 lowercase hex digits. It requires `--dry-run`. A malformed pin fails
+with exit 1 before the file is read. WSR hashes the bytes it read, before parsing; a mismatch,
+including a line-ending change or malformed YAML, fails with exit 1, empty stdout and no source
+or digest echo. Success adds a scope line. Referenced actions, calls and images are not covered,
+and a match is not proof of authorship, review or trust.
 
 ## Static workflow inspection
 

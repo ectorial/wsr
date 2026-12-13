@@ -141,8 +141,15 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
             && matches!(args.format, OutputFormat::Human),
         "wsr run: --dry-run does not support --event, --verbose, --yes or --format gha"
     );
+    if let Some(pin) = &args.source_sha256 {
+        anyhow::ensure!(
+            pin.len() == 64 && pin.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+            "wsr run: --source-sha256 must be 64 lowercase hexadecimal characters"
+        );
+    }
     let redact = args.check_action_pins || args.check_docker_pins || args.check_shells;
-    super::inspect::report(file, "run", redact, |mut summary| {
+    let pin = args.source_sha256.as_deref();
+    super::inspect::report(file, "run", redact, pin, |mut summary| {
         let fail = |error: anyhow::Error| {
             anyhow::anyhow!(super::inspect::escape_unprintable(&format!(
                 "wsr run: {}: {error}",
@@ -370,6 +377,9 @@ fn preview(summary: WorkflowSummary, args: &RunArgs) -> anyhow::Result<String> {
     let mut out = String::from(
         "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\n",
     );
+    if args.source_sha256.is_some() {
+        out.push_str("Source pin: workflow file bytes match the SHA-256 pin before parsing; referenced actions, calls and images are not covered; not proof of authorship, review or trust\n");
+    }
     if args.check_linux {
         out.push_str("Linux runner check: static labels only (ubuntu-latest, ubuntu-24.04, ubuntu-22.04); no CPU, image, VM or execution guarantee\n");
     }

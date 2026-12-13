@@ -60,6 +60,9 @@
   a job or step condition, a matrix, a dynamic strategy or a reusable workflow call. This
   checks the dependency graph only; it does not validate expressions or scripts, does not mean
   the workflow is ready to run, and nothing runs.
+- Add `--source-sha256 HEX` to a dry run to fail before parsing unless the workflow file's
+  bytes match the SHA-256 pin. Mismatches never echo the source or either digest. A match
+  does not cover referenced actions or images and does not mean the workflow is trusted.
 
 ### Inspect GitHub Actions workflows locally
 
