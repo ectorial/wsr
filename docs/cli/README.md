@@ -16,7 +16,7 @@ flowchart LR
 `list`, `inspect`, `cache`, `hook`, and `status`. These cover eleven operational leaf paths,
 including `cache list/verify/purge` and `hook install/remove`.
 
-Plain `run` and eight other placeholder leaves write `error: wsr <command>: not implemented yet` followed by a newline
+Plain `run` and seven other placeholder leaves write `error: wsr <command>: not implemented yet` followed by a newline
 to stderr, leave stdout empty, and exit with code 1. The command name includes the nested
 leaf, such as `wsr cache verify`. Those placeholders open no workflow file and initialize no configuration, hook, cache,
 service, provider, or execution backend. Supplied nonexistent paths reach the same placeholder.
@@ -28,6 +28,20 @@ order. It does not recurse, read files or follow symbolic links: a symlinked `.g
 `workflows` directory fails, and symlinked or non-regular entries are skipped. A missing or empty
 directory prints nothing and exits 0. A non-directory path, read error or non-UTF-8 matching name
 fails with exit 1 before any stdout. Unprintable characters in names are escaped as in `inspect`.
+
+`wsr status` reports the current directory without reading workflow or configuration contents:
+
+```text
+workflow candidates: 2 in .github/workflows
+wsr.toml: present
+validation: none; workflow and config contents are not read, nothing is bootstrapped
+execution: unavailable (not implemented yet)
+```
+
+The count uses the same discovery as `wsr list`, and its errors fail identically but are
+prefixed `wsr status:`. `wsr.toml` is `present` only as a regular file and `missing` when absent;
+it is inspected with `symlink_metadata`, so a symbolic link or other non-regular entry fails with
+exit 1 before any stdout. Presence does not mean the file is valid, and nothing is created.
 
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap

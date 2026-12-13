@@ -2,11 +2,11 @@ use std::fmt::Write as _;
 use std::io::{ErrorKind, Write as _};
 use std::path::Path;
 
-const WORKFLOWS: &str = ".github/workflows";
+pub(super) const WORKFLOWS: &str = ".github/workflows";
 
 pub fn run() -> anyhow::Result<()> {
     let mut report = String::new();
-    for name in workflow_names()? {
+    for name in workflow_names("list")? {
         writeln!(
             report,
             "{WORKFLOWS}/{}",
@@ -24,19 +24,20 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 /// Direct regular `.yml`/`.yaml` files, sorted; nothing is followed through a symbolic link.
-fn workflow_names() -> anyhow::Result<Vec<String>> {
+/// Errors name `command` so each caller keeps its own diagnostic context.
+pub(super) fn workflow_names(command: &str) -> anyhow::Result<Vec<String>> {
     for path in [".github", WORKFLOWS] {
         match Path::new(path).symlink_metadata() {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => anyhow::bail!("wsr list: {path}: {error}"),
+            Err(error) => anyhow::bail!("wsr {command}: {path}: {error}"),
             Ok(meta) if meta.is_symlink() => {
-                anyhow::bail!("wsr list: {path}: symbolic link not followed")
+                anyhow::bail!("wsr {command}: {path}: symbolic link not followed")
             }
-            Ok(meta) if !meta.is_dir() => anyhow::bail!("wsr list: {path}: not a directory"),
+            Ok(meta) if !meta.is_dir() => anyhow::bail!("wsr {command}: {path}: not a directory"),
             Ok(_) => {}
         }
     }
-    let io = |error: std::io::Error| anyhow::anyhow!("wsr list: {WORKFLOWS}: {error}");
+    let io = |error: std::io::Error| anyhow::anyhow!("wsr {command}: {WORKFLOWS}: {error}");
     let mut names = Vec::new();
     for entry in std::fs::read_dir(WORKFLOWS).map_err(io)? {
         let entry = entry.map_err(io)?;
@@ -48,7 +49,7 @@ fn workflow_names() -> anyhow::Result<Vec<String>> {
             continue;
         }
         let Some(name) = name.to_str() else {
-            anyhow::bail!("wsr list: {WORKFLOWS}: file name is not valid UTF-8: {name:?}");
+            anyhow::bail!("wsr {command}: {WORKFLOWS}: file name is not valid UTF-8: {name:?}");
         };
         names.push(name.to_owned());
     }

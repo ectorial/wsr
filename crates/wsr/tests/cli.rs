@@ -12,7 +12,6 @@ const LEAVES: &[(&[&str], &str)] = &[
     (&["cache", "purge"], "cache purge"),
     (&["hook", "install", "pre-push"], "hook install"),
     (&["hook", "remove", "pre-push"], "hook remove"),
-    (&["status"], "status"),
 ];
 
 fn invoke(args: &[&str], directory: &Path) -> Output {
@@ -81,7 +80,13 @@ fn help_and_version_succeed_without_operational_output() {
         .iter()
         .map(|(_, path)| path.split(' ').collect())
         .collect();
-    paths.extend([vec!["cache"], vec!["hook"], vec!["inspect"], vec!["list"]]);
+    paths.extend([
+        vec!["cache"],
+        vec!["hook"],
+        vec!["inspect"],
+        vec!["list"],
+        vec!["status"],
+    ]);
     for mut args in paths {
         args.push("--help");
         let output = invoke(&args, directory.path());
@@ -91,7 +96,7 @@ fn help_and_version_succeed_without_operational_output() {
         assert!(help.contains("Usage:"), "{args:?}");
         if args == ["inspect", "--help"] {
             assert!(help.contains("static workflow"), "{args:?}");
-        } else if args == ["list", "--help"] {
+        } else if args == ["list", "--help"] || args == ["status", "--help"] {
             assert!(help.contains(".github/workflows"), "{args:?}");
         } else {
             assert!(help.contains("not implemented yet"), "{args:?}");
@@ -1411,5 +1416,87 @@ fn list_rejects_non_utf8_workflow_names() {
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
         "error: wsr list: .github/workflows: file name is not valid UTF-8: \"bad\\xFF.yml\"\n"
+    );
+}
+
+const STATUS_TAIL: &str = "validation: none; workflow and config contents are not read, \
+nothing is bootstrapped\nexecution: unavailable (not implemented yet)\n";
+
+#[test]
+fn status_counts_list_candidates_and_config_presence_without_reading_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let output = invoke(&["status"], root);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("workflow candidates: 0 in .github/workflows\nwsr.toml: missing\n{STATUS_TAIL}")
+    );
+    for name in ["b.yml", "a.yaml", "notes.txt", "nested/c.yml"] {
+        write_workflow(root, name);
+    }
+    fs::write(root.join("wsr.toml"), "not = [valid toml\n").unwrap();
+    let mut before = BTreeMap::new();
+    snapshot(root, root, &mut before);
+    let output = invoke(&["status"], root);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("workflow candidates: 2 in .github/workflows\nwsr.toml: present\n{STATUS_TAIL}")
+    );
+    let mut after = BTreeMap::new();
+    snapshot(root, root, &mut after);
+    assert_eq!(before, after);
+}
+
+#[test]
+fn status_rejects_nonregular_config_and_discovery_errors_before_stdout() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("wsr.toml")).unwrap();
+    let output = invoke(&["status"], dir.path());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        output.stderr,
+        b"error: wsr status: wsr.toml: not a regular file\n"
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join(".github")).unwrap();
+    fs::write(dir.path().join(".github/workflows"), "").unwrap();
+    let output = invoke(&["status"], dir.path());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        output.stderr,
+        b"error: wsr status: .github/workflows: not a directory\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn status_does_not_follow_symlinked_config_or_workflow_directories() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("real.toml"), "").unwrap();
+    std::os::unix::fs::symlink("real.toml", dir.path().join("wsr.toml")).unwrap();
+    let output = invoke(&["status"], dir.path());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        output.stderr,
+        b"error: wsr status: wsr.toml: symbolic link not followed\n"
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    write_workflow(&dir.path().join("real"), "ci.yml");
+    std::os::unix::fs::symlink("real/.github", dir.path().join(".github")).unwrap();
+    let output = invoke(&["status"], dir.path());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        output.stderr,
+        b"error: wsr status: .github: symbolic link not followed\n"
     );
 }

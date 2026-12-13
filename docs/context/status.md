@@ -160,6 +160,9 @@ for delivery gates.
 - [x] `wsr list` prints sorted direct regular `.yml`/`.yaml` files in `.github/workflows`
   without reading or following symlinks. CLI tests cover filtering, missing/empty directories,
   symlinked directories, a non-directory, escaped names and (Linux-only) non-UTF-8 names. No validation.
+- [x] `wsr status` counts the same `list` candidates and reports `wsr.toml` as a present regular file
+  or missing, reading neither. CLI tests cover counts, unchanged files, symlinked or non-regular
+  config and discovery errors before stdout. No validation, bootstrap or execution.
 - [x] Typed CLI argument definitions, help/version, command dispatch, and consistent placeholder diagnostics/exit codes.
 - [x] CLI parser/executable contract tests and smoke coverage of all eleven operational command paths.
 - [x] Early serializable types, legacy provider trait, and errors.

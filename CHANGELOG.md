@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Check repository status
+
+- Run `wsr status` to count the workflow files `wsr list` would print and see whether
+  `wsr.toml` exists. It reads neither, validates nothing, sets nothing up, and reports
+  that execution is unavailable. A symbolic link or non-regular `wsr.toml` is an error.
+
 ### List workflow files
 
 - Run `wsr list` to print the `.yml` and `.yaml` files directly in `.github/workflows`, sorted.
