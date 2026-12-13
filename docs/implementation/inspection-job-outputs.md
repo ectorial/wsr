@@ -1,5 +1,7 @@
 # Job-outputs iteration: job `outputs` (backlog B-18)
 
+<!-- {% raw %} -->
+
 Status: **delivered on merge of its PR**, branch `feat/b18-job-outputs` from `5ec43bf` (Schedule A).
 Implemented by Claude (claude-opus-5-5, orchestrator, burn mode; `wsr-types` field under D-033); cross-reviewed by Codex
 gpt-6.1-sol (high): no blockers; one P2 fixed (scalar keys `Invalid`) and one P3 fixed (null keys documented).
@@ -24,3 +26,5 @@ The converter only asserts a mapping.
 
 `crates/wsr-gha/tests/outputs.rs` and two CLI tests (hostile-text golden with an `executed` sentinel;
 four exact diagnostics). Expected red: ``jobs.b: unknown field `outputs` ``.
+
+<!-- {% endraw %} -->

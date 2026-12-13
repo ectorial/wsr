@@ -1,5 +1,7 @@
 # Concurrency iteration: workflow and job `concurrency` (backlog B-16)
 
+<!-- {% raw %} -->
+
 Status: **delivered on merge of its PR**, branch `feat/b16-concurrency` from `e95b0d4` (Schedule A).
 Implemented by Claude (claude-opus-5-5, orchestrator, burn mode; interface-touching: `wsr-types`
 `Concurrency`, D-033); cross-reviewed by Codex gpt-6.1-sol (high): no blockers; one P2 fixed
@@ -30,3 +32,5 @@ Per the [pinned schema](https://github.com/actions/languageservices/blob/4043eda
 
 `crates/wsr-gha/tests/concurrency.rs` and two CLI tests (two-level golden with hostile text and an
 `executed` sentinel; six exact diagnostics). Expected red: ``unknown field `concurrency` `` at both levels.
+
+<!-- {% endraw %} -->

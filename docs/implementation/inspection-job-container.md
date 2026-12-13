@@ -1,5 +1,7 @@
 # Job container iteration: job `container` as source text (backlog B-29)
 
+<!-- {% raw %} -->
+
 Status: **delivered on merge of its PR**, branch `feat/b29-job-container` from `094c0e0` (Schedule A).
 Implemented by Claude (claude-opus-5-5, orchestrator, steady mode; `wsr-types` `Container` under
 D-033); cross-reviewed by Codex gpt-6.1-sol (high), and all three findings are fixed. The P1 was a
@@ -49,3 +51,5 @@ when any token in the container is an expression. Without expressions, it requir
   (an `executed` sentinel).
 
 Expected red: ``jobs.a: unsupported field `container`; this field is not inspected yet``.
+
+<!-- {% endraw %} -->

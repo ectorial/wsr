@@ -1,5 +1,7 @@
 # wsr implementation status
 
+<!-- {% raw %} -->
+
 ```mermaid
 flowchart LR
     D[Planned contract] --> T[Behavioral test]
@@ -114,6 +116,40 @@ for delivery gates.
   native Python pass/failure references, and Cargo integration coverage. See
   [tests/README.md](../../tests/README.md). This does not validate WSR workflow execution or security.
 - [x] Sixteen-product-crate Cargo workspace and binary entry point, with private template-based xtask tooling.
+- [x] D-035 static dependency preview for explicit files. Executable CLI tests cover ordering, repeated edges, invalid references and unsupported flags. No execution or Gate 1b claim.
+- [x] `run --dry-run --job ID` limits that preview to the exact job and its transitive needs. CLI tests cover diamond and repeated needs, preserved order and flags, case-sensitive and escaped unknown IDs, whole-workflow validation and the `--dry-run` requirement. No execution.
+- [x] Repeated `--job` selections share one dependency traversal. CLI tests cover duplicate targets, shared needs, layer ordering, unknown IDs and Linux checks across the selection.
+- [x] Static `run --dry-run --layers` groups jobs by dependency depth. CLI tests cover
+  parallel roots, unequal paths, repeated edges, annotations and `--job` filtering.
+- [x] Dry-run `--steps` lists step kinds. CLI tests cover selection, ordering, omitted values,
+  conditions, run expressions, unresolved calls and the dry-run requirement.
+- [x] Dry-run `--steps` appends a run step's declared shell and origin (step, job defaults,
+  workflow defaults). A CLI test covers override order, per-field defaults, built-in names, custom
+  redaction, unevaluated job defaults without fallback and unchanged rows without a shell. Not
+  shell selection or invocation.
+- [x] Dry-run `--timeouts` lists declared job and step `timeout-minutes` and job
+  `cancel-timeout-minutes` per previewed job. A CLI test covers `--job` needs and omitted jobs,
+  numbered step rows, `--steps` combination, unevaluated redaction, no inferred defaults and
+  unchanged output without the flag; another covers the dry-run requirement. Not enforcement.
+- [x] Static `--longest-chain` traces one dependency path by job count. CLI tests cover unequal paths, ties, repeated needs and selected roots.
+- [x] Dry-run ordering, layers and longest chain share one private validated dependency order over job IDs and needs (D-035 planning step). Unit tests cover FIFO ties, repeated edges, releasing parents, duplicate IDs, unknown needs and cycles; existing CLI output is unchanged. Not a scheduler or execution plan.
+- [x] Opt-in `run --dry-run --check-linux` static runner-label preflight (D-020/D-035) for
+  exact scalar `ubuntu-latest`, `ubuntu-24.04` and `ubuntu-22.04`. CLI tests cover selected
+  job and needs, unselected jobs, whole-workflow validation, refusal of lists, selectors,
+  expressions, calls, macOS, Windows and unknown labels, and the `--dry-run` requirement.
+  Label-only: no CPU, image, VM or execution evidence.
+- [x] Opt-in `run --dry-run --check-action-pins` requires 40-hex SHA refs on direct remote
+  step actions and reusable calls of previewed jobs. CLI tests cover selection, local and
+  docker skips, short, non-hex, tag and multiple-`@` refs, unechoed diagnostics and the
+  `--dry-run` requirement. No fetching, resolution or trust evidence.
+- [x] Opt-in `run --dry-run --check-docker-pins` requires a single `@sha256:` plus 64 lowercase
+  hex digits on direct `docker://` steps of previewed jobs. CLI tests cover selection and needs,
+  tags, empty image, uppercase, short, long, multiple-`@` and non-sha256 digests, redacted
+  dynamic refusal, unechoed diagnostics and the `--dry-run` requirement. No image name,
+  existence, pull or trust evidence.
+- [x] `wsr list` prints sorted direct regular `.yml`/`.yaml` files in `.github/workflows`
+  without reading or following symlinks. CLI tests cover filtering, missing/empty directories,
+  symlinked directories, a non-directory, escaped names and (Linux-only) non-UTF-8 names. No validation.
 - [x] Typed CLI argument definitions, help/version, command dispatch, and consistent placeholder diagnostics/exit codes.
 - [x] CLI parser/executable contract tests and smoke coverage of all eleven operational command paths.
 - [x] Early serializable types, legacy provider trait, and errors.
@@ -125,7 +161,7 @@ Bun is now the intended GHA JavaScript compatibility runtime; this adds no imple
 
 ## Not implemented in the current checkout
 
-- [ ] Complete inspection milestone: richer source forms and diagnostics.
+- [ ] Extend the field inventory and diagnostics beyond closed Gate 1a (D-035).
 - [ ] Functional planning and executable canonical workflow compilation.
 - [ ] Repository setup, configuration loading/generation, and provider bootstrap/pinning.
 - [ ] Signed Component Model provider execution and canonical expression lowering.
@@ -160,3 +196,5 @@ The local July 29 stash contains inspection/planning, snapshots/evidence, a deve
 backend, and GitHub adapter work. The audit counted 29 test bodies but did not run them. These
 features stay unchecked above until recovered, reconciled, tested, and present in the working implementation.
 The original stash identity and recovery rules are recorded in [ARCHITECTURE.md](architecture.md).
+
+<!-- {% endraw %} -->
