@@ -1,0 +1,64 @@
+---
+import '../site.css';
+const repo = 'https://github.com/ectorial/wsr';
+const command = 'cargo run --locked -p wsr -- run .github/workflows/example-python.yml --dry-run --steps';
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Preview GitHub Actions jobs and steps locally with WSR, an open-source Rust CLI. No workflow execution required." />
+    <title>WSR · Preview GitHub Actions locally</title>
+  </head>
+  <body>
+    <header class="flex items-center justify-between">
+      <strong class="font-mono text-xl tracking-tight"><span aria-hidden="true">▸</span> WSR</strong>
+      <nav class="flex gap-5 text-sm" aria-label="Project">
+        <a href="/wsr/cli/">CLI guide</a>
+        <a href={repo}>GitHub ↗</a>
+      </nav>
+    </header>
+    <main>
+      <p class="label">01 / LOCAL WORKFLOW PREVIEW</p>
+      <h1>See the steps<br />before you <em>push.</em></h1>
+      <p class="intro">WSR reads your GitHub Actions YAML and shows which jobs depend on each other and whether each step calls an action or runs a command. Nothing runs.</p>
+      <section aria-labelledby="example">
+        <h2 id="example">Try it from source</h2>
+        <p>With Rust installed, clone <a href={repo}>WSR</a> and run this from the root of <code>main</code>. This preview is unreleased.</p>
+        <div class="terminal">
+          <div class="flex items-center justify-between">
+            <span class="label">EXAMPLE-PYTHON.YML</span>
+            <button type="button" hidden>Copy command</button>
+          </div>
+          <code id="command">{command}</code>
+          <pre>Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)
+python: needs []
+  1. uses
+  2. uses
+  3. run</pre>
+        </div>
+        <p>Two actions, then one command. WSR leaves the scripts and inputs out of the preview.</p>
+      </section>
+    </main>
+    <footer class="flex flex-wrap gap-6 text-sm">
+      <a href={repo + '/tree/main/docs'}>Documentation</a>
+      <a href={repo + '/blob/main/CHANGELOG.md'}>Changelog</a>
+      <a href={repo + '/releases'}>Releases</a>
+    </footer>
+    <script>
+      const button = document.querySelector('button')!;
+      const command = document.querySelector('#command')!;
+      if (navigator.clipboard) button.hidden = false;
+      button.setAttribute('aria-live', 'polite');
+      button.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(command.textContent!);
+          button.textContent = 'Copied';
+        } catch {
+          button.textContent = 'Select text to copy';
+        }
+      });
+    </script>
+  </body>
+</html>
