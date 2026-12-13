@@ -36,6 +36,7 @@ function verifyGuide(page, titleId, content, mapped) {
   const html = readFileSync(resolve(root, page, 'index.html'), 'utf8');
   const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
   assert.equal(main.match(/<h1[ >]/g)?.length, 1, `${page} needs exactly one heading`);
+  assert.doesNotMatch(main.match(/<h1[^>]*>([^<]*)</)[1], /`/, `${page} heading shows Markdown`);
   if (content) assert.match(main, new RegExp(`<h2 id="${content}"`), `Missing ${page} content`);
   assert.doesNotMatch(main, /\{%|%\}/, 'Liquid wrapper leaked');
   const ids = new Set([...main.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id));
@@ -70,23 +71,25 @@ console.log(`Verified ${headings.length} legacy hub anchors`);
 // loaded guides, including anchors, must reach the rendered target heading.
 const docs = resolve(import.meta.dirname, '../docs');
 const guides = { 'docs/README.md': 'docs' };
-// Other Markdown in each docs/<section>/ (implementation still pending) and the nested
-// docs/provider/gha/ guide are pages at /wsr/<section>/<slug>/, like Jekyll's stems.
+// Other Markdown in each docs/<section>/ and the nested docs/provider/gha/ guide are pages
+// at /wsr/<section>/<slug>/, like Jekyll's stems.
 const sections = readdirSync(docs, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name);
 const articles = [];
 for (const section of [...sections, 'provider/gha']) {
   for (const file of readdirSync(resolve(docs, section)).filter(f => f.endsWith('.md'))) {
     if (file === 'README.md') guides[`docs/${section}/README.md`] = section;
-    else if (section !== 'implementation') articles.push(guides[`docs/${section}/${file}`] = `${section}/${file.slice(0, -3)}`);
+    else articles.push(guides[`docs/${section}/${file}`] = `${section}/${file.slice(0, -3)}`);
   }
 }
 assert.equal(Object.keys(guides).length, 19 + articles.length, 'Expected the hub and 18 section guides');
-assert.deepEqual(articles.toSorted(), [
+assert.deepEqual(articles.filter(a => !a.startsWith('implementation/')).toSorted(), [
   'archive/cli-skeleton', 'archive/design-docs-refactor', 'context/architecture', 'context/decisions',
   'context/roadmap', 'context/status', 'development/documentation-layout', 'development/template-migration',
   'dx/java', 'dx/node', 'dx/python', 'provider/gha/architecture', 'provider/gha/compatibility',
   'provider/gha/state', 'provider/gha/validation', 'testing/coverage', 'testing/strategy',
 ], 'Unexpected section articles');
+// Worker logs and inspection iterations: 46 articles beside docs/implementation/README.md.
+assert.equal(articles.filter(a => a.startsWith('implementation/')).length, 46, 'Unexpected implementation articles');
 const pages = {};
 for (const [path, page] of Object.entries(guides)) {
   const markdown = readFileSync(resolve(docs, '..', path), 'utf8');
