@@ -82,4 +82,14 @@ pub enum Cmd {
 
     /// Count .github/workflows candidates and check wsr.toml presence without reading them
     Status,
+
+    /// Check a provider artifact on stdin against a SHA-256 pin (digest only)
+    #[command(
+        after_help = "Streams stdin and compares its SHA-256 digest with the pin. The artifact is never loaded or executed, and nothing is downloaded. This checks the digest only, not authenticity, identity, protocol or Component validity."
+    )]
+    VerifyProvider {
+        /// Expected digest: 64 lowercase hexadecimal characters
+        #[arg(long, value_name = "HEX")]
+        sha256: String,
+    },
 }
