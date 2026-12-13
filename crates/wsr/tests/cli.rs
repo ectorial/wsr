@@ -976,6 +976,59 @@ jobs:
 }
 
 #[test]
+fn steps_show_declared_shell_and_origin_without_echoing_custom_text() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+defaults: {run: {shell: sh}}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: dir}}
+    steps:
+      - run: echo
+      - {run: echo, shell: 'private-perl {0}'}
+      - uses: ./local
+  b:
+    runs-on: ubuntu-latest
+    defaults: {run: {shell: bash}}
+    steps:
+      - run: echo
+      - {run: echo, shell: python}
+      - {run: echo, shell: 'PwSh  '}
+  c:
+    runs-on: ubuntu-latest
+    defaults: {run: {shell: '${{ matrix.private }}'}}
+    steps:
+      - run: echo
+"#,
+    )
+    .unwrap();
+    let output = invoke(&["run", "flow.yml", "--dry-run", "--steps"], dir.path());
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains(
+            "a: needs []\n  1. run (shell sh from workflow defaults)\n  2. run (shell custom from step)\n  3. uses\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "b: needs []\n  1. run (shell bash from job defaults)\n  2. run (shell python from step)\n  3. run (shell pwsh from step)\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("c: needs []\n  1. run (shell unevaluated from job defaults)\n"),
+        "{text}"
+    );
+    assert!(!text.contains("private") && !text.contains("${{") && !text.contains("{0}"));
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn steps_requires_dry_run() {
     let dir = tempfile::tempdir().unwrap();
     let output = invoke(&["run", "flow.yml", "--steps"], dir.path());

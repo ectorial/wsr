@@ -59,6 +59,12 @@ Use `wsr run FILE --dry-run --steps` to list numbered `run` and `uses` steps und
 selected job and its prerequisites in declaration order. Numbering restarts for each job.
 The rows flag unevaluated run expressions and explicit step conditions. They omit scripts,
 names, references and inputs. Reusable workflow calls stay unresolved. No steps run.
+A `run` step with a declared shell also shows that shell and where it comes from, for example
+`(shell bash from job defaults)`. The step's `shell` overrides job `defaults.run.shell`, which
+overrides the workflow's. Only `bash`, `sh`, `pwsh`, `powershell`, `python` and `cmd` are shown
+by name, normalized to lowercase. Any other shell appears as `custom`. An expression in job defaults
+appears as `unevaluated` and does not fall back to the workflow's shell. When nothing declares a
+shell, the row stays unchanged; no platform default is assumed and no shell is invoked.
 
 Use `wsr run FILE --dry-run --longest-chain` to append one longest path by job count.
 The path covers only the previewed jobs, including prerequisites selected through `--job`.

@@ -123,6 +123,10 @@ for delivery gates.
   parallel roots, unequal paths, repeated edges, annotations and `--job` filtering.
 - [x] Dry-run `--steps` lists step kinds. CLI tests cover selection, ordering, omitted values,
   conditions, run expressions, unresolved calls and the dry-run requirement.
+- [x] Dry-run `--steps` appends a run step's declared shell and origin (step, job defaults,
+  workflow defaults). A CLI test covers override order, per-field defaults, built-in names, custom
+  redaction, unevaluated job defaults without fallback and unchanged rows without a shell. Not
+  shell selection or invocation.
 - [x] Static `--longest-chain` traces one dependency path by job count. CLI tests cover unequal paths, ties, repeated needs and selected roots.
 - [x] Dry-run ordering, layers and longest chain share one private validated dependency order over job IDs and needs (D-035 planning step). Unit tests cover FIFO ties, repeated edges, releasing parents, duplicate IDs, unknown needs and cycles; existing CLI output is unchanged. Not a scheduler or execution plan.
 - [x] Opt-in `run --dry-run --check-linux` static runner-label preflight (D-020/D-035) for

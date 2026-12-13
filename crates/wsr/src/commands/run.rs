@@ -5,13 +5,66 @@ mod order;
 
 use wsr_cli::{OutputFormat, RunArgs};
 use wsr_types::inspection::{
-    JobSummary, RunnerRequirement, SourceText, StepSummaryKind, Strategy, WorkflowSummary,
+    JobSummary, RunDefaults, RunnerRequirement, SourceText, StepSummary, StepSummaryKind, Strategy,
+    WorkflowSummary,
 };
 
 /// Hosted labels the initial D-020 preflight recognizes; matched exactly as a scalar.
 const LINUX_LABELS: [&str; 3] = ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"];
 
-fn write_steps(out: &mut String, job: &JobSummary) -> std::fmt::Result {
+/// Canonical built-in shell names; any other declared shell is redacted as custom.
+const KNOWN_SHELLS: [&str; 6] = ["bash", "sh", "pwsh", "powershell", "python", "cmd"];
+
+/// A run step's declared shell, classified without echoing custom or expression text.
+#[derive(Debug, PartialEq, Eq)]
+enum DeclaredShell {
+    Known(&'static str),
+    Custom,
+    Unevaluated,
+}
+
+/// Which declaration supplies a run step's shell.
+#[derive(Debug, PartialEq, Eq)]
+enum ShellOrigin {
+    Step,
+    Job,
+    Workflow,
+}
+
+/// The nearest declared shell of a run step: step, then job `defaults.run.shell`, then the
+/// workflow's. An unevaluated default stops the search. None when nothing declares a shell;
+/// no platform default is assumed.
+fn declared_shell(
+    step: &StepSummary,
+    job: Option<&RunDefaults>,
+    workflow: Option<&RunDefaults>,
+) -> Option<(DeclaredShell, ShellOrigin)> {
+    if !matches!(step.kind, StepSummaryKind::Run { .. }) {
+        return None;
+    }
+    let classify = |text: &str| {
+        let command = text.trim_end();
+        KNOWN_SHELLS
+            .iter()
+            .find(|known| known.eq_ignore_ascii_case(command))
+            .map_or(DeclaredShell::Custom, |known| DeclaredShell::Known(known))
+    };
+    if let Some(shell) = &step.shell {
+        return Some((classify(shell), ShellOrigin::Step));
+    }
+    [(job, ShellOrigin::Job), (workflow, ShellOrigin::Workflow)]
+        .into_iter()
+        .find_map(|(defaults, origin)| match defaults?.shell.as_ref()? {
+            SourceText::Literal(shell) => Some((classify(shell), origin)),
+            SourceText::Unevaluated(_) => Some((DeclaredShell::Unevaluated, origin)),
+        })
+}
+
+fn write_steps(
+    out: &mut String,
+    job: &JobSummary,
+    workflow: Option<&RunDefaults>,
+) -> std::fmt::Result {
     if job.call.is_some() {
         return writeln!(out, "  workflow call (unresolved)");
     }
@@ -26,7 +79,21 @@ fn write_steps(out: &mut String, job: &JobSummary) -> std::fmt::Result {
         } else {
             ""
         };
-        writeln!(out, "  {}. {kind}{condition}", index + 1)?;
+        write!(out, "  {}. {kind}{condition}", index + 1)?;
+        if let Some((shell, origin)) = declared_shell(step, job.defaults.as_ref(), workflow) {
+            let shell = match shell {
+                DeclaredShell::Known(name) => name,
+                DeclaredShell::Custom => "custom",
+                DeclaredShell::Unevaluated => "unevaluated",
+            };
+            let origin = match origin {
+                ShellOrigin::Step => "step",
+                ShellOrigin::Job => "job defaults",
+                ShellOrigin::Workflow => "workflow defaults",
+            };
+            write!(out, " (shell {shell} from {origin})")?;
+        }
+        out.push('\n');
     }
     Ok(())
 }
@@ -257,7 +324,7 @@ fn preview(summary: WorkflowSummary, args: &RunArgs) -> anyhow::Result<String> {
         }
         out.push('\n');
         if args.steps {
-            write_steps(&mut out, job)?;
+            write_steps(&mut out, job, summary.defaults.as_ref())?;
         }
     }
     if let (true, Some(&end)) = (args.longest_chain, order.jobs.last()) {
