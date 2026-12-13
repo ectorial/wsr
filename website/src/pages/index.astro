@@ -2,6 +2,7 @@
 import '../site.css';
 const repo = 'https://github.com/ectorial/wsr';
 const command = 'cargo run --locked -p wsr -- run .github/workflows/example-python.yml --dry-run --steps --timeouts';
+const parallel = 'cargo run --locked -p wsr -- run .github/workflows/ci.yml --dry-run --layers --max-parallel 2';
 ---
 <!doctype html>
 <html lang="en">
@@ -34,9 +35,9 @@ const command = 'cargo run --locked -p wsr -- run .github/workflows/example-pyth
         <div class="terminal">
           <div class="flex items-center justify-between">
             <span class="label">EXAMPLE-PYTHON.YML</span>
-            <button type="button" hidden>Copy command</button>
+            <button type="button" data-copy hidden>Copy command</button>
           </div>
-          <code id="command">{command}</code>
+          <code>{command}</code>
           <pre>Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)
 Timeouts: declared values only; no defaults inferred; nothing enforced
 python: needs []
@@ -47,6 +48,26 @@ python: needs []
         </div>
         <p>Two actions, then one command. WSR leaves the scripts and inputs out of the preview.</p>
         <p><code>--timeouts</code> shows the 5 minutes the workflow declares for the job. WSR reports it but does not enforce it. Available on <code>main</code> only.</p>
+        <details>
+          <summary>Preview parallel rounds for WSR's own CI</summary>
+          <div class="terminal">
+            <div class="flex items-center justify-between">
+              <span class="label">CI.YML · MAX 2 PER ROUND</span>
+              <button type="button" data-copy hidden>Copy command</button>
+            </div>
+            <code>{parallel}</code>
+            <pre>Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)
+Bounded rounds: at most 2 jobs per round in FIFO release order, assuming equal job durations; not a timing, capacity or execution guarantee
+Round 1:
+check-docs: needs [] (unevaluated: call)
+check-fmt: needs [] (unevaluated: call)
+Round 2:
+check-lint: needs [] (unevaluated: call)
+test: needs [] (unevaluated: call)</pre>
+          </div>
+          <p>This <code>--layers</code> preview is unreleased; build it from <code>main</code>. The four jobs have no <code>needs</code>, so all four are ready at once and WSR releases at most two per round. It assumes equal job durations; real jobs finish at different times.</p>
+          <p><code>unevaluated: call</code> means each job calls a reusable workflow that WSR leaves unresolved. It does not read the called file, so the called jobs and their dependencies are missing.</p>
+        </details>
       </section>
       <section aria-labelledby="scope">
         <h2 id="scope">What WSR checks today</h2>
@@ -74,18 +95,20 @@ python: needs []
       <a href={repo + '/releases'}>Releases</a>
     </footer>
     <script>
-      const button = document.querySelector('button')!;
-      const command = document.querySelector('#command')!;
-      if (navigator.clipboard) button.hidden = false;
-      button.setAttribute('aria-live', 'polite');
-      button.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(command.textContent!);
-          button.textContent = 'Copied';
-        } catch {
-          button.textContent = 'Select text to copy';
-        }
-      });
+      for (const terminal of document.querySelectorAll('.terminal')) {
+        const button = terminal.querySelector<HTMLButtonElement>('button[data-copy]')!;
+        const command = terminal.querySelector(':scope > code')!;
+        if (navigator.clipboard) button.hidden = false;
+        button.setAttribute('aria-live', 'polite');
+        button.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(command.textContent!);
+            button.textContent = 'Copied';
+          } catch {
+            button.textContent = 'Select text to copy';
+          }
+        });
+      }
     </script>
   </body>
 </html>
