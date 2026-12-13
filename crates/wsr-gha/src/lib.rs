@@ -17,6 +17,7 @@ mod defaults;
 mod diagnostic;
 mod dispatch;
 mod environment;
+mod literal;
 mod needs;
 mod outputs;
 mod permissions;
@@ -24,6 +25,7 @@ mod step_inputs;
 mod strategy;
 use diagnostic::Fields;
 pub use diagnostic::{Category, Error};
+pub use literal::{LiteralPlan, literal_plan};
 use needs::Needs;
 
 #[derive(Deserialize)]
