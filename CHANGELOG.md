@@ -4,6 +4,8 @@
 
 - Run `wsr run .github/workflows/example-shell.yml --dry-run` to list jobs after their
   prerequisites. The preview reads only the specified workflow and never runs its steps.
+- Add `--steps` to see the order of commands and actions in each job without displaying
+  scripts, action references or inputs.
 - Add `--layers` to a dry run to see which jobs have no dependencies on each other and
   how many dependency stages lead to a selected job.
 - Add `--longest-chain` to trace the longest sequence of prerequisites by job count.

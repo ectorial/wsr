@@ -825,3 +825,62 @@ jobs:
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
 }
+
+#[test]
+fn dry_run_steps_show_only_selected_kinds_in_declared_order() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: private-name
+        run: echo private-script
+      - uses: private-org/action@v1
+        with: { key: private-input }
+      - if: github.ref == 'private-condition'
+        run: echo ${{ github.sha }}
+  deploy:
+    needs: build
+    uses: ./.github/workflows/private-call.yml
+  other:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo other
+"#,
+    )
+    .unwrap();
+    let args = [
+        "run",
+        "flow.yml",
+        "--dry-run",
+        "--job",
+        "deploy",
+        "--layers",
+        "--steps",
+    ];
+    let output = invoke(&args, dir.path());
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("  1. run\n  2. uses\n  3. run (expression unevaluated) (condition unevaluated)\nLayer 2:"), "{text}");
+    assert!(text.ends_with("  workflow call (unresolved)\n"));
+    assert!(!text.contains("private-") && !text.contains("github.") && !text.contains("other"));
+    assert!(output.stderr.is_empty());
+    let plain = invoke(&args[..6], dir.path());
+    assert!(plain.status.success());
+    assert!(
+        !String::from_utf8(plain.stdout)
+            .unwrap()
+            .contains("  1. run")
+    );
+}
+
+#[test]
+fn steps_requires_dry_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = invoke(&["run", "flow.yml", "--steps"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}

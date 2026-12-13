@@ -26,7 +26,7 @@ Help and root version reporting exit with code 0 and write to stdout. Invalid sy
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.
 
-`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--verbose`, `--yes`, and `--format`.
+`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--steps`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
@@ -47,6 +47,11 @@ jobs without prerequisites. Each later job appears one layer after its deepest p
 Jobs in a layer have no dependency on each other. Conditions, concurrency limits and runner
 availability can still prevent parallel execution. Combine with `--job ID` to focus on selected
 jobs and their prerequisites. Omitting `--layers` preserves the flat preview.
+
+Use `wsr run FILE --dry-run --steps` to list numbered `run` and `uses` steps under each
+selected job and its prerequisites in declaration order. Numbering restarts for each job.
+The rows flag unevaluated run expressions and explicit step conditions. They omit scripts,
+names, references and inputs. Reusable workflow calls stay unresolved. No steps run.
 
 Use `wsr run FILE --dry-run --longest-chain` to append one longest path by job count.
 The path covers only the previewed jobs, including prerequisites selected through `--job`.
