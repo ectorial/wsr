@@ -127,6 +127,10 @@ for delivery gates.
   workflow defaults). A CLI test covers override order, per-field defaults, built-in names, custom
   redaction, unevaluated job defaults without fallback and unchanged rows without a shell. Not
   shell selection or invocation.
+- [x] Dry-run `--timeouts` lists declared job and step `timeout-minutes` and job
+  `cancel-timeout-minutes` per previewed job. A CLI test covers `--job` needs and omitted jobs,
+  numbered step rows, `--steps` combination, unevaluated redaction, no inferred defaults and
+  unchanged output without the flag; another covers the dry-run requirement. Not enforcement.
 - [x] Static `--longest-chain` traces one dependency path by job count. CLI tests cover unequal paths, ties, repeated needs and selected roots.
 - [x] Dry-run ordering, layers and longest chain share one private validated dependency order over job IDs and needs (D-035 planning step). Unit tests cover FIFO ties, repeated edges, releasing parents, duplicate IDs, unknown needs and cycles; existing CLI output is unchanged. Not a scheduler or execution plan.
 - [x] Opt-in `run --dry-run --check-linux` static runner-label preflight (D-020/D-035) for

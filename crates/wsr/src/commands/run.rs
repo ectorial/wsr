@@ -98,6 +98,34 @@ fn write_steps(
     Ok(())
 }
 
+/// Declared job and step timeouts; expressions are labelled unevaluated, never echoed.
+fn write_timeouts(out: &mut String, job: &JobSummary) -> std::fmt::Result {
+    let value = |text: &SourceText| match text {
+        SourceText::Literal(minutes) => minutes.clone(),
+        SourceText::Unevaluated(_) => "unevaluated".to_owned(),
+    };
+    let mut rows = Vec::new();
+    if let Some(minutes) = &job.timeout_minutes {
+        rows.push(format!("job timeout-minutes: {}", value(minutes)));
+    }
+    if let Some(minutes) = &job.cancel_timeout_minutes {
+        rows.push(format!("job cancel-timeout-minutes: {}", value(minutes)));
+    }
+    for (index, step) in job.steps.iter().enumerate() {
+        if let Some(minutes) = &step.timeout_minutes {
+            rows.push(format!(
+                "step {} timeout-minutes: {}",
+                index + 1,
+                value(minutes)
+            ));
+        }
+    }
+    if rows.is_empty() {
+        return writeln!(out, "  no declared timeouts");
+    }
+    rows.iter().try_for_each(|row| writeln!(out, "  {row}"))
+}
+
 pub fn run(args: RunArgs) -> anyhow::Result<()> {
     if !args.dry_run {
         return super::not_implemented("run");
@@ -289,6 +317,9 @@ fn preview(summary: WorkflowSummary, args: &RunArgs) -> anyhow::Result<String> {
     if args.check_docker_pins {
         out.push_str("Docker pin check: direct docker:// step refs use @sha256: plus 64 lowercase hex digits; image names, existence and trust not checked; nothing pulled\n");
     }
+    if args.timeouts {
+        out.push_str("Timeouts: declared values only; no defaults inferred; nothing enforced\n");
+    }
     // FIFO order is sorted by depth, so a layer starts wherever the depth increases.
     let mut depths = args.layers.then(|| vec![0; summary.jobs.len()]);
     let mut layer = 0;
@@ -325,6 +356,9 @@ fn preview(summary: WorkflowSummary, args: &RunArgs) -> anyhow::Result<String> {
         out.push('\n');
         if args.steps {
             write_steps(&mut out, job, summary.defaults.as_ref())?;
+        }
+        if args.timeouts {
+            write_timeouts(&mut out, job)?;
         }
     }
     if let (true, Some(&end)) = (args.longest_chain, order.jobs.last()) {

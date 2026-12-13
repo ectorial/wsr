@@ -29,6 +29,10 @@ pub struct RunArgs {
     #[arg(long, requires = "dry_run")]
     pub steps: bool,
 
+    /// List declared job and step timeouts without inferring defaults or enforcing them
+    #[arg(long, requires = "dry_run")]
+    pub timeouts: bool,
+
     /// Show one longest dependency chain by job count, ignoring duration
     #[arg(long, requires = "dry_run")]
     pub longest_chain: bool,

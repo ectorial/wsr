@@ -1036,6 +1036,78 @@ fn steps_requires_dry_run() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
 }
 
+#[test]
+fn timeouts_list_declared_values_for_selected_jobs_without_echoing_expressions() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    cancel-timeout-minutes: ${{ inputs.private }}
+    steps:
+      - run: echo
+      - {run: echo, timeout-minutes: 1.5}
+      - {uses: ./local, timeout-minutes: '${{ matrix.private }}'}
+  b:
+    needs: a
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+  omitted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 99
+    steps:
+      - run: echo
+"#,
+    )
+    .unwrap();
+    let args = ["run", "flow.yml", "--dry-run", "--job", "b"];
+    let plain = invoke(&args, dir.path());
+    assert!(plain.status.success(), "{plain:?}");
+    let header = "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\n";
+    assert_eq!(
+        String::from_utf8(plain.stdout).unwrap(),
+        format!("{header}a: needs []\nb: needs [a]\n")
+    );
+
+    let timeouts = "  job timeout-minutes: 5\n  job cancel-timeout-minutes: unevaluated\n  step 2 timeout-minutes: 1.5\n  step 3 timeout-minutes: unevaluated\n";
+    let output = invoke(&[&args[..], &["--timeouts"]].concat(), dir.path());
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        text,
+        format!(
+            "{header}Timeouts: declared values only; no defaults inferred; nothing enforced\na: needs []\n{timeouts}b: needs [a]\n  no declared timeouts\n"
+        )
+    );
+
+    let output = invoke(
+        &[&args[..], &["--timeouts", "--steps"]].concat(),
+        dir.path(),
+    );
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains(&format!(
+            "a: needs []\n  1. run\n  2. run\n  3. uses\n{timeouts}b: needs [a]\n  1. run\n  no declared timeouts\n"
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("private") && !text.contains("${{") && !text.contains("99"));
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn timeouts_requires_dry_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = invoke(&["run", "flow.yml", "--timeouts"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}
+
 fn write_workflow(root: &Path, name: &str) {
     let workflows = root.join(".github/workflows");
     let path = workflows.join(name);
