@@ -117,6 +117,10 @@ for delivery gates.
   native Python pass/failure references, and Cargo integration coverage. See
   [tests/README.md](../../tests/README.md). This does not validate WSR workflow execution or security.
 - [x] Sixteen-product-crate Cargo workspace and binary entry point, with private template-based xtask tooling.
+- [x] `verify-provider --component --require-interface NAME` requires an exactly named top-level
+  Component instance export. CLI tests cover an exported empty instance, version, case and name
+  mismatches, a missing export, a type export of the same name, `--no-imports` combination and
+  precedence, and the required `--component`. No WIT signature, trust or protocol checks.
 - [x] `verify-provider --component --no-imports` rejects a validated Component that declares any
   top-level import without echoing names. CLI tests cover an imported function rejected only with
   the flag, an import-free Component, digest and validation precedence, and the required

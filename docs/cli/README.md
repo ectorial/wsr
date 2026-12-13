@@ -72,6 +72,12 @@ top-level import, after digest, bounds and Component validation succeed. It exit
 components are not inspected separately. Success adds an `imports:` line. This is not a sandbox
 or safety guarantee; nothing is executed.
 
+Add `--require-interface NAME` (which requires `--component`) to require, after the checks above,
+a top-level Component instance export whose name equals NAME exactly: case-sensitive, including
+any `@version`. A missing name or an export of another kind exits 1 with
+`Component does not export the required interface instance`, without echoing NAME. Success adds
+an `interface:` line. The instance's WIT signatures, trust and protocol are not checked.
+
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.

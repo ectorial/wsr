@@ -29,6 +29,13 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
             max_bytes,
             component,
             no_imports,
-        } => verify_provider::run(&sha256, max_bytes, component, no_imports),
+            require_interface,
+        } => verify_provider::run(
+            &sha256,
+            max_bytes,
+            component,
+            no_imports,
+            require_interface.as_deref(),
+        ),
     }
 }

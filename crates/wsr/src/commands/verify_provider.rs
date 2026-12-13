@@ -35,6 +35,7 @@ pub(crate) fn verify_sha256(
     max_bytes: Option<NonZeroU64>,
     component: bool,
     no_imports: bool,
+    interface: Option<&str>,
 ) -> anyhow::Result<()> {
     if pin.len() != 64 || !pin.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         anyhow::bail!("--sha256 must be 64 lowercase hexadecimal characters");
@@ -62,13 +63,24 @@ pub(crate) fn verify_sha256(
             wasmparser::Parser::is_component(&bytes),
             "input is not a WebAssembly Component"
         );
-        wasmparser::Validator::new()
+        let types = wasmparser::Validator::new()
             .validate_all(&bytes)
             .map_err(|_| anyhow::anyhow!("WebAssembly Component validation failed"))?;
         anyhow::ensure!(
             !no_imports || !has_top_level_imports(&bytes),
             "Component has top-level imports"
         );
+        if let Some(name) = interface {
+            anyhow::ensure!(
+                matches!(
+                    types.component_item_for_export(name).map(|item| &item.ty),
+                    Some(wasmparser::component_types::ComponentEntityType::Instance(
+                        _
+                    ))
+                ),
+                "Component does not export the required interface instance"
+            );
+        }
     }
     Ok(())
 }
@@ -98,6 +110,7 @@ pub fn run(
     max_bytes: Option<NonZeroU64>,
     component: bool,
     no_imports: bool,
+    interface: Option<&str>,
 ) -> anyhow::Result<()> {
     verify_sha256(
         std::io::stdin().lock(),
@@ -105,19 +118,29 @@ pub fn run(
         max_bytes,
         component,
         no_imports,
+        interface,
     )
     .map_err(|error| anyhow::anyhow!("wsr verify-provider: {error}"))?;
-    let report = if no_imports {
-        "sha256: matches pin\ncomponent: binary validates as a WebAssembly Component\nimports: \
-         none declared at the Component's top level\nscope: the artifact was not loaded or \
-         executed, and its authenticity, identity, protocol and WIT interfaces are not checked\n"
-    } else if component {
-        "sha256: matches pin\ncomponent: binary validates as a WebAssembly Component\nscope: the \
-         artifact was not loaded or executed, and its authenticity, identity, protocol and WIT \
-         interfaces are not checked\n"
+    let report = if component {
+        format!(
+            "sha256: matches pin\ncomponent: binary validates as a WebAssembly Component\n{}{}\
+             scope: the artifact was not loaded or executed, and its authenticity, identity, \
+             protocol and WIT interfaces are not checked\n",
+            if no_imports {
+                "imports: none declared at the Component's top level\n"
+            } else {
+                ""
+            },
+            if interface.is_some() {
+                "interface: the required name is a top-level Component instance export\n"
+            } else {
+                ""
+            },
+        )
     } else {
-        "sha256: matches pin\nscope: byte digest only; the artifact was not loaded or \
-         executed, and its authenticity, identity, protocol and Component validity are not checked\n"
+        "sha256: matches pin\nscope: byte digest only; the artifact was not loaded or executed, \
+         and its authenticity, identity, protocol and Component validity are not checked\n"
+            .to_owned()
     };
     let mut stdout = std::io::stdout().lock();
     match stdout
@@ -143,6 +166,7 @@ mod tests {
                 NonZeroU64::new(64),
                 component,
                 false,
+                None,
             )
             .unwrap_err();
             assert_eq!(error.to_string(), "input exceeds --max-bytes");

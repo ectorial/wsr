@@ -266,3 +266,113 @@ fn no_imports_requires_component_mode() {
         assert!(usage.stdout.is_empty());
     }
 }
+
+// An empty instance (section 5, from no exports) exported as `wsr:test/provider@0.1.0`, and a
+// `func()` type exported as `provider`; digests computed independently with `shasum -a 256`.
+const INSTANCE_COMPONENT: &[u8] = b"\0asm\x0d\0\x01\0\x05\x03\x01\x01\x00\x0b\x1d\x01\x00\x17\
+    wsr:test/provider@0.1.0\x05\x00\x00";
+const INSTANCE_COMPONENT_SHA: &str =
+    "55249f9bb1b63d840277a08ab6de49f906684c26d10b824a6a155bbe0b19b94c";
+const TYPE_EXPORT_COMPONENT: &[u8] =
+    b"\0asm\x0d\0\x01\0\x07\x05\x01\x40\x00\x01\x00\x0b\x0e\x01\x00\x08provider\x03\x00\x00";
+const TYPE_EXPORT_COMPONENT_SHA: &str =
+    "a2b9f2df04aa8cc6a7b4b3a1d35682004b3ac52d99862edb8a431522d0cd74d1";
+const INTERFACE_LINE: &str =
+    "interface: the required name is a top-level Component instance export\n";
+
+fn require(name: &str, extra: &[&str], pin: &str, input: &[u8]) -> Output {
+    let args = [
+        "verify-provider",
+        "--component",
+        "--require-interface",
+        name,
+    ];
+    let tail = ["--sha256", pin, "--max-bytes", "64"];
+    let mut child = wsr(&[&args[..], extra, &tail].concat(), Stdio::piped());
+    let _ = child.stdin.take().unwrap().write_all(input);
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn require_interface_accepts_an_exact_instance_export_name() {
+    let name = "wsr:test/provider@0.1.0";
+    let output = require(name, &[], INSTANCE_COMPONENT_SHA, INSTANCE_COMPONENT);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "sha256: matches pin\ncomponent: binary validates as a WebAssembly Component\n\
+             {INTERFACE_LINE}scope: the artifact was not loaded or executed, and its \
+             authenticity, identity, protocol and WIT interfaces are not checked\n"
+        )
+    );
+}
+
+#[test]
+fn require_interface_rejects_missing_mismatched_and_wrong_kind_exports_without_echo() {
+    let missing = "Component does not export the required interface instance\n";
+    for name in [
+        "wsr:test/provider",
+        "wsr:test/provider@0.1.1",
+        "wsr:test/Provider@0.1.0",
+        "wsr:test/other@0.1.0",
+    ] {
+        let output = require(name, &[], INSTANCE_COMPONENT_SHA, INSTANCE_COMPONENT);
+        assert_error(&output, missing);
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("wsr:test"));
+    }
+    assert_error(
+        &require("provider", &[], EMPTY_COMPONENT_SHA, EMPTY_COMPONENT),
+        missing,
+    );
+    let wrong_kind = require(
+        "provider",
+        &[],
+        TYPE_EXPORT_COMPONENT_SHA,
+        TYPE_EXPORT_COMPONENT,
+    );
+    assert_error(&wrong_kind, missing);
+}
+
+#[test]
+fn require_interface_combines_with_no_imports_after_earlier_checks() {
+    let name = "wsr:test/provider@0.1.0";
+    let both = require(
+        name,
+        &["--no-imports"],
+        INSTANCE_COMPONENT_SHA,
+        INSTANCE_COMPONENT,
+    );
+    assert_eq!(both.status.code(), Some(0), "{both:?}");
+    let stdout = String::from_utf8(both.stdout).unwrap();
+    assert!(
+        stdout.contains(&format!("top level\n{INTERFACE_LINE}scope: ")),
+        "{stdout}"
+    );
+    let imports = require(
+        name,
+        &["--no-imports"],
+        IMPORTING_COMPONENT_SHA,
+        IMPORTING_COMPONENT,
+    );
+    assert_error(&imports, "Component has top-level imports\n");
+    let mismatch = require(name, &[], EMPTY_COMPONENT_SHA, INSTANCE_COMPONENT);
+    assert_error(&mismatch, "sha256 does not match the pin\n");
+    let malformed = require(name, &[], TRUNCATED_COMPONENT_SHA, TRUNCATED_COMPONENT);
+    assert_error(&malformed, "WebAssembly Component validation failed\n");
+}
+
+#[test]
+fn require_interface_requires_component_mode_and_a_name() {
+    let base = ["verify-provider", "--sha256", ABC, "--max-bytes", "3"];
+    for extra in [
+        &["--require-interface", "x:y/z"][..],
+        &["--component", "--require-interface"],
+    ] {
+        let usage = wsr(&[&base[..], extra].concat(), Stdio::null());
+        let usage = usage.wait_with_output().unwrap();
+        assert_eq!(usage.status.code(), Some(2), "{usage:?}");
+        assert!(usage.stdout.is_empty());
+    }
+}
