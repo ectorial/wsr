@@ -738,6 +738,7 @@ dependencies = [
  "tempfile",
  "wasmparser",
  "wsr-cli",
+ "wsr-engine",
  "wsr-gha",
  "wsr-types",
 ]

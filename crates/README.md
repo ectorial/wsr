@@ -17,7 +17,7 @@ do not establish working subsystems. See [architecture](../docs/context/architec
 | [wsr-cache](wsr-cache/src/lib.rs) | content-store placeholder |
 | [wsr-cli](wsr-cli/src/lib.rs) | Typed clap argument definitions and parser contract tests |
 | [wsr-client](wsr-client/src/lib.rs) | artifact-fetching placeholder |
-| [wsr-engine](wsr-engine/src/lib.rs) | planning and execution engine placeholder |
+| [wsr-engine](wsr-engine/src/lib.rs) | opaque provider-neutral shell plan for `--literal-plan`; no scheduling or execution |
 | [wsr-expr](wsr-expr/src/lib.rs) | expression evaluator placeholder |
 | [wsr-fs](wsr-fs/src/lib.rs) | filesystem helper placeholder |
 | [wsr-gha](../docs/provider/gha/README.md) | Built-in static source inspection; Component frontend remains planned |

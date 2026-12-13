@@ -20,6 +20,11 @@ impl LiteralPlan {
         "sh"
     }
 
+    /// Move a job's scripts out in step order, at most once.
+    pub fn take_scripts(&mut self, job: &str) -> Option<Vec<String>> {
+        self.jobs.remove(job)
+    }
+
     /// Each of a job's decoded script lengths in bytes, in step order; None for an unknown job.
     pub fn script_lens(&self, job: &str) -> Option<Vec<usize>> {
         Some(self.jobs.get(job)?.iter().map(String::len).collect())
@@ -132,10 +137,12 @@ mod tests {
             )
         };
         let raw = source("echo a") + &job("b", "    needs: a\n") + &job("c", "    needs: [a, b]\n");
-        let plan = literal_plan(raw.as_bytes()).unwrap();
+        let mut plan = literal_plan(raw.as_bytes()).unwrap();
         assert_eq!(plan.jobs.keys().collect::<Vec<_>>(), ["a", "b", "c"]);
         assert_eq!(plan.jobs["c"], vec!["echo c"]);
         assert_eq!(plan.script_lens("missing"), None);
+        assert_eq!(plan.take_scripts("c"), Some(vec!["echo c".to_owned()]));
+        assert_eq!(plan.take_scripts("c"), None);
         let bad = raw + &job("d", "    if: x\n");
         assert!(literal_plan(bad.as_bytes()).is_none());
     }
