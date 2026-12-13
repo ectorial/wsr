@@ -121,6 +121,9 @@ Current supported subset:
   in the summary; a script holding `${{` text is reported only as
   `Step 1: run (script has unevaluated expressions; not evaluated)`, before any step name, and is
   never evaluated or executed. Action references are reported verbatim, never resolved, fetched or opened.
+  Each script is classified as it is decoded and its text dropped. Scripts whose decoded lengths
+  together exceed twice the workflow source size (step or job aliases repeating them) are
+  unsupported and not echoed; literal scripts are inspected at any size.
 
 Names are optional strings (null is treated as absent). Scalars keep their YAML type: `5` and `"5"`
 are different, and the converted text of a number or boolean is never rendered. The pinned reader

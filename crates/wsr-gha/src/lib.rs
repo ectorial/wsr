@@ -137,6 +137,14 @@ thread_local! {
     static CALLS: std::cell::RefCell<Vec<bool>> = const { std::cell::RefCell::new(Vec::new()) };
     // Whether the job being decoded is a reusable-workflow call; None if the scan did not finish it.
     static CALL: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    // Decoded run-script charge units left for the workflow (`run_script`).
+    static SCRIPTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A run script classified as it is decoded; its text is never retained.
+struct Script {
+    blank: bool,
+    unevaluated: bool,
 }
 
 impl diagnostic::Level for Job {
@@ -172,8 +180,8 @@ struct Step {
     name: Option<String>,
     #[serde(rename = "if", default, deserialize_with = "condition")]
     condition: Option<String>,
-    #[serde(default, deserialize_with = "converted_string")]
-    run: Option<String>,
+    #[serde(default, deserialize_with = "run_script")]
+    run: Option<Script>,
     #[serde(default, deserialize_with = "present_string")]
     shell: Option<String>,
     #[serde(
@@ -218,6 +226,8 @@ impl diagnostic::Level for Step {
 pub fn inspect(raw: &[u8]) -> Result<WorkflowSummary, Error> {
     CALLS.set(call::scan(raw));
     CALL.set(None);
+    // Shared by every run script, so step and job aliases are bounded like matrices (B-32).
+    SCRIPTS.set(raw.len().saturating_mul(2));
     let decoded = diagnostic::decode::<Fields<Workflow>>(raw);
     CALLS.take();
     CALL.set(None);
@@ -375,7 +385,7 @@ pub fn inspect(raw: &[u8]) -> Result<WorkflowSummary, Error> {
             if let Some(script) = &step.run {
                 let field = format!("{location}.run");
                 // string-steps-context allows an empty script; WSR does not inspect one.
-                if script.trim().is_empty() {
+                if script.blank {
                     return Err(Error::unsupported(field, "expected a nonempty string"));
                 }
             }
@@ -386,7 +396,7 @@ pub fn inspect(raw: &[u8]) -> Result<WorkflowSummary, Error> {
                 // string-steps-context: `${{` text is valid GHA, kept unevaluated (B-28); the script
                 // itself is not retained.
                 (Some(script), None) => StepSummaryKind::Run {
-                    unevaluated: script.contains("${{"),
+                    unevaluated: script.unevaluated,
                 },
                 (None, Some(reference)) => {
                     check_action_reference(&reference, &format!("{location}.uses"))?;
@@ -746,6 +756,27 @@ fn converted_string<'de, D: serde::Deserializer<'de>>(
         ),
         _ => Err(diagnostic::raise_unrouted("expected a string")),
     }
+}
+
+/// A run script is charged its decoded length (empty 1), so literal scripts cost at most twice the
+/// workflow source (see `strategy::within`); a costlier total is alias amplification, not echoed.
+fn run_script<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Script>, D::Error> {
+    let Some(text) = converted_string(deserializer)? else {
+        return Ok(None);
+    };
+    let Some(rest) = SCRIPTS.get().checked_sub(text.len().max(1)) else {
+        return Err(diagnostic::raise_unrouted_as(
+            Category::Unsupported,
+            "run scripts expand beyond twice the workflow source size through YAML aliases; not inspected yet",
+        ));
+    };
+    SCRIPTS.set(rest);
+    Ok(Some(Script {
+        blank: text.trim().is_empty(),
+        unevaluated: text.contains("${{"),
+    }))
 }
 
 /// Like [`converted_string`], except that a null is an absent value.

@@ -171,6 +171,60 @@ fn inspect_rejects_alias_amplified_matrices_without_output() {
     assert!(stderr.len() < 1_000, "{stderr}");
 }
 
+// Run scripts repeated through step or job aliases are bounded like matrices, without echoing them.
+#[test]
+fn inspect_rejects_alias_amplified_run_scripts_without_echo() {
+    let script = format!("echo s3cret-{}", "x".repeat(10_000));
+    let steps = "\n      - *s".repeat(10);
+    let jobs: String = (0..10).map(|i| format!("  j{i}: *j\n")).collect();
+    for (workflow, route) in [
+        (
+            format!(
+                "jobs:\n  a:\n    runs-on: linux\n    steps:\n      - &s {{run: '{script}'}}{steps}\n"
+            ),
+            "jobs.a.steps[3].run",
+        ),
+        (
+            format!(
+                "jobs:\n  a: &j\n    runs-on: linux\n    steps:\n      - run: '{script}'\n{jobs}"
+            ),
+            ".steps[1].run",
+        ),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("ci.yml"), with_on(workflow)).unwrap();
+        let output = inspect(directory.path(), "ci.yml");
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            stderr.contains(&format!("{route}: run scripts expand beyond twice the workflow source size through YAML aliases; not inspected yet")),
+            "{stderr}"
+        );
+        assert!(
+            !stderr.contains("s3cret") && stderr.len() < 1_000,
+            "{stderr}"
+        );
+    }
+}
+
+// Small aliased scripts and large literal scripts stay within the bound.
+#[test]
+fn inspect_accepts_small_aliased_and_large_literal_run_scripts() {
+    let large = "x".repeat(10_000);
+    for workflow in [
+        "jobs:\n  a: &j\n    runs-on: linux\n    steps:\n      - &s {run: 'echo ${{ github.sha }}'}\n      - *s\n      - *s\n  b: *j\n".to_owned(),
+        format!("jobs:\n  a:\n    runs-on: linux\n    steps:\n      - run: '{large}'\n      - run: \"x{}x\"\n", "\\L".repeat(5_000)),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("ci.yml"), with_on(workflow)).unwrap();
+        let output = inspect(directory.path(), "ci.yml");
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(!stdout.contains("xxxxxxxxxx"), "{stdout}");
+    }
+}
+
 #[test]
 fn inspect_diagnoses_invalid_or_unsupported_source_without_partial_output() {
     let directory = tempfile::tempdir().unwrap();
