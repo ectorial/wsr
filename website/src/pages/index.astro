@@ -1,7 +1,7 @@
 ---
 import '../site.css';
 const repo = 'https://github.com/ectorial/wsr';
-const command = 'cargo run --locked -p wsr -- run .github/workflows/example-python.yml --dry-run --steps';
+const command = 'cargo run --locked -p wsr -- run .github/workflows/example-python.yml --dry-run --steps --timeouts';
 ---
 <!doctype html>
 <html lang="en">
@@ -38,12 +38,15 @@ const command = 'cargo run --locked -p wsr -- run .github/workflows/example-pyth
           </div>
           <code id="command">{command}</code>
           <pre>Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)
+Timeouts: declared values only; no defaults inferred; nothing enforced
 python: needs []
   1. uses
   2. uses
-  3. run</pre>
+  3. run
+  job timeout-minutes: 5</pre>
         </div>
         <p>Two actions, then one command. WSR leaves the scripts and inputs out of the preview.</p>
+        <p><code>--timeouts</code> shows the 5 minutes the workflow declares for the job. WSR reports it but does not enforce it. Available on <code>main</code> only.</p>
       </section>
     </main>
     <footer class="flex flex-wrap gap-6 text-sm">

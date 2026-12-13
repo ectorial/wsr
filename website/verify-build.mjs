@@ -8,7 +8,9 @@ const home = readFileSync(resolve(root, 'index.html'), 'utf8');
 assert.match(home, /<h1[ >]/, 'Missing homepage heading');
 assert.match(home, /href="\/wsr\/cli\/"/, 'Missing CLI guide link');
 assert.match(home, /href="\/wsr\/docs\/"/, 'Missing documentation hub link');
-assert.match(home, /--dry-run --steps/, 'Missing preview command');
+assert.match(home, /--dry-run --steps --timeouts/, 'Missing preview command');
+assert.match(home, /Timeouts: declared values only; no defaults inferred; nothing enforced/, 'Missing timeout notice');
+assert.match(home, /job timeout-minutes: 5/, 'Missing declared job timeout');
 
 const assets = new Set();
 for (const [, ref] of home.matchAll(/(?:href|src)="([^"]+)"/g)) {
