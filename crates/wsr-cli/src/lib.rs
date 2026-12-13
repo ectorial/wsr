@@ -80,6 +80,6 @@ pub enum Cmd {
         action: HookCmd,
     },
 
-    /// Show repository status (not implemented yet)
+    /// Count .github/workflows candidates and check wsr.toml presence without reading them
     Status,
 }
