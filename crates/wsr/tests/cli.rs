@@ -1716,7 +1716,7 @@ fn source_sha256_rejects_invalid_pins_and_requires_dry_run_without_echo() {
     assert!(stderr.contains("--dry-run") && !stderr.contains(&pin));
 }
 
-const LITERAL_RULE: &str = "--literal-plan accepts only on: push with one ubuntu-24.04 job of one or more literal shell: sh run steps and no other fields";
+const LITERAL_RULE: &str = "--literal-plan accepts only on: push with ubuntu-24.04 jobs of one or more literal shell: sh run steps, optional needs and no other fields";
 
 fn literal_workflow(run: &str) -> String {
     format!(
@@ -1774,7 +1774,9 @@ fn dry_run_literal_plan_refuses_other_shapes_with_a_fixed_error() {
         base.clone() + "      - name: private-marker\n        shell: sh\n        run: echo x\n",
         base.clone() + "      - shell: sh\n        run: echo ${{ github.sha }} private-marker\n",
         base.clone() + "      - uses: ./private-marker\n",
-        base.clone() + "  other:\n    runs-on: ubuntu-24.04\n    steps:\n" + step,
+        base.clone()
+            + "  other:\n    runs-on: ubuntu-24.04\n    if: private-marker\n    steps:\n"
+            + step,
         literal_workflow("echo ${{ github.sha }} private-marker"),
         literal_workflow("\"private-marker\\0\""),
     ];
@@ -1839,4 +1841,68 @@ fn dry_run_literal_plan_reports_numbered_step_bytes_for_multiple_steps() {
         );
         assert!(!dir.path().join("ran-marker").exists());
     }
+}
+
+#[test]
+fn dry_run_literal_plan_reports_each_selected_job_in_dependency_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let step = "      - shell: sh\n        run: echo private-marker\n";
+    let job = |id: &str, needs: &str| {
+        format!("  {id}:\n    runs-on: ubuntu-24.04\n{needs}    steps:\n{step}")
+    };
+    let head = "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nLiteral plan: shell sh, script bytes by job in dependency order; private plan only, scripts not shown; nothing runs\n";
+    // Two valid independent jobs, formerly refused, are accepted.
+    let two = literal_workflow("echo private-marker") + &job("other", "");
+    let graph = literal_workflow("touch ran-marker")
+        + &job("build", "    needs: only\n")
+        + "  check:\n    runs-on: ubuntu-24.04\n    needs: [build, only]\n    steps:\n      - shell: sh\n        run: echo two\n      - shell: sh\n        run: echo three\n";
+    let run = |source: &str, job: &str| {
+        fs::write(dir.path().join("flow.yml"), source).unwrap();
+        let args = [
+            "run",
+            "flow.yml",
+            "--dry-run",
+            "--literal-plan",
+            "--job",
+            job,
+        ];
+        invoke(&args[..if job.is_empty() { 4 } else { 6 }], dir.path())
+    };
+    let cases = [
+        (
+            &two,
+            "",
+            "  only: 1: 19\n  other: 1: 19\nonly: needs []\nother: needs []\n",
+        ),
+        (
+            &graph,
+            "",
+            "  only: 1: 16\n  build: 1: 19\n  check: 1: 8, 2: 10\nonly: needs []\nbuild: needs [only]\ncheck: needs [build, only]\n",
+        ),
+        (
+            &graph,
+            "build",
+            "  only: 1: 16\n  build: 1: 19\nonly: needs []\nbuild: needs [only]\n",
+        ),
+        (&graph, "only", "  only: 1: 16\nonly: needs []\n"),
+    ];
+    for (source, job, expected) in cases {
+        let output = run(source, job);
+        assert_eq!(output.status.code(), Some(0), "{source}: {output:?}");
+        assert!(output.stderr.is_empty());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(stdout, format!("{head}{expected}"));
+        assert!(!dir.path().join("ran-marker").exists());
+    }
+    // The whole file is validated before selection: an unsupported unselected job refuses.
+    let output = run(
+        &(graph + &job("other", "").replace(": sh", ": bash")),
+        "only",
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        format!("error: wsr run: flow.yml: {LITERAL_RULE}\n")
+    );
 }

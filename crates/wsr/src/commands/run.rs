@@ -12,7 +12,7 @@ use wsr_types::inspection::{
 /// Hosted labels the initial D-020 preflight recognizes; matched exactly as a scalar.
 const LINUX_LABELS: [&str; 3] = ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"];
 
-const LITERAL_RULE: &str = "--literal-plan accepts only on: push with one ubuntu-24.04 job of one or more literal shell: sh run steps and no other fields";
+const LITERAL_RULE: &str = "--literal-plan accepts only on: push with ubuntu-24.04 jobs of one or more literal shell: sh run steps, optional needs and no other fields";
 
 /// Canonical built-in shell names; any other declared shell is redacted as custom.
 const KNOWN_SHELLS: [&str; 6] = ["bash", "sh", "pwsh", "powershell", "python", "cmd"];
@@ -166,9 +166,22 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
             ),
             false => None,
         };
+        let whole = summary.jobs.len();
         if !args.job.is_empty() {
             select(&mut summary, &args.job).map_err(fail)?;
         }
+        // Script sizes per previewed job, in summary order; an ID missing from the plan fails closed.
+        let literal = plan
+            .map(|plan| {
+                summary
+                    .jobs
+                    .iter()
+                    .map(|job| plan.script_lens(&job.id))
+                    .collect::<Option<Vec<_>>>()
+                    .map(|lens| (plan.shell(), whole == 1, lens))
+                    .ok_or_else(|| fail(anyhow::anyhow!("{LITERAL_RULE}")))
+            })
+            .transpose()?;
         if args.check_linux {
             for job in &summary.jobs {
                 if let Some(reason) = linux_refusal(job) {
@@ -221,7 +234,7 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
                 }
             }
         }
-        preview(summary, &args, plan.as_ref())
+        preview(summary, &args, literal)
     })
 }
 
@@ -375,7 +388,7 @@ fn select(summary: &mut WorkflowSummary, ids: &[String]) -> anyhow::Result<()> {
 fn preview(
     summary: WorkflowSummary,
     args: &RunArgs,
-    plan: Option<&wsr_gha::LiteralPlan>,
+    literal: Option<(&str, bool, Vec<Vec<usize>>)>,
 ) -> anyhow::Result<String> {
     let graph: Vec<_> = summary
         .jobs
@@ -409,27 +422,42 @@ fn preview(
     if args.check_static_graph {
         out.push_str("Static graph check: previewed jobs declare no job or step conditions, matrices, dynamic strategies or reusable calls; graph shape only, not execution readiness; expressions and scripts not validated; nothing runs\n");
     }
-    if let Some(plan) = plan {
-        match plan.script_lens().as_slice() {
+    let numbered = |lens: &[usize]| {
+        (1..)
+            .zip(lens)
+            .map(|(n, len)| format!("{n}: {len}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    match literal {
+        // A one-job file keeps its original line; the selection cannot be empty.
+        Some((shell, true, jobs)) => match jobs[0].as_slice() {
             [len] => writeln!(
                 out,
-                "Literal plan: shell {}, script {len} bytes; private plan only, script not shown; nothing runs",
-                plan.shell()
+                "Literal plan: shell {shell}, script {len} bytes; private plan only, script not shown; nothing runs"
             )?,
-            lens => {
-                let sizes: Vec<_> = (1..)
-                    .zip(lens)
-                    .map(|(n, len)| format!("{n}: {len}"))
-                    .collect();
+            lens => writeln!(
+                out,
+                "Literal plan: shell {shell}, {} steps, script bytes {}; private plan only, scripts not shown; nothing runs",
+                lens.len(),
+                numbered(lens)
+            )?,
+        },
+        Some((shell, _, lens)) => {
+            writeln!(
+                out,
+                "Literal plan: shell {shell}, script bytes by job in dependency order; private plan only, scripts not shown; nothing runs"
+            )?;
+            for &index in &order.jobs {
                 writeln!(
                     out,
-                    "Literal plan: shell {}, {} steps, script bytes {}; private plan only, scripts not shown; nothing runs",
-                    plan.shell(),
-                    lens.len(),
-                    sizes.join(", ")
-                )?
+                    "  {}: {}",
+                    summary.jobs[index].id,
+                    numbered(&lens[index])
+                )?;
             }
         }
+        None => {}
     }
     if args.timeouts {
         out.push_str("Timeouts: declared values only; no defaults inferred; nothing enforced\n");
