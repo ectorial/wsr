@@ -41,6 +41,10 @@ pub struct RunArgs {
     #[arg(long, requires = "dry_run")]
     pub check_action_pins: bool,
 
+    /// Fail unless direct docker:// steps pin an @sha256: digest (no pulling or verification)
+    #[arg(long, requires = "dry_run")]
+    pub check_docker_pins: bool,
+
     /// Request detailed diagnostics (not implemented yet)
     #[arg(long)]
     pub verbose: bool,

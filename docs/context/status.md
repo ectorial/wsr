@@ -134,6 +134,11 @@ for delivery gates.
   step actions and reusable calls of previewed jobs. CLI tests cover selection, local and
   docker skips, short, non-hex, tag and multiple-`@` refs, unechoed diagnostics and the
   `--dry-run` requirement. No fetching, resolution or trust evidence.
+- [x] Opt-in `run --dry-run --check-docker-pins` requires a single `@sha256:` plus 64 lowercase
+  hex digits on direct `docker://` steps of previewed jobs. CLI tests cover selection and needs,
+  tags, empty image, uppercase, short, long, multiple-`@` and non-sha256 digests, redacted
+  dynamic refusal, unechoed diagnostics and the `--dry-run` requirement. No image name,
+  existence, pull or trust evidence.
 - [x] Typed CLI argument definitions, help/version, command dispatch, and consistent placeholder diagnostics/exit codes.
 - [x] CLI parser/executable contract tests and smoke coverage of all eleven operational command paths.
 - [x] Early serializable types, legacy provider trait, and errors.

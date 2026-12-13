@@ -758,6 +758,103 @@ fn dry_run_check_action_pins_rejects_unpinned_refs_without_echoing_them() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
 }
 
+const DOCKER_LINE: &str = "Docker pin check: direct docker:// step refs use @sha256: plus 64 lowercase hex digits; image names, existence and trust not checked; nothing pulled\n";
+const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+#[test]
+fn dry_run_check_docker_pins_accepts_digests_for_selected_job_and_needs() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        format!(
+            "on: push\njobs:\n  base: {{runs-on: ubuntu-latest, steps: [{{uses: 'docker://alpine@sha256:{DIGEST}'}}, {{uses: o/r@v4}}, {{uses: ./local}}, {{run: echo}}]}}\n  top: {{needs: base, runs-on: ubuntu-latest, steps: [{{run: echo}}]}}\n  tagged: {{runs-on: ubuntu-latest, steps: [{{uses: 'docker://alpine:3'}}]}}\n"
+        ),
+    )
+    .unwrap();
+    let args = [
+        "run",
+        "flow.yml",
+        "--dry-run",
+        "--check-docker-pins",
+        "--job",
+        "top",
+    ];
+    let output = invoke(&args, dir.path());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\n{DOCKER_LINE}base: needs []\ntop: needs [base]\n"
+        )
+    );
+    // Unselected jobs are not checked; without --job the tagged image fails.
+    let output = invoke(&args[..4], dir.path());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    // Without the flag, the default preview is unchanged.
+    let output = invoke(&args[..3], dir.path());
+    assert_eq!(output.status.code(), Some(0));
+    assert!(!String::from_utf8(output.stdout).unwrap().contains("Docker"));
+}
+
+#[test]
+fn dry_run_check_docker_pins_rejects_unpinned_images_without_echoing_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let upper = DIGEST.to_ascii_uppercase();
+    let short = &DIGEST[..63];
+    let cases = [
+        "docker://secret:3".to_owned(),
+        format!("docker://@sha256:{DIGEST}"),
+        format!("docker://secret@sha256:{upper}"),
+        format!("docker://secret@sha256:{short}"),
+        format!("docker://secret@sha256:{DIGEST}0"),
+        format!("docker://secret@x@sha256:{DIGEST}"),
+        format!("docker://secret@sha512:{DIGEST}"),
+    ];
+    for reference in &cases {
+        fs::write(
+            dir.path().join("flow.yml"),
+            format!(
+                "on: push\njobs:\n  build: {{runs-on: ubuntu-latest, steps: [{{run: echo}}, {{uses: '{reference}'}}]}}\n"
+            ),
+        )
+        .unwrap();
+        let output = invoke(
+            &["run", "flow.yml", "--dry-run", "--check-docker-pins"],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(1), "{reference}: {output:?}");
+        assert!(output.stdout.is_empty(), "{reference}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            stderr,
+            "error: wsr run: flow.yml: job 'build' step 2 uses a docker:// image without a static @sha256: digest of 64 lowercase hexadecimal digits; --check-docker-pins does not resolve tags or verify images\n",
+            "{reference}"
+        );
+        assert!(!stderr.contains("secret"), "{reference}");
+    }
+    // Inspection refuses dynamic references before the check, still without echoing them.
+    fs::write(
+        dir.path().join("flow.yml"),
+        format!("on: push\njobs:\n  build: {{runs-on: ubuntu-latest, steps: [{{uses: 'docker://${{{{ env.secret }}}}@sha256:{DIGEST}'}}]}}\n"),
+    )
+    .unwrap();
+    let output = invoke(
+        &["run", "flow.yml", "--dry-run", "--check-docker-pins"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "error: wsr run: flow.yml: jobs.build.steps[1].uses: cannot validate reference\n"
+    );
+    let output = invoke(&["run", "flow.yml", "--check-docker-pins"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}
+
 #[test]
 fn dry_run_hides_malformed_uses_references() {
     let dir = tempfile::tempdir().unwrap();

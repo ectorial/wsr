@@ -26,7 +26,7 @@ Help and root version reporting exit with code 0 and write to stdout. Invalid sy
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.
 
-`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--steps`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--verbose`, `--yes`, and `--format`.
+`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--steps`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--check-docker-pins`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
@@ -75,6 +75,13 @@ single `@`. Local `./` (and `.\` for steps) and `docker://` refs are skipped, as
 actions and called workflows. A failure exits 1 with empty stdout and names the job and the
 1-based step or `call` without echoing the ref. Success adds a scope line. Nothing is fetched or
 resolved; a SHA-shaped ref is not proof that the commit exists or is trustworthy.
+
+Use `wsr run FILE --dry-run --check-docker-pins` as the complementary static image-digest check.
+It requires `--dry-run` and checks only direct `docker://` step refs of previewed jobs after
+`--job` selection. Each must be a nonempty image, a single `@sha256:`, then exactly 64 lowercase
+hexadecimal digits. Dynamic expressions are refused by inspection before the check. A failure
+exits 1 with empty stdout and names the job and 1-based step without echoing the ref. Success
+adds a scope line. Image names, existence and trust are not checked; nothing is pulled.
 
 ## Static workflow inspection
 
