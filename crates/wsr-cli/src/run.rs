@@ -25,6 +25,10 @@ pub struct RunArgs {
     #[arg(long, requires = "dry_run")]
     pub layers: bool,
 
+    /// List step kinds in declaration order without printing scripts or action references
+    #[arg(long, requires = "dry_run")]
+    pub steps: bool,
+
     /// Show one longest dependency chain by job count, ignoring duration
     #[arg(long, requires = "dry_run")]
     pub longest_chain: bool,

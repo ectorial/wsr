@@ -11,6 +11,26 @@ use wsr_types::inspection::{
 /// Hosted labels the initial D-020 preflight recognizes; matched exactly as a scalar.
 const LINUX_LABELS: [&str; 3] = ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"];
 
+fn write_steps(out: &mut String, job: &JobSummary) -> std::fmt::Result {
+    if job.call.is_some() {
+        return writeln!(out, "  workflow call (unresolved)");
+    }
+    for (index, step) in job.steps.iter().enumerate() {
+        let kind = match &step.kind {
+            StepSummaryKind::Run { unevaluated: false } => "run",
+            StepSummaryKind::Run { unevaluated: true } => "run (expression unevaluated)",
+            StepSummaryKind::Uses(_) => "uses",
+        };
+        let condition = if step.condition.is_some() {
+            " (condition unevaluated)"
+        } else {
+            ""
+        };
+        writeln!(out, "  {}. {kind}{condition}", index + 1)?;
+    }
+    Ok(())
+}
+
 pub fn run(args: RunArgs) -> anyhow::Result<()> {
     if !args.dry_run {
         return super::not_implemented("run");
@@ -201,6 +221,9 @@ fn preview(summary: WorkflowSummary, args: &RunArgs) -> anyhow::Result<String> {
             write!(out, " (unevaluated: {})", unresolved.join(", "))?;
         }
         out.push('\n');
+        if args.steps {
+            write_steps(&mut out, job)?;
+        }
     }
     if let (true, Some(&end)) = (args.longest_chain, order.jobs.last()) {
         let mut chain = std::iter::successors(Some(end), |&i| order.parents[i])
