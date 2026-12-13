@@ -2,6 +2,8 @@
 
 ### Check a provider artifact digest
 
+- Add `--no-imports` to `wsr verify-provider --component` to reject a valid Component that
+  declares any top-level import. It does not inspect nested modules or run anything.
 - Add `--component` to `wsr verify-provider --max-bytes N --sha256 HEX` to also validate the
   matching bytes as a WebAssembly Component binary. It never loads or runs the Component and
   does not check its WIT interfaces or who published it.
