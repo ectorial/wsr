@@ -40,3 +40,9 @@ h2 { font-size: 1.5rem; font-weight: 650; margin-bottom: .5rem; }
 button { cursor: pointer; padding: .5rem .8rem; background: #74efbc; color: #13241f; border-radius: .35rem; }
 #command { display: block; margin-block: 1.25rem; }
 pre { padding-top: 1rem; border-top: 1px solid #425a51; white-space: pre-wrap; color: #c4dad0; }
+.scope { display: grid; gap: 1rem; margin-block: 1.2rem; }
+@media (min-width: 48rem) { .scope { grid-template-columns: 3fr 2fr; } }
+.scope > div { padding: clamp(1rem, 3vw, 1.5rem); border: 1px solid var(--rule); border-radius: .75rem; }
+.scope > div + div { border-style: dashed; }
+.scope ul { display: grid; gap: .75rem; margin-top: .75rem; padding-left: 1.1rem; list-style: square; }
+.scope .label + p { margin-top: .75rem; }
