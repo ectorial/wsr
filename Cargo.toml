@@ -35,6 +35,7 @@ tempfile           = "3"
 toml_edit          = "0.25.16"
 tracing            = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+wasmparser         = { version = "0.258", default-features = false, features = ["validate", "component-model"] }
 
 [workspace.package]
 version      = "0.0.3"
