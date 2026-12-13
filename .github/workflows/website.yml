@@ -6,7 +6,8 @@ on:
       - 'website/**'
       - 'docs/README.md'
       - 'docs/*/README.md'
-      - 'docs/context/*.md'
+      - 'docs/*/*.md'
+      - 'docs/provider/gha/*.md'
       - '.github/workflows/website.yml'
   push:
     branches: [main]
@@ -14,7 +15,8 @@ on:
       - 'website/**'
       - 'docs/README.md'
       - 'docs/*/README.md'
-      - 'docs/context/*.md'
+      - 'docs/*/*.md'
+      - 'docs/provider/gha/*.md'
       - '.github/workflows/website.yml'
   workflow_dispatch:
 
