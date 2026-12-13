@@ -54,6 +54,14 @@ const cli = verifyGuide('cli', 'cli', 'current-scaffold', [
   `${source}crates/wsr-cli/src/lib.rs`,
   '/wsr/config/',
 ]);
+
+// The homepage separates today's static checks from planned execution and links the CLI details.
+const scope = home.match(/<section[^>]*aria-labelledby="scope"[\s\S]*?<\/section>/)?.[0] ?? '';
+for (const text of ['wsr list', 'run FILE --dry-run', '--check-linux', '--check-shells', 'isolated Linux']) {
+  assert.ok(scope.includes(text), `Scope section missing: ${text}`);
+}
+assert.match(scope, /href="\/wsr\/cli\/#static-workflow-inspection"/, 'Scope section missing CLI link');
+assert.match(cli, / id="static-workflow-inspection"/, 'CLI scope anchor missing');
 const hub = verifyGuide('docs', 'wsr-documentation', 'ownership-map', [
   '/wsr/cli/',
   `${source}AGENTS.md`,

@@ -48,6 +48,25 @@ python: needs []
         <p>Two actions, then one command. WSR leaves the scripts and inputs out of the preview.</p>
         <p><code>--timeouts</code> shows the 5 minutes the workflow declares for the job. WSR reports it but does not enforce it. Available on <code>main</code> only.</p>
       </section>
+      <section aria-labelledby="scope">
+        <h2 id="scope">What WSR checks today</h2>
+        <div class="scope">
+          <div>
+            <p class="label">ON MAIN TODAY · STATIC</p>
+            <ul>
+              <li><code>wsr list</code> names the <code>.yml</code> and <code>.yaml</code> files directly in <code>.github/workflows</code>. It does not open them.</li>
+              <li><code>wsr run FILE --dry-run</code> reads only the file you name. Other workflows are not checked.</li>
+              <li><code>--check-linux</code> passes when each previewed job uses <code>ubuntu-latest</code>, <code>ubuntu-24.04</code> or <code>ubuntu-22.04</code>. A matching label alone cannot tell you whether the job will work on Linux.</li>
+              <li><code>--check-shells</code> passes when every step is a <code>run</code> step with <code>sh</code> or <code>bash</code> declared on the step or in job or workflow defaults. It does not check that the shell exists or the script works.</li>
+            </ul>
+          </div>
+          <div>
+            <p class="label">PLANNED · NOT BUILT</p>
+            <p>We plan to run jobs in an isolated Linux environment on macOS and Linux hosts. Today WSR previews workflows without running steps or enforcing permissions.</p>
+          </div>
+        </div>
+        <p><a href="/wsr/cli/#static-workflow-inspection">See every dry-run flag in the CLI guide</a></p>
+      </section>
     </main>
     <footer class="flex flex-wrap gap-6 text-sm">
       <a href="/wsr/docs/">Documentation</a>
