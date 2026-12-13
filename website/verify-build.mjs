@@ -12,6 +12,20 @@ assert.match(home, /--dry-run --steps --timeouts/, 'Missing preview command');
 assert.match(home, /Timeouts: declared values only; no defaults inferred; nothing enforced/, 'Missing timeout notice');
 assert.match(home, /job timeout-minutes: 5/, 'Missing declared job timeout');
 
+// The parallel demo is a native disclosure with its own command and the exact dry-run output.
+const demo = home.match(/<details[\s\S]*?<\/details>/)?.[0] ?? '';
+assert.match(demo, /<summary[ >]/, 'Parallel demo needs a summary');
+assert.ok(demo.includes('cargo run --locked -p wsr -- run .github/workflows/ci.yml --dry-run --layers --max-parallel 2'), 'Missing parallel command');
+assert.ok(demo.includes(`Bounded rounds: at most 2 jobs per round in FIFO release order, assuming equal job durations; not a timing, capacity or execution guarantee
+Round 1:
+check-docs: needs [] (unevaluated: call)
+check-fmt: needs [] (unevaluated: call)
+Round 2:
+check-lint: needs [] (unevaluated: call)
+test: needs [] (unevaluated: call)</pre>`), 'Parallel output differs from wsr');
+for (const text of ['unreleased', 'equal', 'unresolved']) assert.ok(demo.includes(text), `Demo missing: ${text}`);
+assert.equal(home.match(/<button[^>]*\bdata-copy\b/g)?.length, 2, 'Each terminal needs a scoped copy button');
+
 const assets = new Set();
 for (const [, ref] of home.matchAll(/(?:href|src)="([^"]+)"/g)) {
   const url = new URL(ref, 'https://ectorial.github.io/wsr/');
