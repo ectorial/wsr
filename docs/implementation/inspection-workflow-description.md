@@ -1,5 +1,7 @@
 # Workflow description iteration (backlog B-33)
 
+<!-- {% raw %} -->
+
 Scope: retain the root `description` as written and render it as `Description: <escaped text>` on
 the line after the workflow name. Pinned basis: `workflow-root-strict` maps `description` to
 `workflow-description`, a plain `string` with no expression context
@@ -24,3 +26,5 @@ recognized-but-uninspected sample in two tests; job `snapshot` replaces it. The 
 no recognized-but-uninspected key.
 
 Expected red: ``unsupported field `description`; this field is not inspected yet at line 2 column 1``.
+
+<!-- {% endraw %} -->

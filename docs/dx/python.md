@@ -1,5 +1,7 @@
 # Python on macOS: uv, pytest and packaging through WSR
 
+<!-- {% raw %} -->
+
 > **Design walkthrough, not a working quick start.** Reviewed 2026-11-01. WSR is currently a
 > CLI/types scaffold. Help/version work; `init`, `list`, `status`, `inspect`, `run`, and cache
 > operations still return “not implemented yet.” Every WSR log below is **simulated**, including
@@ -399,3 +401,5 @@ When implementing a boundary, update A/B choices with the decision and reason, l
 contract and behavior test, then replace only the verified portion of the transcript with captured,
 redacted output. Keep command/output examples aligned. Mark a recommendation superseded when needed;
 do not preserve it for compatibility with a pre-alpha tutorial. Never turn synthetic logs into evidence.
+
+<!-- {% endraw %} -->

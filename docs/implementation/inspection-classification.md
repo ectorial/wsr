@@ -1,5 +1,7 @@
 # Inspection iteration: expression category by schema context (backlog B-8, audit F13, F14, F16)
 
+<!-- {% raw %} -->
+
 Status: **delivered** in the Schedule B architecture PR `arch/review-2026-11-13-run2`
 (baseline `main` `e3a8373`). Evidence lives in the [review log](architecture-review.md#2026-11-13-run-2).
 
@@ -74,3 +76,5 @@ exact-stderr CLI case in `crates/wsr/tests/inspection.rs` pins it; on `e3a8373` 
   fixed; no expression parsing is added.
 - Invalid-versus-unsupported for a new field is decided by its schema expression context
   (the B-8 rule); fields not yet inspected keep their existing classification.
+
+<!-- {% endraw %} -->
