@@ -13,7 +13,7 @@ use wsr_types::inspection::{
 const GITHUB_WORKFLOW_LIMIT: usize = 512_000;
 
 pub fn run(file: &Path) -> anyhow::Result<()> {
-    report(file, "inspect", false, None, render)
+    report(file, "inspect", false, None, |summary, _| render(summary))
 }
 
 pub(super) fn report(
@@ -21,13 +21,15 @@ pub(super) fn report(
     command: &str,
     redact_uses: bool,
     source_sha256: Option<&str>,
-    format: impl FnOnce(wsr_types::inspection::WorkflowSummary) -> anyhow::Result<String>,
+    // Also receives the exact bytes that were pinned and inspected.
+    format: impl FnOnce(wsr_types::inspection::WorkflowSummary, &[u8]) -> anyhow::Result<String>,
 ) -> anyhow::Result<()> {
     // Workflow content is untrusted and reaches diagnostics (serde field names, `on:` keys),
     // so escape unprintable characters before the message can be written to a terminal.
-    let (size, report) = read(file, command, redact_uses, source_sha256)
+    let (raw, report) = read(file, command, redact_uses, source_sha256)
         .map_err(|error| anyhow::anyhow!(escape_unprintable(&error.to_string())))?;
-    let report = format(report)?;
+    let report = format(report, &raw)?;
+    let size = raw.len();
     if size > GITHUB_WORKFLOW_LIMIT {
         // Advisory only: a closed stderr must not prevent the report.
         let _ = writeln!(
@@ -66,7 +68,7 @@ fn read(
     command: &str,
     redact_uses: bool,
     source_sha256: Option<&str>,
-) -> anyhow::Result<(usize, wsr_types::inspection::WorkflowSummary)> {
+) -> anyhow::Result<(Vec<u8>, wsr_types::inspection::WorkflowSummary)> {
     let metadata = std::fs::metadata(file)
         .map_err(|error| anyhow::anyhow!("wsr {command}: {}: {error}", file.display()))?;
     anyhow::ensure!(
@@ -110,7 +112,7 @@ fn read(
         }
         anyhow::anyhow!("wsr {command}: {}: {error}", file.display())
     })?;
-    Ok((raw.len(), summary))
+    Ok((raw, summary))
 }
 
 fn render(summary: wsr_types::inspection::WorkflowSummary) -> anyhow::Result<String> {

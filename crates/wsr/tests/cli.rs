@@ -1715,3 +1715,92 @@ fn source_sha256_rejects_invalid_pins_and_requires_dry_run_without_echo() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("--dry-run") && !stderr.contains(&pin));
 }
+
+const LITERAL_RULE: &str = "--literal-plan accepts only on: push with one ubuntu-24.04 job of one literal shell: sh run step and no other fields";
+
+fn literal_workflow(run: &str) -> String {
+    format!(
+        "on: push\njobs:\n  only:\n    runs-on: ubuntu-24.04\n    steps:\n      - shell: sh\n        run: {run}\n"
+    )
+}
+
+#[test]
+fn dry_run_literal_plan_reports_shell_and_script_bytes_without_running_or_echoing() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        literal_workflow("touch ran-marker"),
+    )
+    .unwrap();
+    let output = invoke(
+        &["run", "flow.yml", "--dry-run", "--literal-plan"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nLiteral plan: shell sh, script 16 bytes; private plan only, script not shown; nothing runs\nonly: needs []\n"
+    );
+    assert!(!dir.path().join("ran-marker").exists());
+    // Without the flag, the default preview is unchanged.
+    let output = invoke(&["run", "flow.yml", "--dry-run"], dir.path());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nonly: needs []\n"
+    );
+}
+
+#[test]
+fn dry_run_literal_plan_refuses_other_shapes_with_a_fixed_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = literal_workflow("echo private-marker");
+    let step = "      - shell: sh\n        run: echo private-marker\n";
+    let refused = [
+        base.replace("on: push", "on: [push]"),
+        base.replace("on: push", "on: pull_request"),
+        base.replace("on: push\n", "on: push\nenv: {PRIVATE: private-marker}\n"),
+        base.replace("on: push\n", "on: push\ndefaults: {run: {shell: sh}}\n"),
+        base.replace("  only:\n", "  only:\n    name: private-marker\n"),
+        base.replace("    steps:\n", "    env: {A: private-marker}\n    steps:\n"),
+        base.replace("ubuntu-24.04", "ubuntu-latest"),
+        base.replace("shell: sh", "shell: bash"),
+        base.replace(
+            "      - shell: sh\n",
+            "      - name: private-marker\n        shell: sh\n",
+        ),
+        base.replace(step, "      - run: echo private-marker\n"),
+        base.clone() + step,
+        base.clone() + "  other:\n    runs-on: ubuntu-24.04\n    steps:\n" + step,
+        literal_workflow("echo ${{ github.sha }} private-marker"),
+        literal_workflow("\"private-marker\\0\""),
+    ];
+    for source in refused {
+        fs::write(dir.path().join("flow.yml"), &source).unwrap();
+        let output = invoke(
+            &["run", "flow.yml", "--dry-run", "--literal-plan"],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        assert!(output.stdout.is_empty(), "{source}");
+        // A fixed message: never the decode error or source text.
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            format!("error: wsr run: flow.yml: {LITERAL_RULE}\n"),
+            "{source}"
+        );
+    }
+    // Existing inspection runs first and keeps its own diagnostics.
+    fs::write(dir.path().join("flow.yml"), literal_workflow("\"  \"")).unwrap();
+    let output = invoke(
+        &["run", "flow.yml", "--dry-run", "--literal-plan"],
+        dir.path(),
+    );
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "error: wsr run: flow.yml: jobs.only.steps[1].run: expected a nonempty string\n"
+    );
+    let output = invoke(&["run", "flow.yml", "--literal-plan"], dir.path());
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty());
+}

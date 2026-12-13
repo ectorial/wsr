@@ -12,6 +12,8 @@ use wsr_types::inspection::{
 /// Hosted labels the initial D-020 preflight recognizes; matched exactly as a scalar.
 const LINUX_LABELS: [&str; 3] = ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"];
 
+const LITERAL_RULE: &str = "--literal-plan accepts only on: push with one ubuntu-24.04 job of one literal shell: sh run step and no other fields";
+
 /// Canonical built-in shell names; any other declared shell is redacted as custom.
 const KNOWN_SHELLS: [&str; 6] = ["bash", "sh", "pwsh", "powershell", "python", "cmd"];
 
@@ -149,12 +151,20 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
     }
     let redact = args.check_action_pins || args.check_docker_pins || args.check_shells;
     let pin = args.source_sha256.as_deref();
-    super::inspect::report(file, "run", redact, pin, |mut summary| {
+    super::inspect::report(file, "run", redact, pin, |mut summary, raw| {
         let fail = |error: anyhow::Error| {
             anyhow::anyhow!(super::inspect::escape_unprintable(&format!(
                 "wsr run: {}: {error}",
                 file.display()
             )))
+        };
+        // After inspection of the same bytes; the decode error is never echoed.
+        let plan = match args.literal_plan {
+            true => Some(
+                wsr_gha::literal_plan(raw)
+                    .ok_or_else(|| fail(anyhow::anyhow!("{LITERAL_RULE}")))?,
+            ),
+            false => None,
         };
         if !args.job.is_empty() {
             select(&mut summary, &args.job).map_err(fail)?;
@@ -211,7 +221,7 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
                 }
             }
         }
-        preview(summary, &args)
+        preview(summary, &args, plan.as_ref())
     })
 }
 
@@ -362,7 +372,11 @@ fn select(summary: &mut WorkflowSummary, ids: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn preview(summary: WorkflowSummary, args: &RunArgs) -> anyhow::Result<String> {
+fn preview(
+    summary: WorkflowSummary,
+    args: &RunArgs,
+    plan: Option<&wsr_gha::LiteralPlan>,
+) -> anyhow::Result<String> {
     let graph: Vec<_> = summary
         .jobs
         .iter()
@@ -394,6 +408,14 @@ fn preview(summary: WorkflowSummary, args: &RunArgs) -> anyhow::Result<String> {
     }
     if args.check_static_graph {
         out.push_str("Static graph check: previewed jobs declare no job or step conditions, matrices, dynamic strategies or reusable calls; graph shape only, not execution readiness; expressions and scripts not validated; nothing runs\n");
+    }
+    if let Some(plan) = plan {
+        writeln!(
+            out,
+            "Literal plan: shell {}, script {} bytes; private plan only, script not shown; nothing runs",
+            plan.shell(),
+            plan.script_len()
+        )?;
     }
     if args.timeouts {
         out.push_str("Timeouts: declared values only; no defaults inferred; nothing enforced\n");

@@ -70,7 +70,7 @@ Help and root version reporting exit with code 0 and write to stdout. Invalid sy
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.
 
-`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--check-static-graph`, `--source-sha256`, `--verbose`, `--yes`, and `--format`.
+`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--check-static-graph`, `--source-sha256`, `--literal-plan`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
@@ -168,6 +168,13 @@ with exit 1 before the file is read. WSR hashes the bytes it read, before parsin
 including a line-ending change or malformed YAML, fails with exit 1, empty stdout and no source
 or digest echo. Success adds a scope line. Referenced actions, calls and images are not covered,
 and a match is not proof of authorship, review or trust.
+
+Use `wsr run FILE --dry-run --literal-plan` to decode a private single-step plan from the same
+bytes after ordinary inspection succeeds. It requires `--dry-run` and accepts only `on: push`, one
+job with `runs-on: ubuntu-24.04` and one step with `shell: sh` and a literal `run` script (no
+`${{`, blank text or NUL), with no other fields at any level. Success adds a line with the shell
+and script byte count; the script is never printed and nothing runs. Any other shape fails with
+exit 1, empty stdout and one fixed message. The plan has no public schema.
 
 ## Static workflow inspection
 
