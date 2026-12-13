@@ -12,7 +12,7 @@ use wsr_types::inspection::{
 /// Hosted labels the initial D-020 preflight recognizes; matched exactly as a scalar.
 const LINUX_LABELS: [&str; 3] = ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"];
 
-const LITERAL_RULE: &str = "--literal-plan accepts only on: push with one ubuntu-24.04 job of one literal shell: sh run step and no other fields";
+const LITERAL_RULE: &str = "--literal-plan accepts only on: push with one ubuntu-24.04 job of one or more literal shell: sh run steps and no other fields";
 
 /// Canonical built-in shell names; any other declared shell is redacted as custom.
 const KNOWN_SHELLS: [&str; 6] = ["bash", "sh", "pwsh", "powershell", "python", "cmd"];
@@ -410,12 +410,26 @@ fn preview(
         out.push_str("Static graph check: previewed jobs declare no job or step conditions, matrices, dynamic strategies or reusable calls; graph shape only, not execution readiness; expressions and scripts not validated; nothing runs\n");
     }
     if let Some(plan) = plan {
-        writeln!(
-            out,
-            "Literal plan: shell {}, script {} bytes; private plan only, script not shown; nothing runs",
-            plan.shell(),
-            plan.script_len()
-        )?;
+        match plan.script_lens().as_slice() {
+            [len] => writeln!(
+                out,
+                "Literal plan: shell {}, script {len} bytes; private plan only, script not shown; nothing runs",
+                plan.shell()
+            )?,
+            lens => {
+                let sizes: Vec<_> = (1..)
+                    .zip(lens)
+                    .map(|(n, len)| format!("{n}: {len}"))
+                    .collect();
+                writeln!(
+                    out,
+                    "Literal plan: shell {}, {} steps, script bytes {}; private plan only, scripts not shown; nothing runs",
+                    plan.shell(),
+                    lens.len(),
+                    sizes.join(", ")
+                )?
+            }
+        }
     }
     if args.timeouts {
         out.push_str("Timeouts: declared values only; no defaults inferred; nothing enforced\n");

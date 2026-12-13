@@ -67,8 +67,9 @@
   bytes match the SHA-256 pin. Mismatches never echo the source or either digest. A match
   does not cover referenced actions or images and does not mean the workflow is trusted.
 - Add `--literal-plan` to a dry run to decode a private plan for an `on: push` workflow with one
-  `ubuntu-24.04` job of one literal `shell: sh` run step. It reports the shell and script size
-  without printing the script; other shapes fail with a fixed message and nothing runs.
+  `ubuntu-24.04` job of one or more literal `shell: sh` run steps. It reports the shell and
+  each script's size without printing scripts; any other shape, including one unsupported
+  step, fails with a fixed message and nothing runs.
 
 ### Inspect GitHub Actions workflows locally
 

@@ -169,12 +169,14 @@ including a line-ending change or malformed YAML, fails with exit 1, empty stdou
 or digest echo. Success adds a scope line. Referenced actions, calls and images are not covered,
 and a match is not proof of authorship, review or trust.
 
-Use `wsr run FILE --dry-run --literal-plan` to decode a private single-step plan from the same
+Use `wsr run FILE --dry-run --literal-plan` to decode a private literal-step plan from the same
 bytes after ordinary inspection succeeds. It requires `--dry-run` and accepts only `on: push`, one
-job with `runs-on: ubuntu-24.04` and one step with `shell: sh` and a literal `run` script (no
-`${{`, blank text or NUL), with no other fields at any level. Success adds a line with the shell
-and script byte count; the script is never printed and nothing runs. Any other shape fails with
-exit 1, empty stdout and one fixed message. The plan has no public schema.
+job with `runs-on: ubuntu-24.04` and one or more steps, each with only `shell: sh` and a literal
+`run` script (no `${{`, blank text or NUL), with no other fields at any level. Scripts are kept
+privately in step order. Success adds a line with the shell and the script byte count, or for
+several steps the step count and numbered byte counts (`1: 16, 2: 8`); scripts are never printed
+and nothing runs. Any unsupported step rejects the whole plan before output: exit 1, empty stdout
+and one fixed message. The plan has no public schema.
 
 ## Static workflow inspection
 

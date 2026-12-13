@@ -1716,7 +1716,7 @@ fn source_sha256_rejects_invalid_pins_and_requires_dry_run_without_echo() {
     assert!(stderr.contains("--dry-run") && !stderr.contains(&pin));
 }
 
-const LITERAL_RULE: &str = "--literal-plan accepts only on: push with one ubuntu-24.04 job of one literal shell: sh run step and no other fields";
+const LITERAL_RULE: &str = "--literal-plan accepts only on: push with one ubuntu-24.04 job of one or more literal shell: sh run steps and no other fields";
 
 fn literal_workflow(run: &str) -> String {
     format!(
@@ -1770,7 +1770,10 @@ fn dry_run_literal_plan_refuses_other_shapes_with_a_fixed_error() {
             "      - name: private-marker\n        shell: sh\n",
         ),
         base.replace(step, "      - run: echo private-marker\n"),
-        base.clone() + step,
+        base.clone() + "      - shell: bash\n        run: echo private-marker\n",
+        base.clone() + "      - name: private-marker\n        shell: sh\n        run: echo x\n",
+        base.clone() + "      - shell: sh\n        run: echo ${{ github.sha }} private-marker\n",
+        base.clone() + "      - uses: ./private-marker\n",
         base.clone() + "  other:\n    runs-on: ubuntu-24.04\n    steps:\n" + step,
         literal_workflow("echo ${{ github.sha }} private-marker"),
         literal_workflow("\"private-marker\\0\""),
@@ -1803,4 +1806,37 @@ fn dry_run_literal_plan_refuses_other_shapes_with_a_fixed_error() {
     let output = invoke(&["run", "flow.yml", "--literal-plan"], dir.path());
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert!(output.stdout.is_empty());
+}
+
+#[test]
+fn dry_run_literal_plan_reports_numbered_step_bytes_for_multiple_steps() {
+    let dir = tempfile::tempdir().unwrap();
+    let step = "      - shell: sh\n        run: echo private-marker\n";
+    let sources = [
+        // Two identical steps are a valid two-step plan.
+        (
+            literal_workflow("echo private-marker") + step,
+            "1: 19, 2: 19",
+        ),
+        (
+            literal_workflow("touch ran-marker") + "      - shell: sh\n        run: echo two\n",
+            "1: 16, 2: 8",
+        ),
+    ];
+    for (source, sizes) in sources {
+        fs::write(dir.path().join("flow.yml"), &source).unwrap();
+        let output = invoke(
+            &["run", "flow.yml", "--dry-run", "--literal-plan"],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(0), "{source}: {output:?}");
+        assert!(output.stderr.is_empty());
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!(
+                "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nLiteral plan: shell sh, 2 steps, script bytes {sizes}; private plan only, scripts not shown; nothing runs\nonly: needs []\n"
+            )
+        );
+        assert!(!dir.path().join("ran-marker").exists());
+    }
 }
