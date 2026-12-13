@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { posix, resolve, sep } from 'node:path';
 
 // A successful Astro build can still ship a blank page under a project subpath.
@@ -70,14 +70,23 @@ console.log(`Verified ${headings.length} legacy hub anchors`);
 // loaded guides, including anchors, must reach the rendered target heading.
 const docs = resolve(import.meta.dirname, '../docs');
 const guides = { 'docs/README.md': 'docs' };
-for (const dir of readdirSync(docs)) {
-  if (existsSync(resolve(docs, dir, 'README.md'))) guides[`docs/${dir}/README.md`] = dir;
+// Other Markdown in each docs/<section>/ (implementation still pending) and the nested
+// docs/provider/gha/ guide are pages at /wsr/<section>/<slug>/, like Jekyll's stems.
+const sections = readdirSync(docs, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name);
+const articles = [];
+for (const section of [...sections, 'provider/gha']) {
+  for (const file of readdirSync(resolve(docs, section)).filter(f => f.endsWith('.md'))) {
+    if (file === 'README.md') guides[`docs/${section}/README.md`] = section;
+    else if (section !== 'implementation') articles.push(guides[`docs/${section}/${file}`] = `${section}/${file.slice(0, -3)}`);
+  }
 }
-assert.equal(Object.keys(guides).length, 18, 'Expected 17 section guides plus the hub');
-// Context articles beyond the README are pages at /wsr/context/<slug>/.
-const articles = readdirSync(resolve(docs, 'context')).filter(f => f.endsWith('.md') && f !== 'README.md');
-assert.equal(articles.length, 4, 'Expected four context articles');
-for (const file of articles) guides[`docs/context/${file}`] = `context/${file.slice(0, -3)}`;
+assert.equal(Object.keys(guides).length, 19 + articles.length, 'Expected the hub and 18 section guides');
+assert.deepEqual(articles.toSorted(), [
+  'archive/cli-skeleton', 'archive/design-docs-refactor', 'context/architecture', 'context/decisions',
+  'context/roadmap', 'context/status', 'development/documentation-layout', 'development/template-migration',
+  'dx/java', 'dx/node', 'dx/python', 'provider/gha/architecture', 'provider/gha/compatibility',
+  'provider/gha/state', 'provider/gha/validation', 'testing/coverage', 'testing/strategy',
+], 'Unexpected section articles');
 const pages = {};
 for (const [path, page] of Object.entries(guides)) {
   const markdown = readFileSync(resolve(docs, '..', path), 'utf8');
@@ -101,10 +110,9 @@ for (const { path, markdown, main } of Object.values(pages)) {
 }
 console.log(`Verified ${Object.keys(pages).length} guides and ${crossLinks} internal links`);
 
-// Jekyll served context articles as /wsr/context/<slug>.html; those deep links stay as
+// Jekyll served articles as /wsr/<section>/<slug>.html; those deep links stay as
 // static copies of the canonical page, whose links and assets must not depend on location.
-for (const file of articles) {
-  const page = `context/${file.slice(0, -3)}`;
+for (const page of articles) {
   const html = readFileSync(resolve(root, page, 'index.html'), 'utf8');
   assert.equal(readFileSync(resolve(root, `${page}.html`), 'utf8'), html, `Missing ${page}.html alias`);
   assert.match(html, new RegExp(`rel="canonical" href="https://ectorial.github.io/wsr/${page}/"`), `${page} canonical`);
@@ -112,4 +120,4 @@ for (const file of articles) {
     assert.match(ref, /^(https?:\/\/|\/wsr\/|#|data:|mailto:)/, `${page}.html relative ref: ${ref}`);
   }
 }
-console.log(`Verified ${articles.length} context articles and .html aliases`);
+console.log(`Verified ${articles.length} section articles and .html aliases`);

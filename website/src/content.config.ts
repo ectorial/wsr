@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { posix } from 'node:path';
 import { defineCollection } from 'astro:content';
@@ -8,13 +7,15 @@ import { docsSchema } from '@astrojs/starlight/schema';
 // Canonical guides, still published by Jekyll; the preview renders them without tracked copies.
 // The hub keeps /wsr/docs/; each docs/<section>/README.md keeps its Jekyll /wsr/<section>/ URL.
 const docsRoot = new URL('../../docs/', import.meta.url);
+// Other Markdown in a section (implementation pending) and the nested provider/gha guide keep
+// their Jekyll stems at /wsr/<section>/<slug>/.
 const guides: Record<string, string> = { docs: 'docs/README.md' };
-for (const section of await readdir(docsRoot)) {
-  if (existsSync(new URL(`${section}/README.md`, docsRoot))) guides[section] = `docs/${section}/README.md`;
-}
-// Context articles beyond the README keep their Jekyll stems at /wsr/context/<slug>/.
-for (const file of await readdir(new URL('context/', docsRoot))) {
-  if (file.endsWith('.md') && file !== 'README.md') guides[`context/${file.slice(0, -3)}`] = `docs/context/${file}`;
+const sections = (await readdir(docsRoot, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name);
+for (const section of [...sections, 'provider/gha']) {
+  for (const file of await readdir(new URL(`${section}/`, docsRoot))) {
+    if (file === 'README.md') guides[section] = `docs/${section}/README.md`;
+    else if (file.endsWith('.md') && section !== 'implementation') guides[`${section}/${file.slice(0, -3)}`] = `docs/${section}/${file}`;
+  }
 }
 const sources = 'https://github.com/ectorial/wsr/blob/main/';
 const pages = Object.fromEntries(Object.entries(guides).map(([id, path]) => [path, `/wsr/${id}/`]));
