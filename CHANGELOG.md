@@ -14,6 +14,9 @@
   A `run` step with a declared shell also shows that shell and whether it comes from the step,
   job defaults or workflow defaults. Shells other than bash, sh, pwsh, powershell, python and
   cmd appear as `custom`.
+- Add `--timeouts` to a dry run to list declared job and step timeouts and job cancellation
+  timeouts. Missing values stay missing, expressions appear as
+  `unevaluated`, and no timeout is enforced.
 - Add `--layers` to a dry run to see which jobs have no dependencies on each other and
   how many dependency stages lead to a selected job.
 - Add `--longest-chain` to trace the longest sequence of prerequisites by job count.

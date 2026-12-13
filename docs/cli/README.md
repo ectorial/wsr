@@ -33,7 +33,7 @@ Help and root version reporting exit with code 0 and write to stdout. Invalid sy
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.
 
-`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--steps`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--check-docker-pins`, `--verbose`, `--yes`, and `--format`.
+`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--check-docker-pins`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
@@ -65,6 +65,12 @@ overrides the workflow's. Only `bash`, `sh`, `pwsh`, `powershell`, `python` and 
 by name, normalized to lowercase. Any other shell appears as `custom`. An expression in job defaults
 appears as `unevaluated` and does not fall back to the workflow's shell. When nothing declares a
 shell, the row stays unchanged; no platform default is assumed and no shell is invoked.
+
+Use `wsr run FILE --dry-run --timeouts` to list explicitly declared `timeout-minutes` for each
+selected job and its steps, plus the job's `cancel-timeout-minutes`, after any `--steps` rows.
+Step rows carry the step number, such as `step 2 timeout-minutes: 1.5`, even without `--steps`.
+A job with neither shows `no declared timeouts`; no GitHub default is inferred. Expressions appear
+as `unevaluated` without their text. Nothing is enforced, and no job or step runs.
 
 Use `wsr run FILE --dry-run --longest-chain` to append one longest path by job count.
 The path covers only the previewed jobs, including prerequisites selected through `--job`.
