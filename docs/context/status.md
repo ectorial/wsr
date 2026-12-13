@@ -139,6 +139,9 @@ for delivery gates.
   tags, empty image, uppercase, short, long, multiple-`@` and non-sha256 digests, redacted
   dynamic refusal, unechoed diagnostics and the `--dry-run` requirement. No image name,
   existence, pull or trust evidence.
+- [x] `wsr list` prints sorted direct regular `.yml`/`.yaml` files in `.github/workflows`
+  without reading or following symlinks. CLI tests cover filtering, missing/empty directories,
+  symlinked directories, a non-directory, escaped names and (Linux-only) non-UTF-8 names. No validation.
 - [x] Typed CLI argument definitions, help/version, command dispatch, and consistent placeholder diagnostics/exit codes.
 - [x] CLI parser/executable contract tests and smoke coverage of all eleven operational command paths.
 - [x] Early serializable types, legacy provider trait, and errors.

@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### List workflow files
+
+- Run `wsr list` to print the `.yml` and `.yaml` files directly in `.github/workflows`, sorted.
+  It does not read, validate or run them, and does not follow symbolic links.
+
 ### Preview job dependencies
 
 - Run `wsr run .github/workflows/example-shell.yml --dry-run` to list jobs after their
