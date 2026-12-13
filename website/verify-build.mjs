@@ -156,3 +156,37 @@ for (const path of raw) {
   assert.ok(built.equals(readFileSync(resolve(docs, '..', path))), `Raw download differs: ${path}`);
 }
 console.log(`Verified ${raw.length} raw Markdown and YAML downloads`);
+
+// The sidebar leads with the hub, CLI and configuration, then named groups. It lists every page
+// exactly once, and implementation history stays collapsed unless it holds the current page.
+function sidebar(page) {
+  const html = readFileSync(resolve(root, page, 'index.html'), 'utf8');
+  const nav = html.slice(html.indexOf('<ul class="top-level"'), html.indexOf('</sl-sidebar-state-persist>'));
+  const items = [];
+  let group = null;
+  for (const [tag, open, label, href, attrs] of nav.matchAll(/<details( open)?|<\/details>|<span class="large"[^>]*>([^<]*)<|<a href="([^"]+)"([^>]*)>/g)) {
+    if (tag.startsWith('<details')) items.push(group = { label: null, open: !!open, links: [] });
+    else if (tag === '</details>') group = null;
+    else if (label !== undefined) group.label = label;
+    else (group?.links ?? items).push(href), attrs.includes('aria-current="page"') && (items.current = href);
+  }
+  return items;
+}
+const pageHrefs = Object.values(guides).map(page => `/wsr/${page}/`).toSorted();
+for (const page of ['cli', 'implementation/java-e2e']) {
+  const items = sidebar(page);
+  assert.deepEqual(items.slice(0, 3), ['/wsr/docs/', '/wsr/cli/', '/wsr/config/'], `${page}: hub, CLI and config first`);
+  const groups = items.filter(item => typeof item === 'object');
+  assert.deepEqual(groups.map(g => g.label), [
+    'Project context', 'Subsystem design', 'GitHub Actions provider', 'Language examples',
+    'Testing and evidence', 'Contributor tooling', 'Implementation history', 'Archive',
+  ], `${page}: sidebar groups`);
+  const listed = [...items.slice(0, 3), ...groups.flatMap(g => g.links)];
+  assert.equal(items.length, 3 + groups.length, `${page}: unexpected top-level links`);
+  assert.deepEqual(listed.toSorted(), pageHrefs, `${page}: sidebar must list each of ${pageHrefs.length} pages once`);
+  assert.equal(items.current, `/wsr/${page}/`, `${page}: current page not marked`);
+  const history = groups.find(g => g.label === 'Implementation history');
+  assert.equal(history.open, history.links.includes(items.current), `${page}: history collapse state`);
+  assert.ok(!groups.find(g => g.label === 'Archive').open, `${page}: archive should be collapsed`);
+}
+console.log(`Verified sidebar order, collapsed history and ${pageHrefs.length} unique entries`);

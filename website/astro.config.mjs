@@ -27,9 +27,30 @@ const articleAliases = {
   },
 };
 
+// Readers start at the hub, CLI and configuration; worker history stays folded away until opened
+// or until it holds the current page. Autogeneration skips a directory's own README page, so each
+// group names it first. verify-build.mjs checks every page appears exactly once.
+const dir = (directory) => ({ autogenerate: { directory } });
+const sidebar = [
+  'docs',
+  'cli',
+  'config',
+  { label: 'Project context', items: ['context', dir('context'), 'planning'] },
+  {
+    label: 'Subsystem design',
+    items: ['engine', 'sandbox', 'security', 'policy', 'cache', 'sync', 'provisioning', 'observability'],
+  },
+  { label: 'GitHub Actions provider', items: ['provider', 'provider/gha', dir('provider/gha')] },
+  { label: 'Language examples', items: [dir('dx')] },
+  { label: 'Testing and evidence', items: ['testing', dir('testing'), 'evidence'] },
+  { label: 'Contributor tooling', items: [dir('development')] },
+  { label: 'Implementation history', collapsed: true, items: ['implementation', dir('implementation')] },
+  { label: 'Archive', collapsed: true, items: ['archive', dir('archive')] },
+];
+
 export default defineConfig({
   site: 'https://ectorial.github.io',
   base: '/wsr/',
-  integrations: [starlight({ title: 'WSR' }), articleAliases],
+  integrations: [starlight({ title: 'WSR', sidebar }), articleAliases],
   vite: { plugins: [tailwind()] },
 });
