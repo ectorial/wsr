@@ -7,6 +7,7 @@ const root = resolve(process.argv[2] ?? 'dist');
 const home = readFileSync(resolve(root, 'index.html'), 'utf8');
 assert.match(home, /<h1[ >]/, 'Missing homepage heading');
 assert.match(home, /href="\/wsr\/cli\/"/, 'Missing CLI guide link');
+assert.match(home, /href="\/wsr\/docs\/"/, 'Missing documentation hub link');
 assert.match(home, /--dry-run --steps/, 'Missing preview command');
 
 const assets = new Set();
@@ -27,20 +28,38 @@ for (const asset of assets) {
 }
 console.log(`Verified homepage and ${assets.size} Astro assets`);
 
-// The CLI guide is rendered from canonical docs/cli/README.md, not a tracked copy.
-const guide = readFileSync(resolve(root, 'cli', 'index.html'), 'utf8');
-const main = guide.slice(guide.indexOf('<main'), guide.indexOf('</main>'));
-assert.equal(main.match(/<h1[ >]/g)?.length, 1, 'CLI guide needs exactly one heading');
-assert.match(main, /<h2 id="current-scaffold"/, 'Missing guide content');
-assert.doesNotMatch(main, /\{%|%\}/, 'Liquid wrapper leaked');
-const ids = new Set([...main.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id));
-assert.ok(ids.has('cli'), 'Missing legacy CLI title anchor');
-const links = [...main.matchAll(/<a [^>]*href="([^"]+)"/g)].map(([, ref]) => ref);
-for (const ref of links) {
-  if (ref.startsWith('#')) assert.ok(ids.has(ref.slice(1)), `Broken anchor: ${ref}`);
-  else assert.match(ref, /^(https:\/\/|\/wsr\/)/, `Unmapped link: ${ref}`);
-}
+// Guides are rendered from canonical docs/ Markdown, not tracked copies.
 const source = 'https://github.com/ectorial/wsr/blob/main/';
-assert.ok(links.includes(`${source}crates/wsr-cli/src/lib.rs`), 'Missing mapped source link');
-assert.ok(links.includes(`${source}docs/config/README.md`), 'Missing mapped docs link');
-console.log(`Verified CLI guide with ${links.length} links`);
+function verifyGuide(page, titleId, content, mapped) {
+  const html = readFileSync(resolve(root, page, 'index.html'), 'utf8');
+  const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+  assert.equal(main.match(/<h1[ >]/g)?.length, 1, `${page} needs exactly one heading`);
+  assert.match(main, new RegExp(`<h2 id="${content}"`), `Missing ${page} content`);
+  assert.doesNotMatch(main, /\{%|%\}/, 'Liquid wrapper leaked');
+  const ids = new Set([...main.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id));
+  assert.ok(ids.has(titleId), `Missing legacy ${page} title anchor`);
+  const links = [...main.matchAll(/<a [^>]*href="([^"]+)"/g)].map(([, ref]) => ref);
+  for (const ref of links) {
+    if (ref.startsWith('#')) assert.ok(ids.has(ref.slice(1)), `Broken anchor: ${ref}`);
+    else assert.match(ref, /^(https:\/\/|\/wsr\/)/, `Unmapped link: ${ref}`);
+  }
+  for (const ref of mapped) assert.ok(links.includes(ref), `Missing mapped link: ${ref}`);
+  console.log(`Verified ${page} guide with ${links.length} links`);
+  return main;
+}
+verifyGuide('cli', 'cli', 'current-scaffold', [
+  `${source}crates/wsr-cli/src/lib.rs`,
+  `${source}docs/config/README.md`,
+]);
+const hub = verifyGuide('docs', 'wsr-documentation', 'ownership-map', [
+  '/wsr/cli/',
+  `${source}AGENTS.md`,
+  `${source}docs/context/README.md`,
+  `${source}tests/README.md`,
+]);
+
+// Old Jekyll root bookmarks (/wsr/#heading) move to the hub through an exact allowlist.
+const redirects = JSON.parse(home.match(/const legacy = (\[[^\]]*\]);/)?.[1] ?? 'null');
+const headings = ['wsr-documentation', ...[...hub.matchAll(/<h2 id="([^"]+)"/g)].map(([, id]) => id)];
+assert.deepEqual(redirects?.toSorted(), headings.toSorted(), 'Legacy hub anchors out of sync');
+console.log(`Verified ${headings.length} legacy hub anchors`);
