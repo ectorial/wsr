@@ -206,3 +206,63 @@ fn component_mode_checks_digest_and_bounds_before_validation() {
     assert_eq!(unbounded.status.code(), Some(2), "{unbounded:?}");
     assert!(unbounded.stdout.is_empty());
 }
+
+// One imported `func()` named `secret-name`; digest computed independently with `shasum -a 256`.
+const IMPORTING_COMPONENT: &[u8] =
+    b"\0asm\x0d\0\x01\0\x07\x05\x01\x40\x00\x01\x00\x0a\x10\x01\x00\x0bsecret-name\x01\x00";
+const IMPORTING_COMPONENT_SHA: &str =
+    "3ac83f35e8e91b8447a17672d5cef83b6129fe92212094fdb80f5225d85bbc54";
+
+fn no_imports(pin: &str, input: &[u8]) -> Output {
+    let args = ["verify-provider", "--component", "--no-imports"];
+    let mut child = wsr(
+        &[&args[..], &["--sha256", pin, "--max-bytes", "64"]].concat(),
+        Stdio::piped(),
+    );
+    let _ = child.stdin.take().unwrap().write_all(input);
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn no_imports_rejects_an_imported_function_only_when_requested() {
+    let allowed = component(IMPORTING_COMPONENT_SHA, "64", IMPORTING_COMPONENT);
+    assert_eq!(allowed.status.code(), Some(0), "{allowed:?}");
+    let rejected = no_imports(IMPORTING_COMPONENT_SHA, IMPORTING_COMPONENT);
+    assert_error(&rejected, "Component has top-level imports\n");
+    assert!(!String::from_utf8_lossy(&rejected.stderr).contains("secret"));
+}
+
+#[test]
+fn no_imports_accepts_an_import_free_component_with_precise_scope() {
+    let output = no_imports(EMPTY_COMPONENT_SHA, EMPTY_COMPONENT);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "sha256: matches pin\ncomponent: binary validates as a WebAssembly Component\n\
+         imports: none declared at the Component's top level\n\
+         scope: the artifact was not loaded or executed, and its authenticity, identity, \
+         protocol and WIT interfaces are not checked\n"
+    );
+}
+
+#[test]
+fn no_imports_keeps_digest_and_validation_precedence() {
+    let mismatch = no_imports(EMPTY_COMPONENT_SHA, IMPORTING_COMPONENT);
+    assert_error(&mismatch, "sha256 does not match the pin\n");
+    let malformed = no_imports(TRUNCATED_COMPONENT_SHA, TRUNCATED_COMPONENT);
+    assert_error(&malformed, "WebAssembly Component validation failed\n");
+    let core = no_imports(WASM_HEADER, b"\0asm\x01\0\0\0");
+    assert_error(&core, "input is not a WebAssembly Component\n");
+}
+
+#[test]
+fn no_imports_requires_component_mode() {
+    let args = ["verify-provider", "--no-imports", "--sha256", ABC];
+    for extra in [&[][..], &["--max-bytes", "3"]] {
+        let usage = wsr(&[&args[..], extra].concat(), Stdio::null());
+        let usage = usage.wait_with_output().unwrap();
+        assert_eq!(usage.status.code(), Some(2), "{usage:?}");
+        assert!(usage.stdout.is_empty());
+    }
+}

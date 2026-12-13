@@ -66,6 +66,12 @@ any other validation failure exits 1 with `WebAssembly Component validation fail
 parser details. Success prints a `component:` line. The artifact is still not loaded,
 instantiated or executed, and WIT interfaces, authenticity, identity and protocol are not checked.
 
+Add `--no-imports` (which requires `--component`) to reject a valid Component that declares any
+top-level import, after digest, bounds and Component validation succeed. It exits 1 with
+`Component has top-level imports` and never echoes import names. Imports inside nested modules or
+components are not inspected separately. Success adds an `imports:` line. This is not a sandbox
+or safety guarantee; nothing is executed.
+
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.

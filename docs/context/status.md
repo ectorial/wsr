@@ -117,6 +117,10 @@ for delivery gates.
   native Python pass/failure references, and Cargo integration coverage. See
   [tests/README.md](../../tests/README.md). This does not validate WSR workflow execution or security.
 - [x] Sixteen-product-crate Cargo workspace and binary entry point, with private template-based xtask tooling.
+- [x] `verify-provider --component --no-imports` rejects a validated Component that declares any
+  top-level import without echoing names. CLI tests cover an imported function rejected only with
+  the flag, an import-free Component, digest and validation precedence, and the required
+  `--component`. Nested imports are not inspected separately; no execution or safety claim.
 - [x] `verify-provider --component --max-bytes N` validates the digest-matched bounded bytes as a
   WebAssembly Component binary (wasmparser). CLI tests cover an empty Component, core module
   rejection, a malformed body after a valid header, digest and bound precedence, and the required

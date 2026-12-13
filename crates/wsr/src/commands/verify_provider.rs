@@ -26,13 +26,15 @@ impl Write for Tee {
 
 /// Streams `reader` through SHA-256 with a fixed buffer and compares it with a 64-character
 /// lowercase hex `pin`. With `component`, the same bounded bytes are validated as a WebAssembly
-/// Component only after the digest matches. Bytes are never loaded or executed, and errors never
+/// Component only after the digest matches; with `no_imports`, a valid Component declaring any
+/// top-level import is then rejected. Bytes are never loaded or executed, and errors never
 /// echo the pin, the input or parser details.
 pub(crate) fn verify_sha256(
     reader: impl Read,
     pin: &str,
     max_bytes: Option<NonZeroU64>,
     component: bool,
+    no_imports: bool,
 ) -> anyhow::Result<()> {
     if pin.len() != 64 || !pin.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         anyhow::bail!("--sha256 must be 64 lowercase hexadecimal characters");
@@ -63,14 +65,53 @@ pub(crate) fn verify_sha256(
         wasmparser::Validator::new()
             .validate_all(&bytes)
             .map_err(|_| anyhow::anyhow!("WebAssembly Component validation failed"))?;
+        anyhow::ensure!(
+            !no_imports || !has_top_level_imports(&bytes),
+            "Component has top-level imports"
+        );
     }
     Ok(())
 }
 
-pub fn run(pin: &str, max_bytes: Option<NonZeroU64>, component: bool) -> anyhow::Result<()> {
-    verify_sha256(std::io::stdin().lock(), pin, max_bytes, component)
-        .map_err(|error| anyhow::anyhow!("wsr verify-provider: {error}"))?;
-    let report = if component {
+/// Counts import entries of the outermost Component only, skipping nested modules and components.
+/// Call only on bytes that already validated, so parse errors cannot occur.
+fn has_top_level_imports(bytes: &[u8]) -> bool {
+    let mut depth = 0usize;
+    for payload in wasmparser::Parser::new(0).parse_all(bytes).flatten() {
+        match payload {
+            wasmparser::Payload::ModuleSection { .. }
+            | wasmparser::Payload::ComponentSection { .. } => depth += 1,
+            wasmparser::Payload::End(_) => depth = depth.saturating_sub(1),
+            wasmparser::Payload::ComponentImportSection(imports)
+                if depth == 0 && imports.count() > 0 =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+pub fn run(
+    pin: &str,
+    max_bytes: Option<NonZeroU64>,
+    component: bool,
+    no_imports: bool,
+) -> anyhow::Result<()> {
+    verify_sha256(
+        std::io::stdin().lock(),
+        pin,
+        max_bytes,
+        component,
+        no_imports,
+    )
+    .map_err(|error| anyhow::anyhow!("wsr verify-provider: {error}"))?;
+    let report = if no_imports {
+        "sha256: matches pin\ncomponent: binary validates as a WebAssembly Component\nimports: \
+         none declared at the Component's top level\nscope: the artifact was not loaded or \
+         executed, and its authenticity, identity, protocol and WIT interfaces are not checked\n"
+    } else if component {
         "sha256: matches pin\ncomponent: binary validates as a WebAssembly Component\nscope: the \
          artifact was not loaded or executed, and its authenticity, identity, protocol and WIT \
          interfaces are not checked\n"
@@ -96,8 +137,14 @@ mod tests {
     fn oversized_reader_stops_after_one_extra_byte() {
         for component in [false, true] {
             let mut input = std::io::Cursor::new([0; 4096]);
-            let error = verify_sha256(&mut input, &"0".repeat(64), NonZeroU64::new(64), component)
-                .unwrap_err();
+            let error = verify_sha256(
+                &mut input,
+                &"0".repeat(64),
+                NonZeroU64::new(64),
+                component,
+                false,
+            )
+            .unwrap_err();
             assert_eq!(error.to_string(), "input exceeds --max-bytes");
             assert_eq!(input.position(), 65);
         }

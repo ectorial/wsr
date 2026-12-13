@@ -85,7 +85,7 @@ pub enum Cmd {
 
     /// Check a provider artifact on stdin against a SHA-256 pin and optionally validate its Component binary
     #[command(
-        after_help = "Streams stdin and compares its SHA-256 digest with the pin. The artifact is never loaded or executed, and nothing is downloaded. By default this checks the digest only, not authenticity, identity, protocol or Component validity. With --component, the bounded bytes are also validated as a WebAssembly Component binary after the digest matches; WIT interfaces and trust are still not checked."
+        after_help = "Streams stdin and compares its SHA-256 digest with the pin. The artifact is never loaded or executed, and nothing is downloaded. By default this checks the digest only, not authenticity, identity, protocol or Component validity. With --component, the bounded bytes are also validated as a WebAssembly Component binary after the digest matches; WIT interfaces and trust are still not checked. With --no-imports, a valid Component that declares any top-level import is rejected; nested modules and components are not inspected separately."
     )]
     VerifyProvider {
         /// Expected digest: 64 lowercase hexadecimal characters
@@ -97,5 +97,8 @@ pub enum Cmd {
         /// After the digest matches, validate the bytes as a WebAssembly Component (needs --max-bytes)
         #[arg(long, requires = "max_bytes")]
         component: bool,
+        /// After Component validation, reject any top-level import (needs --component)
+        #[arg(long, requires = "component")]
+        no_imports: bool,
     },
 }
