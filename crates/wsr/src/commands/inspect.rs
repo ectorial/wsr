@@ -13,18 +13,19 @@ use wsr_types::inspection::{
 const GITHUB_WORKFLOW_LIMIT: usize = 512_000;
 
 pub fn run(file: &Path) -> anyhow::Result<()> {
-    report(file, "inspect", false, render)
+    report(file, "inspect", false, None, render)
 }
 
 pub(super) fn report(
     file: &Path,
     command: &str,
     redact_uses: bool,
+    source_sha256: Option<&str>,
     format: impl FnOnce(wsr_types::inspection::WorkflowSummary) -> anyhow::Result<String>,
 ) -> anyhow::Result<()> {
     // Workflow content is untrusted and reaches diagnostics (serde field names, `on:` keys),
     // so escape unprintable characters before the message can be written to a terminal.
-    let (size, report) = read(file, command, redact_uses)
+    let (size, report) = read(file, command, redact_uses, source_sha256)
         .map_err(|error| anyhow::anyhow!(escape_unprintable(&error.to_string())))?;
     let report = format(report)?;
     if size > GITHUB_WORKFLOW_LIMIT {
@@ -64,6 +65,7 @@ fn read(
     file: &Path,
     command: &str,
     redact_uses: bool,
+    source_sha256: Option<&str>,
 ) -> anyhow::Result<(usize, wsr_types::inspection::WorkflowSummary)> {
     let metadata = std::fs::metadata(file)
         .map_err(|error| anyhow::anyhow!("wsr {command}: {}: {error}", file.display()))?;
@@ -87,6 +89,15 @@ fn read(
     handle
         .read_to_end(&mut raw)
         .map_err(|error| anyhow::anyhow!("wsr {command}: {}: {error}", file.display()))?;
+    // Compare the exact bytes just read, before any parsing; never echo either digest.
+    if let Some(pin) = source_sha256 {
+        use sha2::{Digest as _, Sha256};
+        anyhow::ensure!(
+            format!("{:x}", Sha256::digest(&raw)) == pin,
+            "wsr {command}: {}: SHA-256 of the workflow file does not match --source-sha256",
+            file.display()
+        );
+    }
     let summary = wsr_gha::inspect(&raw).map_err(|error| {
         if let Some(route) = error
             .route()

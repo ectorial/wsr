@@ -61,6 +61,10 @@ pub struct RunArgs {
     #[arg(long, requires = "dry_run")]
     pub check_static_graph: bool,
 
+    /// Fail before parsing unless the workflow file's exact bytes match this SHA-256 (64 lowercase hex)
+    #[arg(long, value_name = "HEX", requires = "dry_run")]
+    pub source_sha256: Option<String>,
+
     /// Request detailed diagnostics (not implemented yet)
     #[arg(long)]
     pub verbose: bool,

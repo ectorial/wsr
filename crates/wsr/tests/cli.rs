@@ -1616,3 +1616,102 @@ fn status_does_not_follow_symlinked_config_or_workflow_directories() {
         b"error: wsr status: .github: symbolic link not followed\n"
     );
 }
+
+const SOURCE_LINE: &str = "Source pin: workflow file bytes match the SHA-256 pin before parsing; referenced actions, calls and images are not covered; not proof of authorship, review or trust\n";
+const SOURCE_RULE: &str = "--source-sha256 must be 64 lowercase hexadecimal characters";
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest as _, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+#[test]
+fn dry_run_source_sha256_match_adds_scope_line_and_keeps_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = "on: push\njobs:\n  base: {runs-on: ubuntu-latest, steps: [{run: echo}]}\n  top: {needs: base, runs-on: ubuntu-latest, steps: [{run: echo}]}\n  other: {runs-on: ubuntu-latest, steps: [{run: echo}]}\n";
+    fs::write(dir.path().join("flow.yml"), source).unwrap();
+    let pin = sha256_hex(source.as_bytes());
+    let args = [
+        "run",
+        "flow.yml",
+        "--dry-run",
+        "--source-sha256",
+        &pin,
+        "--job",
+        "top",
+    ];
+    let output = invoke(&args, dir.path());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\n{SOURCE_LINE}base: needs []\ntop: needs [base]\n"
+        )
+    );
+    // Without the flag, the default preview is unchanged.
+    let output = invoke(&args[..3], dir.path());
+    assert_eq!(output.status.code(), Some(0));
+    assert!(
+        !String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("Source pin")
+    );
+}
+
+#[test]
+fn dry_run_source_sha256_refuses_changed_bytes_before_parsing_without_echo() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = "on: push\njobs:\n  a: {runs-on: ubuntu-latest, steps: [{run: echo}]}\n";
+    let pin = sha256_hex(source.as_bytes());
+    // A line-ending change alters the bytes; malformed YAML is refused before parsing.
+    for changed in [
+        source.replace('\n', "\r\n"),
+        "private: [unclosed\n".to_owned(),
+    ] {
+        fs::write(dir.path().join("flow.yml"), &changed).unwrap();
+        let output = invoke(
+            &["run", "flow.yml", "--dry-run", "--source-sha256", &pin],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            stderr,
+            "error: wsr run: flow.yml: SHA-256 of the workflow file does not match --source-sha256\n"
+        );
+        assert!(!stderr.contains(&pin) && !stderr.contains(&sha256_hex(changed.as_bytes())));
+        assert!(!stderr.contains("private"));
+    }
+}
+
+#[test]
+fn source_sha256_rejects_invalid_pins_and_requires_dry_run_without_echo() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("flow.yml"), "on: push\njobs: {}\n").unwrap();
+    for pin in [
+        "A".repeat(64),
+        "a".repeat(63),
+        "a".repeat(65),
+        format!("{}g", "a".repeat(63)),
+        String::new(),
+    ] {
+        let output = invoke(
+            &["run", "flow.yml", "--dry-run", "--source-sha256", &pin],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(1), "{pin}: {output:?}");
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            format!("error: wsr run: {SOURCE_RULE}\n")
+        );
+    }
+    let pin = "c0ffee".repeat(10) + "abcd";
+    let output = invoke(&["run", "flow.yml", "--source-sha256", &pin], dir.path());
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("--dry-run") && !stderr.contains(&pin));
+}

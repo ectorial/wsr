@@ -168,6 +168,10 @@ for delivery gates.
   markers. CLI tests cover selection and prerequisites, each marker, combined markers,
   unechoed diagnostics, the unchanged default preview and the `--dry-run` requirement.
   Graph shape only: no expression, script or execution-readiness evidence.
+- [x] Opt-in `run --dry-run --source-sha256 HEX` compares the SHA-256 of the exact workflow
+  bytes read with a lowercase hex pin before parsing. CLI tests cover a match with `--job`
+  selection, line-ending and malformed-YAML mismatches, invalid pins, unechoed diagnostics and
+  the `--dry-run` requirement. Byte identity only: no authorship, review or trust evidence.
 - [x] `wsr list` prints sorted direct regular `.yml`/`.yaml` files in `.github/workflows`
   without reading or following symlinks. CLI tests cover filtering, missing/empty directories,
   symlinked directories, a non-directory, escaped names and (Linux-only) non-UTF-8 names. No validation.
