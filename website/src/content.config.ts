@@ -12,6 +12,10 @@ const guides: Record<string, string> = { docs: 'docs/README.md' };
 for (const section of await readdir(docsRoot)) {
   if (existsSync(new URL(`${section}/README.md`, docsRoot))) guides[section] = `docs/${section}/README.md`;
 }
+// Context articles beyond the README keep their Jekyll stems at /wsr/context/<slug>/.
+for (const file of await readdir(new URL('context/', docsRoot))) {
+  if (file.endsWith('.md') && file !== 'README.md') guides[`context/${file.slice(0, -3)}`] = `docs/context/${file}`;
+}
 const sources = 'https://github.com/ectorial/wsr/blob/main/';
 const pages = Object.fromEntries(Object.entries(guides).map(([id, path]) => [path, `/wsr/${id}/`]));
 

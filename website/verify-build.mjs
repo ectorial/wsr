@@ -74,6 +74,10 @@ for (const dir of readdirSync(docs)) {
   if (existsSync(resolve(docs, dir, 'README.md'))) guides[`docs/${dir}/README.md`] = dir;
 }
 assert.equal(Object.keys(guides).length, 18, 'Expected 17 section guides plus the hub');
+// Context articles beyond the README are pages at /wsr/context/<slug>/.
+const articles = readdirSync(resolve(docs, 'context')).filter(f => f.endsWith('.md') && f !== 'README.md');
+assert.equal(articles.length, 4, 'Expected four context articles');
+for (const file of articles) guides[`docs/context/${file}`] = `context/${file.slice(0, -3)}`;
 const pages = {};
 for (const [path, page] of Object.entries(guides)) {
   const markdown = readFileSync(resolve(docs, '..', path), 'utf8');
@@ -96,3 +100,16 @@ for (const { path, markdown, main } of Object.values(pages)) {
   }
 }
 console.log(`Verified ${Object.keys(pages).length} guides and ${crossLinks} internal links`);
+
+// Jekyll served context articles as /wsr/context/<slug>.html; those deep links stay as
+// static copies of the canonical page, whose links and assets must not depend on location.
+for (const file of articles) {
+  const page = `context/${file.slice(0, -3)}`;
+  const html = readFileSync(resolve(root, page, 'index.html'), 'utf8');
+  assert.equal(readFileSync(resolve(root, `${page}.html`), 'utf8'), html, `Missing ${page}.html alias`);
+  assert.match(html, new RegExp(`rel="canonical" href="https://ectorial.github.io/wsr/${page}/"`), `${page} canonical`);
+  for (const [, ref] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+    assert.match(ref, /^(https?:\/\/|\/wsr\/|#|data:|mailto:)/, `${page}.html relative ref: ${ref}`);
+  }
+}
+console.log(`Verified ${articles.length} context articles and .html aliases`);
