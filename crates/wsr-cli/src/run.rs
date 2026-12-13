@@ -57,6 +57,10 @@ pub struct RunArgs {
     #[arg(long, requires = "dry_run")]
     pub check_shells: bool,
 
+    /// Fail if a previewed job has a job or step condition, matrix, dynamic strategy or reusable call (graph only)
+    #[arg(long, requires = "dry_run")]
+    pub check_static_graph: bool,
+
     /// Request detailed diagnostics (not implemented yet)
     #[arg(long)]
     pub verbose: bool,

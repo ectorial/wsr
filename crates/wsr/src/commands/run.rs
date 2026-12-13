@@ -192,6 +192,18 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
                 }
             }
         }
+        if args.check_static_graph {
+            for job in &summary.jobs {
+                let unresolved = unresolved(job);
+                if !unresolved.is_empty() {
+                    return Err(fail(anyhow::anyhow!(
+                        "job '{}' has unevaluated {}; --check-static-graph requires no job or step conditions, matrices, dynamic strategies or reusable workflow calls",
+                        job.id,
+                        unresolved.join(", ")
+                    )));
+                }
+            }
+        }
         preview(summary, &args)
     })
 }
@@ -288,6 +300,28 @@ fn undigested(job: &JobSummary) -> Option<usize> {
         .map(|index| index + 1)
 }
 
+/// Job semantics the static preview leaves unevaluated, as stable labels without source text.
+fn unresolved(job: &JobSummary) -> Vec<&'static str> {
+    let mut unresolved = Vec::new();
+    if job.condition.is_some() {
+        unresolved.push("condition");
+    }
+    if job.steps.iter().any(|step| step.condition.is_some()) {
+        unresolved.push("step condition");
+    }
+    match &job.strategy {
+        Some(Strategy::Unevaluated(_)) => unresolved.push("strategy"),
+        Some(Strategy::Mapping {
+            matrix: Some(_), ..
+        }) => unresolved.push("matrix"),
+        _ => {}
+    }
+    if job.call.is_some() {
+        unresolved.push("call");
+    }
+    unresolved
+}
+
 /// Follow the union of all requested dependency paths, visiting each job once.
 fn select(summary: &mut WorkflowSummary, ids: &[String]) -> anyhow::Result<()> {
     let indices: BTreeMap<_, _> = summary
@@ -348,6 +382,9 @@ fn preview(summary: WorkflowSummary, args: &RunArgs) -> anyhow::Result<String> {
     if args.check_shells {
         out.push_str("Shell check: run steps declare static sh or bash by step, job or workflow defaults; no platform default assumed; shell availability and behavior not checked; nothing runs\n");
     }
+    if args.check_static_graph {
+        out.push_str("Static graph check: previewed jobs declare no job or step conditions, matrices, dynamic strategies or reusable calls; graph shape only, not execution readiness; expressions and scripts not validated; nothing runs\n");
+    }
     if args.timeouts {
         out.push_str("Timeouts: declared values only; no defaults inferred; nothing enforced\n");
     }
@@ -378,23 +415,7 @@ fn preview(summary: WorkflowSummary, args: &RunArgs) -> anyhow::Result<String> {
         }
         let job = &summary.jobs[index];
         write!(out, "{}: needs [{}]", job.id, job.needs.join(", "))?;
-        let mut unresolved = Vec::new();
-        if job.condition.is_some() {
-            unresolved.push("condition");
-        }
-        if job.steps.iter().any(|step| step.condition.is_some()) {
-            unresolved.push("step condition");
-        }
-        match &job.strategy {
-            Some(Strategy::Unevaluated(_)) => unresolved.push("strategy"),
-            Some(Strategy::Mapping {
-                matrix: Some(_), ..
-            }) => unresolved.push("matrix"),
-            _ => {}
-        }
-        if job.call.is_some() {
-            unresolved.push("call");
-        }
+        let unresolved = unresolved(job);
         if !unresolved.is_empty() {
             write!(out, " (unevaluated: {})", unresolved.join(", "))?;
         }

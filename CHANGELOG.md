@@ -56,6 +56,10 @@
   step with a declared `sh` or `bash` shell from the step, job defaults or workflow defaults.
   Other steps fail with a message naming the job and step. No default shell is assumed, the
   shell's availability is not checked, and nothing runs.
+- Add `--check-static-graph` to a dry run to fail when a previewed job, or a job it needs, has
+  a job or step condition, a matrix, a dynamic strategy or a reusable workflow call. This
+  checks the dependency graph only; it does not validate expressions or scripts, does not mean
+  the workflow is ready to run, and nothing runs.
 
 ### Inspect GitHub Actions workflows locally
 

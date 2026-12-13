@@ -1054,6 +1054,121 @@ fn dry_run_check_shells_rejects_other_steps_per_job_without_echoing_them() {
     );
 }
 
+const GRAPH_LINE: &str = "Static graph check: previewed jobs declare no job or step conditions, matrices, dynamic strategies or reusable calls; graph shape only, not execution readiness; expressions and scripts not validated; nothing runs\n";
+const GRAPH_RULE: &str = "--check-static-graph requires no job or step conditions, matrices, dynamic strategies or reusable workflow calls";
+
+#[test]
+fn dry_run_check_static_graph_accepts_plain_selected_job_and_needs() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        "on: push\njobs:\n  base: {runs-on: ubuntu-latest, strategy: {fail-fast: false}, steps: [{run: echo}]}\n  top: {needs: base, runs-on: ubuntu-latest, steps: [{run: echo}]}\n  other: {if: 'false', runs-on: ubuntu-latest, steps: [{run: echo}]}\n",
+    )
+    .unwrap();
+    let args = [
+        "run",
+        "flow.yml",
+        "--dry-run",
+        "--check-static-graph",
+        "--job",
+        "top",
+    ];
+    let output = invoke(&args, dir.path());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\n{GRAPH_LINE}base: needs []\ntop: needs [base]\n"
+        )
+    );
+    // Unselected jobs are not checked; without --job the conditional job fails.
+    let output = invoke(&args[..4], dir.path());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    // Without the flag, the default preview is unchanged.
+    let output = invoke(&args[..3], dir.path());
+    assert_eq!(output.status.code(), Some(0));
+    assert!(
+        !String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("graph check")
+    );
+    let output = invoke(&["run", "flow.yml", "--check-static-graph"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}
+
+#[test]
+fn dry_run_check_static_graph_rejects_unresolved_jobs_and_prerequisites_without_echoing_them() {
+    let dir = tempfile::tempdir().unwrap();
+    for (job, reason) in [
+        ("if: '${{ private }}', steps: [{run: echo}]", "condition"),
+        (
+            "steps: [{run: echo}, {if: 'private', run: echo}]",
+            "step condition",
+        ),
+        (
+            "strategy: '${{ fromJSON(private) }}', steps: [{run: echo}]",
+            "strategy",
+        ),
+        (
+            "strategy: {matrix: {private: [one, two]}}, steps: [{run: echo}]",
+            "matrix",
+        ),
+        (
+            "if: 'private', strategy: {matrix: {private: [one]}}, steps: [{run: echo}]",
+            "condition, matrix",
+        ),
+    ] {
+        // The unresolved job is a prerequisite of the selected one.
+        fs::write(
+            dir.path().join("flow.yml"),
+            format!(
+                "on: push\njobs:\n  build: {{runs-on: ubuntu-latest, {job}}}\n  top: {{needs: build, runs-on: ubuntu-latest, steps: [{{run: echo}}]}}\n"
+            ),
+        )
+        .unwrap();
+        let output = invoke(
+            &[
+                "run",
+                "flow.yml",
+                "--dry-run",
+                "--check-static-graph",
+                "--job",
+                "top",
+            ],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(1), "{job}: {output:?}");
+        assert!(output.stdout.is_empty(), "{job}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            stderr,
+            format!(
+                "error: wsr run: flow.yml: job 'build' has unevaluated {reason}; {GRAPH_RULE}\n"
+            ),
+            "{job}"
+        );
+        assert!(!stderr.contains("private"), "{job}");
+    }
+    fs::write(
+        dir.path().join("flow.yml"),
+        "on: push\njobs:\n  call: {uses: ./.github/workflows/private.yml}\n",
+    )
+    .unwrap();
+    let output = invoke(
+        &["run", "flow.yml", "--dry-run", "--check-static-graph"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        format!("error: wsr run: flow.yml: job 'call' has unevaluated call; {GRAPH_RULE}\n")
+    );
+}
+
 #[test]
 fn dry_run_hides_malformed_uses_references() {
     let dir = tempfile::tempdir().unwrap();
