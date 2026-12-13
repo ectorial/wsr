@@ -2231,9 +2231,27 @@ fn inspect_repository_workflows_from_temporary_copies() {
         ("test.yml", Ok(call)),
         (
             "website.yml",
-            Ok(
-                "\nPermissions (requested; not granted):\n  contents: read\nJob: preview\n  Runner: ubuntu-24.04\n",
-            ),
+            Ok(r#"
+Permissions (requested; not granted):
+  contents: read
+Job: deploy
+  Runner: ubuntu-24.04
+  Needs: preview
+  Condition: github.event_name != \'pull_request\' && github.ref == \'refs/heads/main\' && vars.WSR_PAGES_DEPLOY == \'true\' (not evaluated; expression syntax not validated)
+  Permissions (requested; not granted):
+    id-token: write
+    pages: write
+  Timeout minutes: 10 (not applied)
+  Concurrency (not applied):
+    Group: pages
+    Cancel in progress: false
+  Environment (not selected; no protection rules evaluated):
+    Name: github-pages
+    URL: ${{ steps.deployment.outputs.page_url }} (unevaluated; expression syntax not validated)
+  Step 1 [deployment]: uses actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+Job: preview
+  Runner: ubuntu-24.04
+"#),
         ),
         (
             "ci.yml",
