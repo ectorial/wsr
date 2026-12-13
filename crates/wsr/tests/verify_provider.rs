@@ -142,3 +142,67 @@ fn byte_limit_rejects_a_matching_prefix_and_invalid_limits() {
         assert!(output.stdout.is_empty());
     }
 }
+
+// Computed independently with `shasum -a 256`.
+const EMPTY_COMPONENT: &[u8] = b"\0asm\x0d\0\x01\0";
+const EMPTY_COMPONENT_SHA: &str =
+    "24eaf3439a60c96764c4f2c92a0a81b52bd4fe5d5b91f090184a0f6486b1bf29";
+const TRUNCATED_COMPONENT: &[u8] = b"\0asm\x0d\0\x01\0\0\x05";
+const TRUNCATED_COMPONENT_SHA: &str =
+    "d580a1e9c513d3fde7c5f6726006759cf199d8edeedc32c5970ca496ffc19abf";
+
+fn component(pin: &str, limit: &str, input: &[u8]) -> Output {
+    let args = [
+        "verify-provider",
+        "--component",
+        "--sha256",
+        pin,
+        "--max-bytes",
+        limit,
+    ];
+    let mut child = wsr(&args, Stdio::piped());
+    let _ = child.stdin.take().unwrap().write_all(input);
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn component_mode_accepts_an_empty_component_after_the_digest_matches() {
+    for limit in ["8", "1024"] {
+        let output = component(EMPTY_COMPONENT_SHA, limit, EMPTY_COMPONENT);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            "sha256: matches pin\ncomponent: binary validates as a WebAssembly Component\n\
+             scope: the artifact was not loaded or executed, and its authenticity, identity, \
+             protocol and WIT interfaces are not checked\n"
+        );
+    }
+}
+
+#[test]
+fn component_mode_rejects_core_modules_and_malformed_bodies_without_detail() {
+    let core = component(WASM_HEADER, "8", b"\0asm\x01\0\0\0");
+    assert_error(&core, "input is not a WebAssembly Component\n");
+    let malformed = component(TRUNCATED_COMPONENT_SHA, "64", TRUNCATED_COMPONENT);
+    assert_error(&malformed, "WebAssembly Component validation failed\n");
+}
+
+#[test]
+fn component_mode_checks_digest_and_bounds_before_validation() {
+    let mismatch = component(EMPTY_COMPONENT_SHA, "64", b"\0asm\x01\0\0\0");
+    assert_error(&mismatch, "sha256 does not match the pin\n");
+    let oversized = component(EMPTY_COMPONENT_SHA, "7", EMPTY_COMPONENT);
+    assert_error(&oversized, "input exceeds --max-bytes\n");
+    let empty = component(EMPTY_COMPONENT_SHA, "8", b"");
+    assert_error(&empty, "input is empty; pipe the provider artifact\n");
+    let args = [
+        "verify-provider",
+        "--component",
+        "--sha256",
+        EMPTY_COMPONENT_SHA,
+    ];
+    let unbounded = wsr(&args, Stdio::null()).wait_with_output().unwrap();
+    assert_eq!(unbounded.status.code(), Some(2), "{unbounded:?}");
+    assert!(unbounded.stdout.is_empty());
+}

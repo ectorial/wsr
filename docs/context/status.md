@@ -117,6 +117,10 @@ for delivery gates.
   native Python pass/failure references, and Cargo integration coverage. See
   [tests/README.md](../../tests/README.md). This does not validate WSR workflow execution or security.
 - [x] Sixteen-product-crate Cargo workspace and binary entry point, with private template-based xtask tooling.
+- [x] `verify-provider --component --max-bytes N` validates the digest-matched bounded bytes as a
+  WebAssembly Component binary (wasmparser). CLI tests cover an empty Component, core module
+  rejection, a malformed body after a valid header, digest and bound precedence, and the required
+  limit. No loading, execution, WIT or trust checks; Gate 1b remains unmet.
 - [x] `verify-provider --max-bytes N` bounds hashing and rejects matching prefixes with trailing
   bytes. CLI tests cover exact fits, oversized input, malformed limits and digest failures.
 - [x] Gate 1b building block: `wsr verify-provider --sha256 HEX` streams stdin and checks only its

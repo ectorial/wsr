@@ -58,6 +58,14 @@ The verifier probes one more byte and exits 1 with empty stdout on excess input,
 prefix matches. This bounds hashing, not time spent waiting for input. The default has no
 configured limit.
 
+Add `--component` (which requires `--max-bytes N`) to validate the same bounded bytes as a
+WebAssembly Component binary with wasmparser, only after the digest matches. The bytes are kept
+in memory that grows with the input, never preallocated from N. Bounds, empty input and digest
+failures take precedence. An unrecognized header or core module exits 1 with `input is not a WebAssembly Component`;
+any other validation failure exits 1 with `WebAssembly Component validation failed`, without
+parser details. Success prints a `component:` line. The artifact is still not loaded,
+instantiated or executed, and WIT interfaces, authenticity, identity and protocol are not checked.
+
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.

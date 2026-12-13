@@ -2,6 +2,9 @@
 
 ### Check a provider artifact digest
 
+- Add `--component` to `wsr verify-provider --max-bytes N --sha256 HEX` to also validate the
+  matching bytes as a WebAssembly Component binary. It never loads or runs the Component and
+  does not check its WIT interfaces or who published it.
 - Limit provider artifact hashing with `wsr verify-provider --max-bytes N --sha256 HEX`.
   Oversized inputs fail even when their first N bytes match the pin.
 - Run `wsr verify-provider --sha256 HEX < artifact.wasm` to compare an artifact's SHA-256

@@ -83,9 +83,9 @@ pub enum Cmd {
     /// Count .github/workflows candidates and check wsr.toml presence without reading them
     Status,
 
-    /// Check a provider artifact on stdin against a SHA-256 pin (digest only)
+    /// Check a provider artifact on stdin against a SHA-256 pin and optionally validate its Component binary
     #[command(
-        after_help = "Streams stdin and compares its SHA-256 digest with the pin. The artifact is never loaded or executed, and nothing is downloaded. This checks the digest only, not authenticity, identity, protocol or Component validity."
+        after_help = "Streams stdin and compares its SHA-256 digest with the pin. The artifact is never loaded or executed, and nothing is downloaded. By default this checks the digest only, not authenticity, identity, protocol or Component validity. With --component, the bounded bytes are also validated as a WebAssembly Component binary after the digest matches; WIT interfaces and trust are still not checked."
     )]
     VerifyProvider {
         /// Expected digest: 64 lowercase hexadecimal characters
@@ -94,5 +94,8 @@ pub enum Cmd {
         /// Reject stdin larger than N bytes (positive integer, unlimited by default)
         #[arg(long, value_name = "N")]
         max_bytes: Option<std::num::NonZeroU64>,
+        /// After the digest matches, validate the bytes as a WebAssembly Component (needs --max-bytes)
+        #[arg(long, requires = "max_bytes")]
+        component: bool,
     },
 }
