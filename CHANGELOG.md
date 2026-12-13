@@ -11,6 +11,9 @@
   prerequisites. The preview reads only the specified workflow and never runs its steps.
 - Add `--steps` to see the order of commands and actions in each job without displaying
   scripts, action references or inputs.
+  A `run` step with a declared shell also shows that shell and whether it comes from the step,
+  job defaults or workflow defaults. Shells other than bash, sh, pwsh, powershell, python and
+  cmd appear as `custom`.
 - Add `--layers` to a dry run to see which jobs have no dependencies on each other and
   how many dependency stages lead to a selected job.
 - Add `--longest-chain` to trace the longest sequence of prerequisites by job count.
