@@ -132,3 +132,13 @@ for (const page of articles) {
   }
 }
 console.log(`Verified ${articles.length} section articles and .html aliases`);
+
+// Jekyll also served the canonical Markdown and DX workflow examples as raw downloads at their
+// docs/ paths; the build keeps byte-identical copies of exactly those files.
+const raw = [...Object.keys(guides), ...['java', 'node', 'python'].map(l => `docs/dx/${l}.yml`)];
+assert.equal(raw.length, 85, 'Expected 82 guides and 3 DX workflow examples');
+for (const path of raw) {
+  const built = readFileSync(resolve(root, path.slice('docs/'.length)));
+  assert.ok(built.equals(readFileSync(resolve(docs, '..', path))), `Raw download differs: ${path}`);
+}
+console.log(`Verified ${raw.length} raw Markdown and YAML downloads`);
