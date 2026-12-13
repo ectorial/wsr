@@ -122,6 +122,7 @@ for delivery gates.
 - [x] Static `run --dry-run --layers` groups jobs by dependency depth. CLI tests cover
   parallel roots, unequal paths, repeated edges, annotations and `--job` filtering.
 - [x] Static `--longest-chain` traces one dependency path by job count. CLI tests cover unequal paths, ties, repeated needs and selected roots.
+- [x] Dry-run ordering, layers and longest chain share one private validated dependency order over job IDs and needs (D-035 planning step). Unit tests cover FIFO ties, repeated edges, releasing parents, duplicate IDs, unknown needs and cycles; existing CLI output is unchanged. Not a scheduler or execution plan.
 - [x] Opt-in `run --dry-run --check-linux` static runner-label preflight (D-020/D-035) for
   exact scalar `ubuntu-latest`, `ubuntu-24.04` and `ubuntu-22.04`. CLI tests cover selected
   job and needs, unselected jobs, whole-workflow validation, refusal of lists, selectors,
