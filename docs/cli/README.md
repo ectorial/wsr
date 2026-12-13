@@ -62,7 +62,7 @@ Help and root version reporting exit with code 0 and write to stdout. Invalid sy
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.
 
-`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--verbose`, `--yes`, and `--format`.
+`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--check-static-graph`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
@@ -145,6 +145,14 @@ as `--steps` shows) is `sh` or `bash`. Absent, custom, unevaluated and other bui
 `uses` steps and reusable calls fail with exit 1, empty stdout and a diagnostic naming the job
 and 1-based step without echoing source text. Success adds a scope line. No platform default is
 assumed; shell availability, version and behavior are not checked, and nothing runs.
+
+Use `wsr run FILE --dry-run --check-static-graph` to confirm the previewed graph needs no
+evaluation. It requires `--dry-run` and checks only previewed jobs after `--job` selection,
+including prerequisites. A job condition, any step condition, a matrix, a dynamic strategy or a
+reusable workflow call (the default preview's unevaluated markers) fails with exit 1, empty stdout
+and a diagnostic naming the job and those markers without echoing source text. Success adds a
+scope line. It describes graph shape only, not execution readiness; expressions and scripts are
+not validated, and nothing runs.
 
 ## Static workflow inspection
 

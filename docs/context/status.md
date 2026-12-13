@@ -163,6 +163,11 @@ for delivery gates.
   needs, step/job/workflow precedence, absent, custom, unevaluated and other shells, `uses`
   steps, reusable calls, unechoed diagnostics and the `--dry-run` requirement. No platform
   default, shell availability or execution evidence.
+- [x] Opt-in `run --dry-run --check-static-graph` refuses previewed jobs with a job or step
+  condition, matrix, dynamic strategy or reusable call, reusing the preview's unevaluated
+  markers. CLI tests cover selection and prerequisites, each marker, combined markers,
+  unechoed diagnostics, the unchanged default preview and the `--dry-run` requirement.
+  Graph shape only: no expression, script or execution-readiness evidence.
 - [x] `wsr list` prints sorted direct regular `.yml`/`.yaml` files in `.github/workflows`
   without reading or following symlinks. CLI tests cover filtering, missing/empty directories,
   symlinked directories, a non-directory, escaped names and (Linux-only) non-UTF-8 names. No validation.
