@@ -190,8 +190,11 @@ for delivery gates.
   success, per-job sizes in dependency order for multi-job files with `--job` closure, without
   execution or script echo, whole-file fixed-message refusals including an invalid later step or
   unselected job, and the `--dry-run` requirement; unit tests distinguish equal-length scripts,
-  keep step order and key scripts by job ID.
-  Decode only: no execution, isolation or public plan schema evidence.
+  keep step order and key scripts by job ID. Previewed scripts move into an opaque
+  provider-neutral `wsr-engine` plan (IDs, dependencies, owned `sh` scripts in FIFO order) that
+  the CLI derives byte counts from; engine unit tests cover equal-length distinct scripts, order,
+  dependencies and refusals (empty plan or job, blank or NUL script, duplicate ID, later or
+  unknown prerequisite). Planning only: no execution, isolation or public plan schema evidence.
 - [x] `wsr list` prints sorted direct regular `.yml`/`.yaml` files in `.github/workflows`
   without reading or following symlinks. CLI tests cover filtering, missing/empty directories,
   symlinked directories, a non-directory, escaped names and (Linux-only) non-UTF-8 names. No validation.

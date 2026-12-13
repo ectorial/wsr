@@ -170,18 +170,31 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
         if !args.job.is_empty() {
             select(&mut summary, &args.job).map_err(fail)?;
         }
-        // Script sizes per previewed job, in summary order; an ID missing from the plan fails closed.
-        let literal = plan
-            .map(|plan| {
-                summary
-                    .jobs
-                    .iter()
-                    .map(|job| plan.script_lens(&job.id))
-                    .collect::<Option<Vec<_>>>()
-                    .map(|lens| (plan.shell(), whole == 1, lens))
-                    .ok_or_else(|| fail(anyhow::anyhow!("{LITERAL_RULE}")))
-            })
-            .transpose()?;
+        let graph: Vec<_> = summary
+            .jobs
+            .iter()
+            .map(|job| (job.id.as_str(), job.needs.as_slice()))
+            .collect();
+        // Inspection already validated references; this guards the order's own invariants.
+        let order = order::order(&graph).map_err(|error| {
+            anyhow::anyhow!(super::inspect::escape_unprintable(&format!(
+                "wsr run: {error}"
+            )))
+        })?;
+        // Previewed jobs move into the engine plan in FIFO order; any refusal fails closed.
+        let literal = match plan {
+            Some(mut plan) => {
+                let jobs = order.jobs.iter().map(|&index| {
+                    let job = &summary.jobs[index];
+                    let scripts = plan.take_scripts(&job.id).unwrap_or_default();
+                    (job.id.clone(), job.needs.clone(), scripts)
+                });
+                let plan = wsr_engine::ShellPlan::new(jobs)
+                    .ok_or_else(|| fail(anyhow::anyhow!("{LITERAL_RULE}")))?;
+                Some((plan, whole == 1))
+            }
+            None => None,
+        };
         if args.check_linux {
             for job in &summary.jobs {
                 if let Some(reason) = linux_refusal(job) {
@@ -234,7 +247,7 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
                 }
             }
         }
-        preview(summary, &args, literal)
+        preview(summary, &args, order, literal)
     })
 }
 
@@ -388,19 +401,9 @@ fn select(summary: &mut WorkflowSummary, ids: &[String]) -> anyhow::Result<()> {
 fn preview(
     summary: WorkflowSummary,
     args: &RunArgs,
-    literal: Option<(&str, bool, Vec<Vec<usize>>)>,
+    order: order::Order,
+    literal: Option<(wsr_engine::ShellPlan, bool)>,
 ) -> anyhow::Result<String> {
-    let graph: Vec<_> = summary
-        .jobs
-        .iter()
-        .map(|job| (job.id.as_str(), job.needs.as_slice()))
-        .collect();
-    // Inspection already validated references; this guards the order's own invariants.
-    let order = order::order(&graph).map_err(|error| {
-        anyhow::anyhow!(super::inspect::escape_unprintable(&format!(
-            "wsr run: {error}"
-        )))
-    })?;
     let mut out = String::from(
         "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\n",
     );
@@ -430,31 +433,29 @@ fn preview(
             .join(", ")
     };
     match literal {
-        // A one-job file keeps its original line; the selection cannot be empty.
-        Some((shell, true, jobs)) => match jobs[0].as_slice() {
+        // A one-job file keeps its original line; the engine refuses an empty plan.
+        Some((plan, true)) => match plan.jobs().next().map(|job| job.2).unwrap_or_default()[..] {
             [len] => writeln!(
                 out,
-                "Literal plan: shell {shell}, script {len} bytes; private plan only, script not shown; nothing runs"
+                "Literal plan: shell {}, script {len} bytes; private plan only, script not shown; nothing runs",
+                plan.shell()
             )?,
-            lens => writeln!(
+            ref lens => writeln!(
                 out,
-                "Literal plan: shell {shell}, {} steps, script bytes {}; private plan only, scripts not shown; nothing runs",
+                "Literal plan: shell {}, {} steps, script bytes {}; private plan only, scripts not shown; nothing runs",
+                plan.shell(),
                 lens.len(),
                 numbered(lens)
             )?,
         },
-        Some((shell, _, lens)) => {
+        Some((plan, _)) => {
             writeln!(
                 out,
-                "Literal plan: shell {shell}, script bytes by job in dependency order; private plan only, scripts not shown; nothing runs"
+                "Literal plan: shell {}, script bytes by job in dependency order; private plan only, scripts not shown; nothing runs",
+                plan.shell()
             )?;
-            for &index in &order.jobs {
-                writeln!(
-                    out,
-                    "  {}: {}",
-                    summary.jobs[index].id,
-                    numbered(&lens[index])
-                )?;
+            for (id, _, lens) in plan.jobs() {
+                writeln!(out, "  {id}: {}", numbered(&lens))?;
             }
         }
         None => {}

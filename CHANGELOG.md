@@ -75,6 +75,8 @@
   It reports the shell and each script's size, per job in dependency order for several jobs,
   without printing scripts; any other shape, including one unsupported step in an unselected
   job, fails with a fixed message and nothing runs.
+  The selected jobs' scripts move into an opaque engine plan that refuses empty jobs, invalid
+  scripts, duplicate IDs and prerequisites not planned earlier; output is unchanged.
 
 ### Inspect GitHub Actions workflows locally
 
