@@ -26,3 +26,21 @@ for (const asset of assets) {
   assert.ok(file.isFile() && file.size > 0, `Invalid asset: ${asset}`);
 }
 console.log(`Verified homepage and ${assets.size} Astro assets`);
+
+// The CLI guide is rendered from canonical docs/cli/README.md, not a tracked copy.
+const guide = readFileSync(resolve(root, 'cli', 'index.html'), 'utf8');
+const main = guide.slice(guide.indexOf('<main'), guide.indexOf('</main>'));
+assert.equal(main.match(/<h1[ >]/g)?.length, 1, 'CLI guide needs exactly one heading');
+assert.match(main, /<h2 id="current-scaffold"/, 'Missing guide content');
+assert.doesNotMatch(main, /\{%|%\}/, 'Liquid wrapper leaked');
+const ids = new Set([...main.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id));
+assert.ok(ids.has('cli'), 'Missing legacy CLI title anchor');
+const links = [...main.matchAll(/<a [^>]*href="([^"]+)"/g)].map(([, ref]) => ref);
+for (const ref of links) {
+  if (ref.startsWith('#')) assert.ok(ids.has(ref.slice(1)), `Broken anchor: ${ref}`);
+  else assert.match(ref, /^(https:\/\/|\/wsr\/)/, `Unmapped link: ${ref}`);
+}
+const source = 'https://github.com/ectorial/wsr/blob/main/';
+assert.ok(links.includes(`${source}crates/wsr-cli/src/lib.rs`), 'Missing mapped source link');
+assert.ok(links.includes(`${source}docs/config/README.md`), 'Missing mapped docs link');
+console.log(`Verified CLI guide with ${links.length} links`);
