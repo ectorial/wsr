@@ -1,5 +1,7 @@
 # Step-input iteration: step `env`, `with` and `working-directory` (backlog B-5)
 
+<!-- {% raw %} -->
+
 Status: **delivered on merge of its PR**, branch `feat/inspect-step-inputs` from `85a1c30` (Schedule A).
 Implemented by Claude (claude-opus-5-5); cross-reviewed by Codex gpt-6.1-sol (high): no blockers;
 two P2s and a nit fixed (see below). Evidence lives in the [checkpoint](inspection-progress.md).
@@ -46,3 +48,5 @@ value with a sentinel check, and exact-stderr rejections; `wsr-gha` tests for su
 category/route and duplicate keys. Expected red: ``unknown field `with` `` / `` `env` `` /
 `` `working-directory` ``. After this slice both canonical `example-*.yml` workflows inspect
 successfully; their golden acceptance is B-6.
+
+<!-- {% endraw %} -->

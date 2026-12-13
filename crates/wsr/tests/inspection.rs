@@ -2170,11 +2170,17 @@ fn inspect_repository_workflows_from_temporary_copies() {
     let directory = tempfile::tempdir().unwrap();
     let marker = directory.path().join("executed");
     let call = "\nTrigger: workflow_call (not evaluated)\n";
-    let cases: [(&str, Result<&str, &str>); 6] = [
+    let cases: [(&str, Result<&str, &str>); 7] = [
         ("check-docs.yml", Ok(call)),
         ("check-fmt.yml", Ok(call)),
         ("check-lint.yml", Ok(call)),
         ("test.yml", Ok(call)),
+        (
+            "website.yml",
+            Ok(
+                "\nPermissions (requested; not granted):\n  contents: read\nJob: preview\n  Runner: ubuntu-24.04\n",
+            ),
+        ),
         (
             "ci.yml",
             Ok(

@@ -1,5 +1,7 @@
 # Behavioral test coverage
 
+<!-- {% raw %} -->
+
 ```mermaid
 flowchart LR
     S[Reviewed source scope] --> B[Behavioral tests]
@@ -497,3 +499,5 @@ the guard fail, then was removed.
 key, and U+202E, U+200B, U+2066 and U+2069 in a job identifier (route and quoted text), and asserts
 the exact escaped diagnostic with no raw format character on stderr. Observed red: raw
 ``unknown field `k\u{202e}q\u{200b}` `` bytes on stderr. The control-byte escaping test is unchanged.
+
+<!-- {% endraw %} -->

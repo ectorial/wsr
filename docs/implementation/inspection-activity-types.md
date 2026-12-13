@@ -1,5 +1,7 @@
 # Pull request activity types iteration (backlog B-36)
 
+<!-- {% raw %} -->
+
 Scope: `types` under `pull_request` and `pull_request_target` is retained in source order as a
 `types` entry of the existing B-22 `Filters (not matched):` block (`types: ["opened", "closed"]`),
 beside branch and path filters. Activity types are never matched against an event. No new type:
@@ -42,3 +44,5 @@ Expected red (live probe): ``on.pull_request.types: unsupported field `types`; t
   number or boolean now reads `unknown activity type '5'` like `!!str 5`
   (`converted_scalars_are_named_as_unknown_activity_types`, written with the fix, so no red was
   observed). P3 accepted without change: `EventFilter.patterns` also holds activity types (D-033).
+
+<!-- {% endraw %} -->

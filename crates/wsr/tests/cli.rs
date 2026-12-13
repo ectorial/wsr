@@ -7,7 +7,6 @@ const LEAVES: &[(&[&str], &str)] = &[
     (&["init"], "init"),
     (&["run"], "run"),
     (&["daemon"], "daemon"),
-    (&["list"], "list"),
     (&["cache", "list"], "cache list"),
     (&["cache", "verify"], "cache verify"),
     (&["cache", "purge"], "cache purge"),
@@ -46,7 +45,6 @@ fn valid_options_and_nonexistent_paths_still_reach_placeholders() {
     let directory = tempfile::tempdir().unwrap();
     for (args, command) in [
         (&["run", "missing.yml"][..], "run"),
-        (&["run", "--dry-run", "--yes", "--format", "gha"][..], "run"),
         (
             &[
                 "run",
@@ -83,7 +81,7 @@ fn help_and_version_succeed_without_operational_output() {
         .iter()
         .map(|(_, path)| path.split(' ').collect())
         .collect();
-    paths.extend([vec!["cache"], vec!["hook"], vec!["inspect"]]);
+    paths.extend([vec!["cache"], vec!["hook"], vec!["inspect"], vec!["list"]]);
     for mut args in paths {
         args.push("--help");
         let output = invoke(&args, directory.path());
@@ -93,11 +91,20 @@ fn help_and_version_succeed_without_operational_output() {
         assert!(help.contains("Usage:"), "{args:?}");
         if args == ["inspect", "--help"] {
             assert!(help.contains("static workflow"), "{args:?}");
+        } else if args == ["list", "--help"] {
+            assert!(help.contains(".github/workflows"), "{args:?}");
         } else {
             assert!(help.contains("not implemented yet"), "{args:?}");
         }
         if args == ["run", "--help"] {
-            for flag in ["--event", "--dry-run", "--verbose", "--yes", "--format"] {
+            for flag in [
+                "--event",
+                "--dry-run",
+                "--job",
+                "--verbose",
+                "--yes",
+                "--format",
+            ] {
                 assert!(help.contains(flag), "missing {flag} in run help");
             }
             assert!(help.contains("human") && help.contains("gha"));
@@ -172,20 +179,31 @@ fn operational_commands_leave_repository_sentinels_untouched() {
     let mut before = BTreeMap::new();
     snapshot(root, root, &mut before);
     let mut cases = LEAVES.to_vec();
-    cases.extend([
-        (
-            &[
-                "run",
-                "workflow.yml",
-                "--dry-run",
-                "--yes",
-                "--format",
-                "gha",
-            ][..],
-            "run",
-        ),
-        (&["daemon", "--install"][..], "daemon"),
-    ]);
+    cases.push((&["daemon", "--install"][..], "daemon"));
+    for flags in [
+        &["--yes"][..],
+        &["--format", "gha"],
+        &["--event", "push"],
+        &["--verbose"],
+        &["--yes", "--format", "gha"],
+    ] {
+        let mut args = vec!["run", "workflow.yml", "--dry-run"];
+        args.extend_from_slice(flags);
+        let output = invoke(&args, root);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run does not support"));
+        let mut after = BTreeMap::new();
+        snapshot(root, root, &mut after);
+        assert_eq!(before, after, "files changed by {args:?}");
+    }
+    let missing = invoke(&["run", "--dry-run", "--yes", "--format", "gha"], root);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(missing.stdout.is_empty());
+    assert_eq!(
+        missing.stderr,
+        b"error: wsr run: --dry-run requires a workflow file\n"
+    );
     for (args, command) in cases {
         assert_placeholder(&invoke(args, root), command);
         let mut after = BTreeMap::new();
@@ -199,4 +217,1008 @@ fn operational_commands_leave_repository_sentinels_untouched() {
     let mut after = BTreeMap::new();
     snapshot(root, root, &mut after);
     assert_eq!(before, after, "files changed by failed inspection");
+}
+
+#[test]
+fn dry_run_previews_dependencies_without_running_or_loading_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("wsr.toml"), "invalid [").unwrap();
+    fs::write(
+        root.join("flow.yml"),
+        r#"on: push
+jobs:
+  a:
+    needs: [z, b, z]
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  z:
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  b:
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+"#,
+    )
+    .unwrap();
+    let output = invoke(&["run", "flow.yml", "--dry-run"], root);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nb: needs []\nz: needs []\na: needs [z, b, z]\n"
+    );
+    assert!(!root.join("marker").exists());
+}
+
+#[test]
+fn dry_run_rejects_invalid_graph_before_stdout() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("flow.yml"), "on: push\njobs:\n  build: {needs: missing, runs-on: ubuntu-latest, steps: [{run: echo}]}\n").unwrap();
+    let output = invoke(&["run", "--dry-run", "flow.yml"], dir.path());
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("wsr run: flow.yml: jobs.build.needs: unknown job 'missing'")
+    );
+}
+
+#[test]
+fn dry_run_marks_unresolved_semantics_per_job() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  build:
+    if: 'false'
+    strategy: {matrix: {version: [one, two]}}
+    runs-on: ubuntu-latest
+    steps: [{run: echo}]
+  call:
+    needs: build
+    uses: ./.github/workflows/missing.yml
+"#,
+    )
+    .unwrap();
+    let output = invoke(&["run", "--dry-run", "flow.yml"], dir.path());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(String::from_utf8(output.stdout).unwrap().ends_with("build: needs [] (unevaluated: condition, matrix)\ncall: needs [build] (unevaluated: call)\n"));
+}
+
+#[test]
+fn dry_run_job_selects_exact_id_and_transitive_needs_in_preview_order() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  deploy:
+    needs: [left, right, left]
+    if: 'false'
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  unrelated:
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  left:
+    needs: base
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  right:
+    needs: [base]
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  base:
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  deployment:
+    needs: unrelated
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+"#,
+    )
+    .unwrap();
+    let output = invoke(
+        &["run", "flow.yml", "--dry-run", "--job", "deploy"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nbase: needs []\nleft: needs [base]\nright: needs [base]\ndeploy: needs [left, right, left] (unevaluated: condition)\n"
+    );
+    let leaf = invoke(
+        &["run", "--dry-run", "--job", "base", "flow.yml"],
+        dir.path(),
+    );
+    assert_eq!(leaf.status.code(), Some(0), "{leaf:?}");
+    assert!(
+        String::from_utf8(leaf.stdout)
+            .unwrap()
+            .ends_with("call resolution)\nbase: needs []\n")
+    );
+    assert!(!dir.path().join("marker").exists());
+}
+
+#[test]
+fn dry_run_job_rejects_unknown_id_and_invalid_workflow_before_stdout() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        "on: push\njobs:\n  build: {runs-on: ubuntu-latest, steps: [{run: echo}]}\n",
+    )
+    .unwrap();
+    for id in ["Build", "missing\u{1b}[31m\u{202e}"] {
+        let output = invoke(&["run", "flow.yml", "--dry-run", "--job", id], dir.path());
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            !stderr.contains('\u{1b}') && !stderr.contains('\u{202e}'),
+            "{stderr:?}"
+        );
+        assert!(
+            stderr.starts_with("error: wsr run: flow.yml: unknown job '"),
+            "{stderr:?}"
+        );
+    }
+    let output = invoke(
+        &["run", "flow.yml", "--dry-run", "--job", "Build"],
+        dir.path(),
+    );
+    assert_eq!(
+        output.stderr,
+        b"error: wsr run: flow.yml: unknown job 'Build'\n"
+    );
+    fs::write(
+        dir.path().join("bad.yml"),
+        "on: push\njobs:\n  build: {runs-on: ubuntu-latest, steps: [{run: echo}]}\n  other: {needs: missing, runs-on: ubuntu-latest, steps: [{run: echo}]}\n",
+    )
+    .unwrap();
+    let output = invoke(
+        &["run", "bad.yml", "--dry-run", "--job", "build"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("wsr run: bad.yml: jobs.other.needs: unknown job 'missing'")
+    );
+}
+
+#[test]
+fn job_selection_requires_dry_run() {
+    let dir = tempfile::tempdir().unwrap();
+    for args in [
+        &["run", "flow.yml", "--job", "build"][..],
+        &["run", "--job"][..],
+    ] {
+        let output = invoke(args, dir.path());
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&output.stderr).starts_with("error: wsr "));
+    }
+}
+
+#[test]
+fn dry_run_layers_group_jobs_by_longest_dependency_path() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  deploy:
+    needs: [base, test, test]
+    if: 'false'
+    runs-on: ubuntu-latest
+    steps: [{run: 'touch marker'}]
+  base: {runs-on: ubuntu-latest, steps: [{run: echo}]}
+  lint: {runs-on: ubuntu-latest, steps: [{run: echo}]}
+  test: {needs: base, runs-on: ubuntu-latest, steps: [{run: echo}]}
+"#,
+    )
+    .unwrap();
+    for (filter, extra) in [
+        (&[][..], "lint: needs []\n"),
+        (&["--job", "deploy"][..], ""),
+    ] {
+        let mut args = vec!["run", "flow.yml", "--dry-run", "--layers"];
+        args.extend_from_slice(filter);
+        let output = invoke(&args, dir.path());
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(output.stderr.is_empty());
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!(
+                "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nLayer 1:\nbase: needs []\n{extra}Layer 2:\ntest: needs [base]\nLayer 3:\ndeploy: needs [base, test, test] (unevaluated: condition)\n"
+            )
+        );
+    }
+    assert!(!dir.path().join("marker").exists());
+    let output = invoke(&["run", "flow.yml", "--layers"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}
+
+const LINUX_CHECK_HEADER: &str = "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nLinux runner check: static labels only (ubuntu-latest, ubuntu-24.04, ubuntu-22.04); no CPU, image, VM or execution guarantee\n";
+
+#[test]
+fn dry_run_check_linux_accepts_recognized_labels_for_selected_job_and_needs() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  deploy: {needs: [base, test], runs-on: ubuntu-22.04, steps: [{run: 'touch marker'}]}
+  base: {runs-on: ubuntu-latest, steps: [{run: 'touch marker'}]}
+  test: {needs: base, runs-on: ubuntu-24.04, steps: [{run: 'touch marker'}]}
+  mac: {runs-on: macos-latest, steps: [{run: 'touch marker'}]}
+"#,
+    )
+    .unwrap();
+    let output = invoke(
+        &[
+            "run",
+            "flow.yml",
+            "--dry-run",
+            "--check-linux",
+            "--job",
+            "deploy",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "{LINUX_CHECK_HEADER}base: needs []\ntest: needs [base]\ndeploy: needs [base, test]\n"
+        )
+    );
+    // Without the flag, existing behavior is unchanged even for non-Linux jobs.
+    let output = invoke(&["run", "flow.yml", "--dry-run"], dir.path());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(!String::from_utf8(output.stdout).unwrap().contains("Linux"));
+    assert!(!dir.path().join("marker").exists());
+}
+
+#[test]
+fn dry_run_check_linux_rejects_unsupported_runners_per_job_before_stdout() {
+    let dir = tempfile::tempdir().unwrap();
+    let cases = [
+        ("runs-on: macos-latest", "requests macOS"),
+        ("runs-on: windows-2022", "requests Windows"),
+        ("runs-on: windowsill", "uses an unrecognized runner label"),
+        ("runs-on: macosxcustom", "uses an unrecognized runner label"),
+        (
+            "runs-on: {labels: ubuntu-latest}",
+            "uses a runner label mapping",
+        ),
+        ("runs-on: self-hosted", "uses an unrecognized runner label"),
+        (
+            "runs-on: Ubuntu-Latest",
+            "uses an unrecognized runner label",
+        ),
+        ("runs-on: [ubuntu-latest]", "uses a runner label list"),
+        ("runs-on: {group: linux}", "uses a runner group selector"),
+        (
+            "runs-on: '${{ matrix.os }}'",
+            "uses a dynamic runner selector",
+        ),
+        (
+            "runs-on: ['${{ inputs.os }}']",
+            "uses a dynamic runner selector",
+        ),
+        (
+            "uses: ./.github/workflows/other.yml",
+            "is a reusable workflow call",
+        ),
+    ];
+    for (runner, reason) in cases {
+        let steps = if runner.starts_with("uses") {
+            ""
+        } else {
+            "    steps: [{run: echo}]\n"
+        };
+        fs::write(
+            dir.path().join("flow.yml"),
+            format!(
+                "on: push\njobs:\n  base:\n    {runner}\n{steps}  ok: {{needs: base, runs-on: ubuntu-latest, steps: [{{run: echo}}]}}\n"
+            ),
+        )
+        .unwrap();
+        let output = invoke(
+            &[
+                "run",
+                "flow.yml",
+                "--dry-run",
+                "--check-linux",
+                "--job",
+                "ok",
+            ],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(1), "{runner}: {output:?}");
+        assert!(output.stdout.is_empty(), "{runner}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            stderr,
+            format!(
+                "error: wsr run: flow.yml: job 'base' {reason}; --check-linux recognizes only runs-on: ubuntu-latest, ubuntu-24.04 or ubuntu-22.04\n"
+            ),
+            "{runner}"
+        );
+        assert!(!stderr.contains("${{"), "{runner}");
+    }
+}
+
+#[test]
+fn dry_run_check_linux_ignores_unselected_jobs_but_validates_whole_workflow() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        "on: push\njobs:\n  ok: {runs-on: ubuntu-latest, steps: [{run: echo}]}\n  mac: {runs-on: macos-latest, steps: [{run: echo}]}\n",
+    )
+    .unwrap();
+    let output = invoke(
+        &[
+            "run",
+            "flow.yml",
+            "--dry-run",
+            "--check-linux",
+            "--job",
+            "ok",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{LINUX_CHECK_HEADER}ok: needs []\n")
+    );
+    let output = invoke(
+        &["run", "flow.yml", "--dry-run", "--check-linux"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    fs::write(
+        dir.path().join("bad.yml"),
+        "on: push\njobs:\n  ok: {runs-on: ubuntu-latest, steps: [{run: echo}]}\n  other: {needs: missing, runs-on: ubuntu-latest, steps: [{run: echo}]}\n",
+    )
+    .unwrap();
+    let output = invoke(
+        &[
+            "run",
+            "bad.yml",
+            "--dry-run",
+            "--check-linux",
+            "--job",
+            "ok",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("wsr run: bad.yml: jobs.other.needs: unknown job 'missing'")
+    );
+}
+
+#[test]
+fn check_linux_requires_dry_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = invoke(&["run", "flow.yml", "--check-linux"], dir.path());
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}
+
+#[test]
+fn repeated_job_selects_a_validated_union_before_linux_checks() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  base: {runs-on: ubuntu-latest, steps: [{run: echo}]}
+  build: {needs: base, runs-on: ubuntu-latest, steps: [{run: echo}]}
+  lint: {needs: base, runs-on: ubuntu-latest, steps: [{run: echo}]}
+  mac: {runs-on: macos-latest, steps: [{run: echo}]}
+"#,
+    )
+    .unwrap();
+    let args = [
+        "run",
+        "flow.yml",
+        "--dry-run",
+        "--layers",
+        "--check-linux",
+        "--job",
+        "lint",
+        "--job",
+        "build",
+        "--job",
+    ];
+    let check = |id| {
+        let mut command = args.to_vec();
+        command.push(id);
+        invoke(&command, dir.path())
+    };
+    let output = check("lint");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "{LINUX_CHECK_HEADER}Layer 1:\nbase: needs []\nLayer 2:\nbuild: needs [base]\nlint: needs [base]\n"
+        )
+    );
+    for (id, reason) in [
+        ("missing", "unknown job 'missing'"),
+        ("mac", "job 'mac' requests macOS"),
+    ] {
+        let output = check(id);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(reason));
+    }
+}
+
+const PIN_LINE: &str = "Action pin check: direct remote step and call refs use 40-hex commit SHAs; local ./ and docker:// refs skipped; nothing fetched, resolved or trusted\n";
+const SHA: &str = "0123456789abcdef0123456789ABCDEF01234567";
+
+#[test]
+fn dry_run_check_action_pins_accepts_shas_for_selected_job_and_needs() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        format!(
+            "on: push\njobs:\n  base:\n    runs-on: ubuntu-latest\n    steps: [{{uses: actions/checkout@{SHA}}}, {{uses: ./local}}, {{uses: docker://alpine:3}}, {{run: echo}}]\n  call: {{needs: base, uses: o/r/.github/workflows/w.yml@{SHA}}}\n  local: {{needs: call, uses: ./.github/workflows/w.yml}}\n  loose: {{runs-on: ubuntu-latest, steps: [{{uses: actions/checkout@v4}}]}}\n"
+        ),
+    )
+    .unwrap();
+    let args = [
+        "run",
+        "flow.yml",
+        "--dry-run",
+        "--check-action-pins",
+        "--job",
+        "local",
+    ];
+    let output = invoke(&args, dir.path());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        stdout,
+        format!(
+            "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\n{PIN_LINE}base: needs []\ncall: needs [base] (unevaluated: call)\nlocal: needs [call] (unevaluated: call)\n"
+        )
+    );
+    // Unselected jobs are not checked; without --job the loose job fails.
+    let output = invoke(&args[..4], dir.path());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    // Without the flag, the default preview is unchanged.
+    let output = invoke(&args[..3], dir.path());
+    assert_eq!(output.status.code(), Some(0));
+    assert!(!String::from_utf8(output.stdout).unwrap().contains("pin"));
+}
+
+#[test]
+fn dry_run_check_action_pins_rejects_unpinned_refs_without_echoing_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let short = &SHA[..39];
+    let cases = [
+        format!("steps: [{{run: echo}}, {{uses: 'o/r@{short}'}}]"),
+        format!("steps: [{{uses: 'o/r@{short}g'}}]"),
+        "steps: [{uses: 'o/r@v4-secret'}]".to_owned(),
+        format!("uses: 'o/r/w.yml@{SHA}@x'"),
+        "uses: 'o/r/w.yml@main-secret'".to_owned(),
+    ];
+    let places = ["step 2", "step 1", "step 1", "call", "call"];
+    for (body, place) in cases.iter().zip(places) {
+        let runner = if body.starts_with("steps") {
+            "runs-on: ubuntu-latest, "
+        } else {
+            ""
+        };
+        fs::write(
+            dir.path().join("flow.yml"),
+            format!("on: push\njobs:\n  build: {{{runner}{body}}}\n"),
+        )
+        .unwrap();
+        let output = invoke(
+            &["run", "flow.yml", "--dry-run", "--check-action-pins"],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(1), "{body}: {output:?}");
+        assert!(output.stdout.is_empty(), "{body}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            stderr,
+            format!(
+                "error: wsr run: flow.yml: job 'build' {place} uses a remote ref that is not a 40-character hexadecimal commit SHA; --check-action-pins does not resolve tags or branches\n"
+            ),
+            "{body}"
+        );
+        assert!(
+            !stderr.contains("secret") && !stderr.contains("o/r"),
+            "{body}"
+        );
+    }
+    let output = invoke(&["run", "flow.yml", "--check-action-pins"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}
+
+const DOCKER_LINE: &str = "Docker pin check: direct docker:// step refs use @sha256: plus 64 lowercase hex digits; image names, existence and trust not checked; nothing pulled\n";
+const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+#[test]
+fn dry_run_check_docker_pins_accepts_digests_for_selected_job_and_needs() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        format!(
+            "on: push\njobs:\n  base: {{runs-on: ubuntu-latest, steps: [{{uses: 'docker://alpine@sha256:{DIGEST}'}}, {{uses: o/r@v4}}, {{uses: ./local}}, {{run: echo}}]}}\n  top: {{needs: base, runs-on: ubuntu-latest, steps: [{{run: echo}}]}}\n  tagged: {{runs-on: ubuntu-latest, steps: [{{uses: 'docker://alpine:3'}}]}}\n"
+        ),
+    )
+    .unwrap();
+    let args = [
+        "run",
+        "flow.yml",
+        "--dry-run",
+        "--check-docker-pins",
+        "--job",
+        "top",
+    ];
+    let output = invoke(&args, dir.path());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\n{DOCKER_LINE}base: needs []\ntop: needs [base]\n"
+        )
+    );
+    // Unselected jobs are not checked; without --job the tagged image fails.
+    let output = invoke(&args[..4], dir.path());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    // Without the flag, the default preview is unchanged.
+    let output = invoke(&args[..3], dir.path());
+    assert_eq!(output.status.code(), Some(0));
+    assert!(!String::from_utf8(output.stdout).unwrap().contains("Docker"));
+}
+
+#[test]
+fn dry_run_check_docker_pins_rejects_unpinned_images_without_echoing_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let upper = DIGEST.to_ascii_uppercase();
+    let short = &DIGEST[..63];
+    let cases = [
+        "docker://secret:3".to_owned(),
+        format!("docker://@sha256:{DIGEST}"),
+        format!("docker://secret@sha256:{upper}"),
+        format!("docker://secret@sha256:{short}"),
+        format!("docker://secret@sha256:{DIGEST}0"),
+        format!("docker://secret@x@sha256:{DIGEST}"),
+        format!("docker://secret@sha512:{DIGEST}"),
+    ];
+    for reference in &cases {
+        fs::write(
+            dir.path().join("flow.yml"),
+            format!(
+                "on: push\njobs:\n  build: {{runs-on: ubuntu-latest, steps: [{{run: echo}}, {{uses: '{reference}'}}]}}\n"
+            ),
+        )
+        .unwrap();
+        let output = invoke(
+            &["run", "flow.yml", "--dry-run", "--check-docker-pins"],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(1), "{reference}: {output:?}");
+        assert!(output.stdout.is_empty(), "{reference}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            stderr,
+            "error: wsr run: flow.yml: job 'build' step 2 uses a docker:// image without a static @sha256: digest of 64 lowercase hexadecimal digits; --check-docker-pins does not resolve tags or verify images\n",
+            "{reference}"
+        );
+        assert!(!stderr.contains("secret"), "{reference}");
+    }
+    // Inspection refuses dynamic references before the check, still without echoing them.
+    fs::write(
+        dir.path().join("flow.yml"),
+        format!("on: push\njobs:\n  build: {{runs-on: ubuntu-latest, steps: [{{uses: 'docker://${{{{ env.secret }}}}@sha256:{DIGEST}'}}]}}\n"),
+    )
+    .unwrap();
+    let output = invoke(
+        &["run", "flow.yml", "--dry-run", "--check-docker-pins"],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "error: wsr run: flow.yml: jobs.build.steps[1].uses: cannot validate reference\n"
+    );
+    let output = invoke(&["run", "flow.yml", "--check-docker-pins"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}
+
+#[test]
+fn dry_run_hides_malformed_uses_references() {
+    let dir = tempfile::tempdir().unwrap();
+    for (body, route) in [
+        (
+            "runs-on: ubuntu-latest, steps: [{uses: o/r@private@bad}]",
+            "jobs.a.steps[1].uses",
+        ),
+        ("uses: o/r/private.yml", "jobs.a.uses"),
+    ] {
+        fs::write(
+            dir.path().join("flow.yml"),
+            format!("on: push\njobs:\n  a: {{{body}}}\n"),
+        )
+        .unwrap();
+        let output = invoke(
+            &["run", "flow.yml", "--dry-run", "--check-action-pins"],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            format!("error: wsr run: flow.yml: {route}: cannot validate reference\n")
+        );
+    }
+}
+
+#[test]
+fn longest_chain_follows_dependencies_in_the_selected_preview() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  a: {runs-on: ubuntu-latest, steps: [{run: echo}]}
+  b: {needs: a, runs-on: ubuntu-latest, steps: [{run: echo}]}
+  c: {needs: a, runs-on: ubuntu-latest, steps: [{run: echo}]}
+  d: {needs: [a, c, b, b], runs-on: ubuntu-latest, steps: [{run: echo}]}
+"#,
+    )
+    .unwrap();
+    for (id, expected) in [("d", "a -> c -> d"), ("b", "a -> b"), ("a", "a")] {
+        let output = invoke(
+            &[
+                "run",
+                "flow.yml",
+                "--dry-run",
+                "--layers",
+                "--longest-chain",
+                "--job",
+                id,
+            ],
+            dir.path(),
+        );
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains("Layer 1:\na: needs []"));
+        assert!(
+            text.ends_with(&format!("Longest chain by job count: {expected}\n")),
+            "{text}"
+        );
+    }
+    let output = invoke(&["run", "flow.yml", "--longest-chain"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}
+
+#[test]
+fn dry_run_steps_show_only_selected_kinds_in_declared_order() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: private-name
+        run: echo private-script
+      - uses: private-org/action@v1
+        with: { key: private-input }
+      - if: github.ref == 'private-condition'
+        run: echo ${{ github.sha }}
+  deploy:
+    needs: build
+    uses: ./.github/workflows/private-call.yml
+  other:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo other
+"#,
+    )
+    .unwrap();
+    let args = [
+        "run",
+        "flow.yml",
+        "--dry-run",
+        "--job",
+        "deploy",
+        "--layers",
+        "--steps",
+    ];
+    let output = invoke(&args, dir.path());
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("  1. run\n  2. uses\n  3. run (expression unevaluated) (condition unevaluated)\nLayer 2:"), "{text}");
+    assert!(text.ends_with("  workflow call (unresolved)\n"));
+    assert!(!text.contains("private-") && !text.contains("github.") && !text.contains("other"));
+    assert!(output.stderr.is_empty());
+    let plain = invoke(&args[..6], dir.path());
+    assert!(plain.status.success());
+    assert!(
+        !String::from_utf8(plain.stdout)
+            .unwrap()
+            .contains("  1. run")
+    );
+}
+
+#[test]
+fn steps_show_declared_shell_and_origin_without_echoing_custom_text() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+defaults: {run: {shell: sh}}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: dir}}
+    steps:
+      - run: echo
+      - {run: echo, shell: 'private-perl {0}'}
+      - uses: ./local
+  b:
+    runs-on: ubuntu-latest
+    defaults: {run: {shell: bash}}
+    steps:
+      - run: echo
+      - {run: echo, shell: python}
+      - {run: echo, shell: 'PwSh  '}
+  c:
+    runs-on: ubuntu-latest
+    defaults: {run: {shell: '${{ matrix.private }}'}}
+    steps:
+      - run: echo
+"#,
+    )
+    .unwrap();
+    let output = invoke(&["run", "flow.yml", "--dry-run", "--steps"], dir.path());
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains(
+            "a: needs []\n  1. run (shell sh from workflow defaults)\n  2. run (shell custom from step)\n  3. uses\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "b: needs []\n  1. run (shell bash from job defaults)\n  2. run (shell python from step)\n  3. run (shell pwsh from step)\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("c: needs []\n  1. run (shell unevaluated from job defaults)\n"),
+        "{text}"
+    );
+    assert!(!text.contains("private") && !text.contains("${{") && !text.contains("{0}"));
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn steps_requires_dry_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = invoke(&["run", "flow.yml", "--steps"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}
+
+#[test]
+fn timeouts_list_declared_values_for_selected_jobs_without_echoing_expressions() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    cancel-timeout-minutes: ${{ inputs.private }}
+    steps:
+      - run: echo
+      - {run: echo, timeout-minutes: 1.5}
+      - {uses: ./local, timeout-minutes: '${{ matrix.private }}'}
+  b:
+    needs: a
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+  omitted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 99
+    steps:
+      - run: echo
+"#,
+    )
+    .unwrap();
+    let args = ["run", "flow.yml", "--dry-run", "--job", "b"];
+    let plain = invoke(&args, dir.path());
+    assert!(plain.status.success(), "{plain:?}");
+    let header = "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\n";
+    assert_eq!(
+        String::from_utf8(plain.stdout).unwrap(),
+        format!("{header}a: needs []\nb: needs [a]\n")
+    );
+
+    let timeouts = "  job timeout-minutes: 5\n  job cancel-timeout-minutes: unevaluated\n  step 2 timeout-minutes: 1.5\n  step 3 timeout-minutes: unevaluated\n";
+    let output = invoke(&[&args[..], &["--timeouts"]].concat(), dir.path());
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        text,
+        format!(
+            "{header}Timeouts: declared values only; no defaults inferred; nothing enforced\na: needs []\n{timeouts}b: needs [a]\n  no declared timeouts\n"
+        )
+    );
+
+    let output = invoke(
+        &[&args[..], &["--timeouts", "--steps"]].concat(),
+        dir.path(),
+    );
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains(&format!(
+            "a: needs []\n  1. run\n  2. run\n  3. uses\n{timeouts}b: needs [a]\n  1. run\n  no declared timeouts\n"
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("private") && !text.contains("${{") && !text.contains("99"));
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn timeouts_requires_dry_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = invoke(&["run", "flow.yml", "--timeouts"], dir.path());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}
+
+fn write_workflow(root: &Path, name: &str) {
+    let workflows = root.join(".github/workflows");
+    let path = workflows.join(name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, "not: [valid\n").unwrap();
+}
+
+#[test]
+fn list_prints_sorted_direct_workflow_files_without_reading_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for name in [
+        "b.yml",
+        "a.yaml",
+        "c.YML",
+        "notes.txt",
+        "yml",
+        "nested/d.yml",
+    ] {
+        write_workflow(root, name);
+    }
+    fs::create_dir(root.join(".github/workflows/dir.yml")).unwrap();
+    fs::write(root.join("root.yml"), "x").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("a.yaml", root.join(".github/workflows/link.yml")).unwrap();
+    let mut before = BTreeMap::new();
+    snapshot(root, root, &mut before);
+    let output = invoke(&["list"], root);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        ".github/workflows/a.yaml\n.github/workflows/b.yml\n"
+    );
+    let mut after = BTreeMap::new();
+    snapshot(root, root, &mut after);
+    assert_eq!(before, after);
+}
+
+#[test]
+fn list_succeeds_empty_for_missing_or_empty_workflow_directories() {
+    let dir = tempfile::tempdir().unwrap();
+    for setup in [None, Some(".github"), Some(".github/workflows")] {
+        if let Some(path) = setup {
+            fs::create_dir_all(dir.path().join(path)).unwrap();
+        }
+        let output = invoke(&["list"], dir.path());
+        assert_eq!(output.status.code(), Some(0), "{setup:?}: {output:?}");
+        assert!(output.stdout.is_empty() && output.stderr.is_empty());
+    }
+}
+
+#[test]
+fn list_escapes_terminal_control_characters_in_names() {
+    let dir = tempfile::tempdir().unwrap();
+    write_workflow(dir.path(), "a\u{1b}[31m\u{202e}.yml");
+    let output = invoke(&["list"], dir.path());
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        ".github/workflows/a\\u{1b}[31m\\u{202e}.yml\n"
+    );
+}
+
+#[test]
+fn list_reports_non_directories_before_stdout() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join(".github")).unwrap();
+    fs::write(root.join(".github/workflows"), "").unwrap();
+    let output = invoke(&["list"], root);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        output.stderr,
+        b"error: wsr list: .github/workflows: not a directory\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn list_does_not_follow_symlinked_workflow_directories() {
+    for (link, target) in [(".github", "real"), (".github/workflows", "../real")] {
+        let dir = tempfile::tempdir().unwrap();
+        write_workflow(&dir.path().join("real"), "ci.yml");
+        fs::create_dir_all(dir.path().join(".github")).unwrap();
+        if link == ".github" {
+            fs::remove_dir(dir.path().join(".github")).unwrap();
+        }
+        std::os::unix::fs::symlink(target, dir.path().join(link)).unwrap();
+        let output = invoke(&["list"], dir.path());
+        assert_eq!(output.status.code(), Some(1), "{link}: {output:?}");
+        assert!(output.stdout.is_empty());
+        let message = format!("error: wsr list: {link}: symbolic link not followed\n");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), message);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn list_rejects_non_utf8_workflow_names() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    write_workflow(dir.path(), "ok.yml");
+    let name = std::ffi::OsStr::from_bytes(b"bad\xff.yml");
+    fs::write(dir.path().join(".github/workflows").join(name), "").unwrap();
+    let output = invoke(&["list"], dir.path());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "error: wsr list: .github/workflows: file name is not valid UTF-8: \"bad\\xFF.yml\"\n"
+    );
 }

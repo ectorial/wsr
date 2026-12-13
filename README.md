@@ -17,7 +17,7 @@ flowchart LR
 The checked-out implementation is a Rust workspace and CLI scaffold. Typed argument parsing,
 help/version, shared types, and CLI contract tests exist. `wsr inspect <file>` now reports a
 [small static GHA source subset](docs/cli/README.md#static-workflow-inspection) without executing it.
-The other ten operational paths remain placeholders. Workflow execution, permission enforcement,
+`wsr run <file> --dry-run` previews static job dependencies. `wsr list` prints the workflow files in `.github/workflows`. Plain `run` and the other eight paths remain placeholders. Workflow execution, permission enforcement,
 hook installation and Component providers are not implemented.
 
 Substantial unpublished prototype code is preserved in a local July 29 stash. It includes

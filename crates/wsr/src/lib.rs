@@ -28,7 +28,7 @@
 //!     lib.rs          ← parsing, diagnostics, and process exit status
 //! ```
 //!
-//! CLI argument types live in `wsr-cli`. Inspection reads the explicit source file; other
+//! CLI argument types live in `wsr-cli`. Inspection and dependency previews read the explicit file; other
 //! operational handlers remain placeholders. No execution subsystems are initialized.
 
 use std::ffi::OsString;

@@ -1,3 +1,52 @@
+## [Unreleased]
+
+### List workflow files
+
+- Run `wsr list` to print the `.yml` and `.yaml` files directly in `.github/workflows`, sorted.
+  It does not read, validate or run them, and does not follow symbolic links.
+
+### Preview job dependencies
+
+- Run `wsr run .github/workflows/example-shell.yml --dry-run` to list jobs after their
+  prerequisites. The preview reads only the specified workflow and never runs its steps.
+- Add `--steps` to see the order of commands and actions in each job without displaying
+  scripts, action references or inputs.
+  A `run` step with a declared shell also shows that shell and whether it comes from the step,
+  job defaults or workflow defaults. Shells other than bash, sh, pwsh, powershell, python and
+  cmd appear as `custom`.
+- Add `--timeouts` to a dry run to list declared job and step timeouts and job cancellation
+  timeouts. Missing values stay missing, expressions appear as
+  `unevaluated`, and no timeout is enforced.
+- Add `--layers` to a dry run to see which jobs have no dependencies on each other and
+  how many dependency stages lead to a selected job.
+- Add `--longest-chain` to trace the longest sequence of prerequisites by job count.
+- Ordering, `--layers` and `--longest-chain` now come from one dependency order that
+  rejects duplicate job IDs, unknown needs and cycles. Output is unchanged, and nothing runs.
+- Add `--job ID` to preview only that job and the jobs it needs. Job IDs are case-sensitive,
+  and an unknown ID is an error. Repeat `--job` to preview multiple targets together,
+  listing shared prerequisites once.
+- Add `--check-linux` to a dry run to confirm each previewed job asks for `ubuntu-latest`,
+  `ubuntu-24.04` or `ubuntu-22.04`. Other runners fail with a message naming the job. This
+  checks labels only; it does not prove a matching CPU, image or VM, and nothing runs.
+- Add `--check-action-pins` to a dry run to require a full 40-character commit SHA on each
+  remote action and reusable workflow the previewed jobs use directly. Local and `docker://`
+  references are skipped. WSR does not download or verify the referenced code.
+- Add `--check-docker-pins` to a dry run to require `@sha256:` and 64 lowercase hexadecimal
+  digits on each `docker://` step in the previewed jobs. WSR does not pull, resolve or verify
+  images, and does not validate image names.
+
+### Inspect GitHub Actions workflows locally
+
+- Run `wsr inspect <file>` to check supported triggers, job dependencies, runner selectors,
+  matrix definitions and steps without running the workflow. See the [supported fields](docs/cli/README.md).
+- Diagnostics distinguish invalid input from valid syntax WSR cannot inspect yet.
+  Inspection does not expand matrices, evaluate expressions or execute scripts.
+
+## [0.0.3] - 2026-10-07
+
+- Rebuilt WSR as a Rust workspace with shared types and a CLI scaffold. The command
+  handlers in this release returned “not yet implemented.” Workflow execution was unavailable.
+
 ## [0.0.2] - 2026-04-10
 
 ### 🚀 Features

@@ -13,15 +13,25 @@ use wsr_types::inspection::{
 const GITHUB_WORKFLOW_LIMIT: usize = 512_000;
 
 pub fn run(file: &Path) -> anyhow::Result<()> {
+    report(file, "inspect", false, render)
+}
+
+pub(super) fn report(
+    file: &Path,
+    command: &str,
+    redact_uses: bool,
+    format: impl FnOnce(wsr_types::inspection::WorkflowSummary) -> anyhow::Result<String>,
+) -> anyhow::Result<()> {
     // Workflow content is untrusted and reaches diagnostics (serde field names, `on:` keys),
     // so escape unprintable characters before the message can be written to a terminal.
-    let (size, report) =
-        render(file).map_err(|error| anyhow::anyhow!(escape_unprintable(&error.to_string())))?;
+    let (size, report) = read(file, command, redact_uses)
+        .map_err(|error| anyhow::anyhow!(escape_unprintable(&error.to_string())))?;
+    let report = format(report)?;
     if size > GITHUB_WORKFLOW_LIMIT {
         // Advisory only: a closed stderr must not prevent the report.
         let _ = writeln!(
             std::io::stderr().lock(),
-            "warning: wsr inspect: {}: {size} bytes exceeds GitHub's documented 500 KB ({GITHUB_WORKFLOW_LIMIT}-byte) workflow file limit; GitHub would not run this workflow",
+            "warning: wsr {command}: {}: {size} bytes exceeds GitHub's documented 500 KB ({GITHUB_WORKFLOW_LIMIT}-byte) workflow file limit; GitHub would not run this workflow",
             escape_unprintable(&file.display().to_string())
         );
     }
@@ -32,11 +42,11 @@ pub fn run(file: &Path) -> anyhow::Result<()> {
     {
         // The reader closed the pipe (for example `| head -1`); there is nobody left to tell.
         Err(error) if error.kind() == ErrorKind::BrokenPipe => Ok(()),
-        result => result.map_err(|error| anyhow::anyhow!("wsr inspect: stdout: {error}")),
+        result => result.map_err(|error| anyhow::anyhow!("wsr {command}: stdout: {error}")),
     }
 }
 
-fn escape_unprintable(text: &str) -> String {
+pub(super) fn escape_unprintable(text: &str) -> String {
     text.chars()
         .map(|c| {
             // `escape_debug` also covers Unicode format characters (bidi overrides and isolates,
@@ -50,31 +60,49 @@ fn escape_unprintable(text: &str) -> String {
         .collect()
 }
 
-fn render(file: &Path) -> anyhow::Result<(usize, String)> {
+fn read(
+    file: &Path,
+    command: &str,
+    redact_uses: bool,
+) -> anyhow::Result<(usize, wsr_types::inspection::WorkflowSummary)> {
     let metadata = std::fs::metadata(file)
-        .map_err(|error| anyhow::anyhow!("wsr inspect: {}: {error}", file.display()))?;
+        .map_err(|error| anyhow::anyhow!("wsr {command}: {}: {error}", file.display()))?;
     anyhow::ensure!(
         metadata.is_file(),
-        "wsr inspect: {}: not a regular file",
+        "wsr {command}: {}: not a regular file",
         file.display()
     );
     // Re-check the opened handle so a path swapped after the check above is never read.
     let mut handle = std::fs::File::open(file)
-        .map_err(|error| anyhow::anyhow!("wsr inspect: {}: {error}", file.display()))?;
+        .map_err(|error| anyhow::anyhow!("wsr {command}: {}: {error}", file.display()))?;
     let opened = handle
         .metadata()
-        .map_err(|error| anyhow::anyhow!("wsr inspect: {}: {error}", file.display()))?;
+        .map_err(|error| anyhow::anyhow!("wsr {command}: {}: {error}", file.display()))?;
     anyhow::ensure!(
         opened.is_file(),
-        "wsr inspect: {}: not a regular file",
+        "wsr {command}: {}: not a regular file",
         file.display()
     );
     let mut raw = Vec::new();
     handle
         .read_to_end(&mut raw)
-        .map_err(|error| anyhow::anyhow!("wsr inspect: {}: {error}", file.display()))?;
-    let summary = wsr_gha::inspect(&raw)
-        .map_err(|error| anyhow::anyhow!("wsr inspect: {}: {error}", file.display()))?;
+        .map_err(|error| anyhow::anyhow!("wsr {command}: {}: {error}", file.display()))?;
+    let summary = wsr_gha::inspect(&raw).map_err(|error| {
+        if let Some(route) = error
+            .route()
+            .filter(|r| redact_uses && r.ends_with(".uses"))
+        {
+            return anyhow::anyhow!(
+                "wsr {command}: {}: {route}: cannot validate reference",
+                file.display()
+            );
+        }
+        anyhow::anyhow!("wsr {command}: {}: {error}", file.display())
+    })?;
+    Ok((raw.len(), summary))
+}
+
+fn render(summary: wsr_types::inspection::WorkflowSummary) -> anyhow::Result<String> {
     let mut out = String::new();
     writeln!(
         out,
@@ -360,7 +388,7 @@ fn render(file: &Path) -> anyhow::Result<(usize, String)> {
             }
         }
     }
-    Ok((raw.len(), out))
+    Ok(out)
 }
 
 fn render_permissions(

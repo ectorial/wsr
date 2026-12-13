@@ -127,6 +127,10 @@ upstream ShellCheck exceptions for cargo-dist 0.33.0; review them when changing 
 
 ## Publish a workspace release
 
+The weekly pre-alpha release window opens Friday at 09:00 America/Denver. Skip weeks
+without verified user-facing changes. A schedule alone grants no publishing rights.
+Add user-facing behavior, commands and limitations to the root Unreleased section as changes land.
+
 The main branch requires a pull request and the format, lint, docs and test checks. Prepare
 release changes on a clean release branch with a separately authorized release scope:
 
@@ -136,7 +140,12 @@ cargo xtask release prepare patch --execute
 ```
 
 Preparation synchronizes versions, generates changelogs and creates a local release commit and
-package tags. Review that diff, push the release branch, open a PR and satisfy the protected-branch
+package tags. The hook generates package notes. Before submitting the release PR, recover the
+curated root notes from the pre-preparation revision, move Unreleased under the new dated version
+and start a fresh Unreleased section. Copy the dated entry into the matching section of
+`crates/wsr/CHANGELOG.md`, preserving older history. Commit both files on the release branch.
+Check the announcement from `cargo xtask release plan --tag wsr-vX.Y.Z` against the curated
+entry before publication. Block publication on mismatch. Review that diff, push the release branch, open a PR and satisfy the protected-branch
 checks/review policy. A direct push to main is not the release path.
 
 Before registry publication or tag pushes, verify that the final approved release revision is

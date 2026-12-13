@@ -1,5 +1,7 @@
 # Workflow-call iteration: reusable-workflow call jobs (backlog B-23)
 
+<!-- {% raw %} -->
+
 Status: **delivered on merge of its PR**, branch `feat/b23-reusable-calls` from `568793f`
 (Schedule A). Implemented by Claude
 (claude-opus-5-5, burn mode; `wsr-types` call types under D-033); cross-reviewed by Codex gpt-6.1-sol
@@ -48,3 +50,5 @@ Nothing reads the referenced file.
 with a `touch executed` step and a missing target, both never opened; exact diagnostics); a temporary
 `ci.yml` copy exits 0 under the PATH traps. Expected red:
 ``jobs.check-fmt: unsupported field `uses`; this field is not inspected yet``.
+
+<!-- {% endraw %} -->
