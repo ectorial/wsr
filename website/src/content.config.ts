@@ -4,24 +4,25 @@ import { defineCollection } from 'astro:content';
 import { docsLoader } from '@astrojs/starlight/loaders';
 import { docsSchema } from '@astrojs/starlight/schema';
 
-// Canonical guide, still published by Jekyll; the preview renders it without a tracked copy.
-const guidePath = 'docs/cli/README.md';
-const guideUrl = new URL(`../../${guidePath}`, import.meta.url);
+// Canonical guides, still published by Jekyll; the preview renders them without tracked copies.
+const guides = { cli: 'docs/cli/README.md', docs: 'docs/README.md' };
 const sources = 'https://github.com/ectorial/wsr/blob/main/';
+const pages = Object.fromEntries(Object.entries(guides).map(([id, path]) => [path, `/wsr/${id}/`]));
 
-/** Drops the Jekyll wrapper and H1, and points relative links at GitHub sources. */
-function prepareGuide(markdown: string) {
-  const title = markdown.match(/^# (.+)$/m)?.[1] ?? 'CLI';
+/** Drops the Jekyll wrapper and H1, and points relative links at site pages or GitHub sources. */
+function prepareGuide(guidePath: string, markdown: string) {
+  const title = markdown.match(/^# (.+)$/m)?.[1] ?? 'WSR';
   const body = markdown
     .replace(/^# .+\n/m, '')
     .replace(/^<!-- \{% (?:end)?raw %\} -->\n/gm, '')
     .replace(/\]\((?![a-z]+:|#)([^)\s]+)\)/g, (_, ref: string) => {
       const [path, anchor] = ref.split('#');
       const target = posix.normalize(posix.join(posix.dirname(guidePath), path));
-      return `](${sources}${target}${anchor ? `#${anchor}` : ''})`;
+      return `](${pages[target] ?? sources + target}${anchor ? `#${anchor}` : ''})`;
     });
-  // Starlight gives the title its own _top ID. Retain Jekyll's #cli bookmark too.
-  return { title, body: '<div id="cli"></div>\n\n' + body };
+  // Starlight gives the title its own _top ID. Retain Jekyll's title bookmark too.
+  const titleId = title.toLowerCase().replace(/[^\w\s-]/g, '').replace(/\s+/g, '-');
+  return { title, body: `<div id="${titleId}"></div>\n\n` + body };
 }
 
 const docs = docsLoader();
@@ -32,13 +33,16 @@ export const collections = {
       name: 'wsr-docs-loader',
       async load(context) {
         await docs.load(context);
-        const { title, body } = prepareGuide(await readFile(guideUrl, 'utf8'));
-        const data = await context.parseData({ id: 'cli', data: { title } });
-        const rendered = await context.renderMarkdown(body, { fileURL: guideUrl });
-        // Starlight's own virtual-page path convention, used for sidebar placement.
-        const filePath = 'src/content/docs/cli.md';
-        const digest = context.generateDigest(body);
-        context.store.set({ id: 'cli', data, body, rendered, digest, filePath });
+        for (const [id, guidePath] of Object.entries(guides)) {
+          const fileURL = new URL(`../../${guidePath}`, import.meta.url);
+          const { title, body } = prepareGuide(guidePath, await readFile(fileURL, 'utf8'));
+          const data = await context.parseData({ id, data: { title } });
+          const rendered = await context.renderMarkdown(body, { fileURL });
+          // Starlight's own virtual-page path convention, used for sidebar placement.
+          const filePath = `src/content/docs/${id}.md`;
+          const digest = context.generateDigest(body);
+          context.store.set({ id, data, body, rendered, digest, filePath });
+        }
       },
     },
     schema: docsSchema(),

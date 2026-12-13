@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - 'website/**'
+      - 'docs/README.md'
       - 'docs/cli/README.md'
       - '.github/workflows/website.yml'
   push:
     branches: [main]
     paths:
       - 'website/**'
+      - 'docs/README.md'
       - 'docs/cli/README.md'
       - '.github/workflows/website.yml'
   workflow_dispatch:

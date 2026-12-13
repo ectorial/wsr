@@ -10,6 +10,11 @@ const command = 'cargo run --locked -p wsr -- run .github/workflows/example-pyth
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="Preview GitHub Actions jobs and steps locally with WSR, an open-source Rust CLI. No workflow execution required." />
     <title>WSR · Preview GitHub Actions locally</title>
+    <script is:inline>
+      // The Jekyll site served docs/README.md here; keep its heading bookmarks working.
+      const legacy = ["wsr-documentation","ownership-map","historical-records-and-paused-work","walkthroughs-and-proposals","documentation-maintenance"];
+      if (legacy.includes(location.hash.slice(1))) location.replace('/wsr/docs/' + location.hash);
+    </script>
   </head>
   <body>
     <header class="flex items-center justify-between">
@@ -42,7 +47,7 @@ python: needs []
       </section>
     </main>
     <footer class="flex flex-wrap gap-6 text-sm">
-      <a href={repo + '/tree/main/docs'}>Documentation</a>
+      <a href="/wsr/docs/">Documentation</a>
       <a href={repo + '/blob/main/CHANGELOG.md'}>Changelog</a>
       <a href={repo + '/releases'}>Releases</a>
     </footer>
