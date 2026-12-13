@@ -12,8 +12,8 @@ flowchart LR
 ## Current scaffold
 
 [Typed argument definitions](../../crates/wsr-cli/src/lib.rs) use clap;
-[dispatch](../../crates/wsr/src/commands/mod.rs) selects eight handlers: `init`, `run`, `daemon`,
-`list`, `inspect`, `cache`, `hook`, and `status`. These cover eleven operational leaf paths,
+[dispatch](../../crates/wsr/src/commands/mod.rs) selects nine handlers: `init`, `run`, `daemon`,
+`list`, `inspect`, `cache`, `hook`, `status`, and `verify-provider`. These cover twelve operational leaf paths,
 including `cache list/verify/purge` and `hook install/remove`.
 
 Plain `run` and seven other placeholder leaves write `error: wsr <command>: not implemented yet` followed by a newline
@@ -42,6 +42,15 @@ The count uses the same discovery as `wsr list`, and its errors fail identically
 prefixed `wsr status:`. `wsr.toml` is `present` only as a regular file and `missing` when absent;
 it is inspected with `symlink_metadata`, so a symbolic link or other non-regular entry fails with
 exit 1 before any stdout. Presence does not mean the file is valid, and nothing is created.
+
+`wsr verify-provider --sha256 HEX < artifact.wasm` is an offline Gate 1b building block (D-035).
+It streams stdin through SHA-256 with a fixed-size buffer and compares the result with the pin.
+On a match it prints `sha256: matches pin` and a scope line, then exits 0. It checks the byte
+digest only: the artifact is never loaded, parsed or executed, nothing is downloaded or pinned,
+and authenticity, identity, protocol and Component validity are not checked. A pin other than 64
+lowercase hexadecimal characters, empty stdin, a mismatch or a read error exits 1 before any
+stdout. Diagnostics never echo the pin, the computed digest or the input. There is no repository
+pin schema yet; D-010 bootstrap and D-023 lock files remain unimplemented.
 
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap

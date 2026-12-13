@@ -117,6 +117,10 @@ for delivery gates.
   native Python pass/failure references, and Cargo integration coverage. See
   [tests/README.md](../../tests/README.md). This does not validate WSR workflow execution or security.
 - [x] Sixteen-product-crate Cargo workspace and binary entry point, with private template-based xtask tooling.
+- [x] Gate 1b building block: `wsr verify-provider --sha256 HEX` streams stdin and checks only its
+  SHA-256 against a lowercase-hex pin. CLI tests cover FIPS and independent binary vectors,
+  mismatch, empty input, malformed pins, read errors and help, without echoing pin or input.
+  No provider loading, signatures, identity, protocol or pin storage; Gate 1b remains unmet.
 - [x] D-035 static dependency preview for explicit files. Executable CLI tests cover ordering, repeated edges, invalid references and unsupported flags. No execution or Gate 1b claim.
 - [x] `run --dry-run --job ID` limits that preview to the exact job and its transitive needs. CLI tests cover diamond and repeated needs, preserved order and flags, case-sensitive and escaped unknown IDs, whole-workflow validation and the `--dry-run` requirement. No execution.
 - [x] Repeated `--job` selections share one dependency traversal. CLI tests cover duplicate targets, shared needs, layer ordering, unknown IDs and Linux checks across the selection.

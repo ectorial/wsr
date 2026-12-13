@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Check a provider artifact digest
+
+- Run `wsr verify-provider --sha256 HEX < artifact.wasm` to compare an artifact's SHA-256
+  digest with a 64-character lowercase hex pin. It works offline and never loads or runs
+  the artifact. A match proves only the digest, not who published the artifact or whether
+  it is a valid provider. Mismatches, empty input and malformed pins fail without echoing them.
+
 ### Check repository status
 
 - Run `wsr status` to count the workflow files `wsr list` would print and see whether

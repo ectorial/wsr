@@ -1,0 +1,107 @@
+use std::io::Write as _;
+use std::process::{Command, Output, Stdio};
+
+// FIPS 180-2 vectors, plus binary vectors computed independently with `shasum -a 256`.
+const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+const MILLION_A: &str = "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0";
+const WASM_HEADER: &str = "93a44bbb96c751218e4c00d479e4c14358122a389acca16205b1e4d0dc5f9476";
+const ALL_BYTES_X300: &str = "f8b0585eb91f58c007a5634362c9f90d8543822c113f702523bc7b73408a9392";
+
+fn wsr(args: &[&str], stdin: Stdio) -> std::process::Child {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_wsr"));
+    command.args(args).stdin(stdin).stdout(Stdio::piped());
+    command.stderr(Stdio::piped()).spawn().expect("spawn wsr")
+}
+
+fn verify(pin: &str, input: &[u8]) -> Output {
+    let mut child = wsr(&["verify-provider", "--sha256", pin], Stdio::piped());
+    let _ = child.stdin.take().unwrap().write_all(input);
+    child.wait_with_output().expect("wait wsr")
+}
+
+fn assert_error(output: &Output, message: &str) {
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(stderr, format!("error: wsr verify-provider: {message}"));
+    assert!(
+        !stderr.contains(&ABC[..16]) && !stderr.contains("abd"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn matching_digests_succeed_with_explicit_digest_only_scope() {
+    let all_bytes: Vec<u8> = (0..=255u8).cycle().take(256 * 300).collect();
+    for (pin, input) in [
+        (ABC, b"abc".to_vec()),
+        (MILLION_A, vec![b'a'; 1_000_000]),
+        (WASM_HEADER, b"\0asm\x01\0\0\0".to_vec()),
+        (ALL_BYTES_X300, all_bytes),
+    ] {
+        let output = verify(pin, &input);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            "sha256: matches pin\nscope: byte digest only; the artifact was not loaded or \
+             executed, and its authenticity, identity, protocol and Component validity are not checked\n"
+        );
+    }
+}
+
+#[test]
+fn mismatch_empty_and_malformed_input_fail_without_echo() {
+    assert_error(&verify(ABC, b"abd"), "sha256 does not match the pin\n");
+    let empty = "input is empty; pipe the provider artifact\n";
+    assert_error(&verify(ABC, b""), empty);
+    let upper = ABC.to_uppercase();
+    let prefixed = format!("sha256:{}", &ABC[7..]);
+    for pin in [
+        "",
+        &ABC[..63],
+        &format!("{ABC}0"),
+        &upper,
+        &prefixed,
+        "g".repeat(64).as_str(),
+    ] {
+        let malformed = "--sha256 must be 64 lowercase hexadecimal characters\n";
+        assert_error(&verify(pin, b"abc"), malformed);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_input_fails_before_output() {
+    let directory = tempfile::tempdir().unwrap();
+    let stdin = std::fs::File::open(directory.path()).unwrap();
+    let unreadable = wsr(&["verify-provider", "--sha256", ABC], stdin.into());
+    let output = unreadable.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(
+        output
+            .stderr
+            .starts_with(b"error: wsr verify-provider: read: ")
+    );
+}
+
+#[test]
+fn help_states_scope_and_missing_pin_is_a_usage_error() {
+    let help = wsr(&["verify-provider", "--help"], Stdio::null());
+    let help = help.wait_with_output().unwrap();
+    assert_eq!(help.status.code(), Some(0));
+    let text = String::from_utf8(help.stdout).unwrap();
+    for needle in [
+        "--sha256",
+        "stdin",
+        "digest only",
+        "never loaded or executed",
+    ] {
+        assert!(text.contains(needle), "missing {needle}: {text}");
+    }
+    let missing = wsr(&["verify-provider"], Stdio::null()).wait_with_output();
+    let missing = missing.unwrap();
+    assert_eq!(missing.status.code(), Some(2), "{missing:?}");
+    assert!(missing.stdout.is_empty());
+}

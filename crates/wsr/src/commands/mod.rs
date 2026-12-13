@@ -8,6 +8,7 @@ pub mod inspect;
 pub mod list;
 pub mod run;
 pub mod status;
+mod verify_provider;
 
 fn not_implemented(command: &str) -> anyhow::Result<()> {
     anyhow::bail!("wsr {command}: not implemented yet")
@@ -23,5 +24,6 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
         Cmd::Cache { action } => cache::run(action),
         Cmd::Hook { action } => hook::run(action),
         Cmd::Status => status::run(),
+        Cmd::VerifyProvider { sha256 } => verify_provider::run(&sha256),
     }
 }
