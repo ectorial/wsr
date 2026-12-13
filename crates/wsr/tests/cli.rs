@@ -7,7 +7,6 @@ const LEAVES: &[(&[&str], &str)] = &[
     (&["init"], "init"),
     (&["run"], "run"),
     (&["daemon"], "daemon"),
-    (&["list"], "list"),
     (&["cache", "list"], "cache list"),
     (&["cache", "verify"], "cache verify"),
     (&["cache", "purge"], "cache purge"),
@@ -82,7 +81,7 @@ fn help_and_version_succeed_without_operational_output() {
         .iter()
         .map(|(_, path)| path.split(' ').collect())
         .collect();
-    paths.extend([vec!["cache"], vec!["hook"], vec!["inspect"]]);
+    paths.extend([vec!["cache"], vec!["hook"], vec!["inspect"], vec!["list"]]);
     for mut args in paths {
         args.push("--help");
         let output = invoke(&args, directory.path());
@@ -92,6 +91,8 @@ fn help_and_version_succeed_without_operational_output() {
         assert!(help.contains("Usage:"), "{args:?}");
         if args == ["inspect", "--help"] {
             assert!(help.contains("static workflow"), "{args:?}");
+        } else if args == ["list", "--help"] {
+            assert!(help.contains(".github/workflows"), "{args:?}");
         } else {
             assert!(help.contains("not implemented yet"), "{args:?}");
         }
@@ -980,4 +981,119 @@ fn steps_requires_dry_run() {
     let output = invoke(&["run", "flow.yml", "--steps"], dir.path());
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
+}
+
+fn write_workflow(root: &Path, name: &str) {
+    let workflows = root.join(".github/workflows");
+    let path = workflows.join(name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, "not: [valid\n").unwrap();
+}
+
+#[test]
+fn list_prints_sorted_direct_workflow_files_without_reading_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for name in [
+        "b.yml",
+        "a.yaml",
+        "c.YML",
+        "notes.txt",
+        "yml",
+        "nested/d.yml",
+    ] {
+        write_workflow(root, name);
+    }
+    fs::create_dir(root.join(".github/workflows/dir.yml")).unwrap();
+    fs::write(root.join("root.yml"), "x").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("a.yaml", root.join(".github/workflows/link.yml")).unwrap();
+    let mut before = BTreeMap::new();
+    snapshot(root, root, &mut before);
+    let output = invoke(&["list"], root);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        ".github/workflows/a.yaml\n.github/workflows/b.yml\n"
+    );
+    let mut after = BTreeMap::new();
+    snapshot(root, root, &mut after);
+    assert_eq!(before, after);
+}
+
+#[test]
+fn list_succeeds_empty_for_missing_or_empty_workflow_directories() {
+    let dir = tempfile::tempdir().unwrap();
+    for setup in [None, Some(".github"), Some(".github/workflows")] {
+        if let Some(path) = setup {
+            fs::create_dir_all(dir.path().join(path)).unwrap();
+        }
+        let output = invoke(&["list"], dir.path());
+        assert_eq!(output.status.code(), Some(0), "{setup:?}: {output:?}");
+        assert!(output.stdout.is_empty() && output.stderr.is_empty());
+    }
+}
+
+#[test]
+fn list_escapes_terminal_control_characters_in_names() {
+    let dir = tempfile::tempdir().unwrap();
+    write_workflow(dir.path(), "a\u{1b}[31m\u{202e}.yml");
+    let output = invoke(&["list"], dir.path());
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        ".github/workflows/a\\u{1b}[31m\\u{202e}.yml\n"
+    );
+}
+
+#[test]
+fn list_reports_non_directories_before_stdout() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join(".github")).unwrap();
+    fs::write(root.join(".github/workflows"), "").unwrap();
+    let output = invoke(&["list"], root);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        output.stderr,
+        b"error: wsr list: .github/workflows: not a directory\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn list_does_not_follow_symlinked_workflow_directories() {
+    for (link, target) in [(".github", "real"), (".github/workflows", "../real")] {
+        let dir = tempfile::tempdir().unwrap();
+        write_workflow(&dir.path().join("real"), "ci.yml");
+        fs::create_dir_all(dir.path().join(".github")).unwrap();
+        if link == ".github" {
+            fs::remove_dir(dir.path().join(".github")).unwrap();
+        }
+        std::os::unix::fs::symlink(target, dir.path().join(link)).unwrap();
+        let output = invoke(&["list"], dir.path());
+        assert_eq!(output.status.code(), Some(1), "{link}: {output:?}");
+        assert!(output.stdout.is_empty());
+        let message = format!("error: wsr list: {link}: symbolic link not followed\n");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), message);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn list_rejects_non_utf8_workflow_names() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    write_workflow(dir.path(), "ok.yml");
+    let name = std::ffi::OsStr::from_bytes(b"bad\xff.yml");
+    fs::write(dir.path().join(".github/workflows").join(name), "").unwrap();
+    let output = invoke(&["list"], dir.path());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "error: wsr list: .github/workflows: file name is not valid UTF-8: \"bad\\xFF.yml\"\n"
+    );
 }

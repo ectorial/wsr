@@ -56,7 +56,7 @@ pub enum Cmd {
     /// Manage workflow watching (not implemented yet)
     Daemon(DaemonArgs),
 
-    /// List workflows (not implemented yet)
+    /// List workflow files directly in .github/workflows without reading them
     List,
 
     /// Inspect a static workflow file without executing it
