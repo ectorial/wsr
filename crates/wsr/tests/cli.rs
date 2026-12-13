@@ -445,6 +445,95 @@ jobs:
     assert!(String::from_utf8_lossy(&output.stderr).contains("--dry-run"));
 }
 
+#[test]
+fn max_parallel_assigns_fifo_rounds_across_depths() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        r#"on: push
+jobs:
+  a: {runs-on: ubuntu-latest, steps: [{run: 'touch marker'}]}
+  b: {runs-on: ubuntu-latest, steps: [{run: echo}]}
+  c: {runs-on: ubuntu-latest, steps: [{run: echo}]}
+  d: {needs: a, runs-on: ubuntu-latest, steps: [{run: echo}]}
+  e: {needs: d, runs-on: ubuntu-latest, steps: [{run: echo}]}
+  f: {needs: [b, c], runs-on: ubuntu-latest, steps: [{run: echo}]}
+"#,
+    )
+    .unwrap();
+    let max = usize::MAX.to_string();
+    for (n, extra, expected) in [
+        (
+            "2",
+            &[][..],
+            "Round 1:\na\nb\nRound 2:\nc\nd\nRound 3:\nf\ne\n",
+        ),
+        (
+            "1",
+            &[],
+            "Round 1:\na\nRound 2:\nb\nRound 3:\nc\nRound 4:\nd\nRound 5:\nf\nRound 6:\ne\n",
+        ),
+        (
+            &max,
+            &[],
+            "Round 1:\na\nb\nc\nRound 2:\nd\nf\nRound 3:\ne\n",
+        ),
+        (
+            "1",
+            &["--job", "e"],
+            "Round 1:\na\nRound 2:\nd\nRound 3:\ne\n",
+        ),
+    ] {
+        let mut args = vec![
+            "run",
+            "flow.yml",
+            "--dry-run",
+            "--layers",
+            "--max-parallel",
+            n,
+        ];
+        args.extend_from_slice(extra);
+        args.push("--longest-chain");
+        let output = invoke(&args, dir.path());
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(output.stderr.is_empty());
+        let text = String::from_utf8(output.stdout).unwrap();
+        let header = format!(
+            "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nBounded rounds: at most {n} jobs per round in FIFO release order, assuming equal job durations; not a timing, capacity or execution guarantee\n"
+        );
+        let rows: String = text
+            .strip_prefix(&header)
+            .unwrap_or_else(|| panic!("{text}"))
+            .lines()
+            .map(|line| line.split(':').next().unwrap())
+            .filter(|row| !row.starts_with("Longest"))
+            .map(|row| format!("{row}{}\n", if row.starts_with("Round") { ":" } else { "" }))
+            .collect();
+        assert_eq!(rows, expected, "{n} {extra:?}");
+        assert!(
+            text.ends_with("Longest chain by job count: a -> d -> e\n"),
+            "{text}"
+        );
+    }
+    assert!(!dir.path().join("marker").exists());
+    for (args, message) in [
+        (&["--dry-run", "--layers", "--max-parallel", "0"][..], "0"),
+        (&["--dry-run", "--layers", "--max-parallel", "-1"], "-1"),
+        (&["--dry-run", "--layers", "--max-parallel", "two"], "two"),
+        (&["--dry-run", "--max-parallel", "2"], "--layers"),
+        (&["--layers", "--max-parallel", "2"], "--dry-run"),
+        (&["--max-parallel", "2"], "--layers"),
+    ] {
+        let output = invoke(&[&["run", "flow.yml"][..], args].concat(), dir.path());
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(message),
+            "{output:?}"
+        );
+    }
+}
+
 const LINUX_CHECK_HEADER: &str = "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nLinux runner check: static labels only (ubuntu-latest, ubuntu-24.04, ubuntu-22.04); no CPU, image, VM or execution guarantee\n";
 
 #[test]

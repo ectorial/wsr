@@ -351,16 +351,30 @@ fn preview(summary: WorkflowSummary, args: &RunArgs) -> anyhow::Result<String> {
     if args.timeouts {
         out.push_str("Timeouts: declared values only; no defaults inferred; nothing enforced\n");
     }
-    // FIFO order is sorted by depth, so a layer starts wherever the depth increases.
-    let mut depths = args.layers.then(|| vec![0; summary.jobs.len()]);
-    let mut layer = 0;
+    if let Some(n) = args.max_parallel {
+        writeln!(
+            out,
+            "Bounded rounds: at most {n} jobs per round in FIFO release order, assuming equal job durations; not a timing, capacity or execution guarantee"
+        )?;
+    }
+    let (label, capacity) = match args.max_parallel {
+        Some(n) => ("Round", n.get()),
+        None => ("Layer", usize::MAX),
+    };
+    // FIFO order is sorted by depth and rounds never decrease along it, so the releasing
+    // parent holds a job's latest prerequisite round. Unbounded rounds equal depths.
+    let mut rounds = args.layers.then(|| vec![0; summary.jobs.len()]);
+    let (mut layer, mut used) = (0, 0);
     for &index in &order.jobs {
-        if let Some(depths) = &mut depths {
-            depths[index] = order.parents[index].map_or(1, |parent| depths[parent] + 1);
-            if depths[index] > layer {
-                layer = depths[index];
-                writeln!(out, "Layer {layer}:")?;
+        if let Some(rounds) = &mut rounds {
+            let ready = order.parents[index].map_or(1, |parent| rounds[parent] + 1);
+            if ready > layer || used == capacity {
+                layer += 1;
+                used = 0;
+                writeln!(out, "{label} {layer}:")?;
             }
+            used += 1;
+            rounds[index] = layer;
         }
         let job = &summary.jobs[index];
         write!(out, "{}: needs [{}]", job.id, job.needs.join(", "))?;

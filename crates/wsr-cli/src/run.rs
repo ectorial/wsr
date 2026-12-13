@@ -25,6 +25,10 @@ pub struct RunArgs {
     #[arg(long, requires = "dry_run")]
     pub layers: bool,
 
+    /// Pack layers into equal-duration rounds of at most N jobs in FIFO release order (no timing guarantee)
+    #[arg(long, value_name = "N", requires_all = ["layers", "dry_run"])]
+    pub max_parallel: Option<std::num::NonZeroUsize>,
+
     /// List step kinds in declaration order without printing scripts or action references
     #[arg(long, requires = "dry_run")]
     pub steps: bool,

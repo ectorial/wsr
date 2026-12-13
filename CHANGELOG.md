@@ -19,6 +19,9 @@
   `unevaluated`, and no timeout is enforced.
 - Add `--layers` to a dry run to see which jobs have no dependencies on each other and
   how many dependency stages lead to a selected job.
+- Add `--max-parallel N` with `--layers` to group jobs into rounds of at most N, assuming
+  equal job durations. Jobs keep their dependency order and move into a later round when the
+  current one is full. This is a static preview: it predicts no timing, and nothing runs.
 - Add `--longest-chain` to trace the longest sequence of prerequisites by job count.
 - Ordering, `--layers` and `--longest-chain` now come from one dependency order that
   rejects duplicate job IDs, unknown needs and cycles. Output is unchanged, and nothing runs.
