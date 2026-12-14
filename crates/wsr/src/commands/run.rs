@@ -12,7 +12,7 @@ use wsr_types::inspection::{
 /// Hosted labels the initial D-020 preflight recognizes; matched exactly as a scalar.
 const LINUX_LABELS: [&str; 3] = ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"];
 
-const LITERAL_RULE: &str = "--literal-plan accepts only on: push with ubuntu-24.04 jobs of one or more literal shell: sh run steps, optional needs, optional positive integer job timeout-minutes and no other fields";
+const LITERAL_RULE: &str = "--literal-plan accepts only on: push with ubuntu-24.04 jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes and no other fields";
 
 /// Canonical built-in shell names; any other declared shell is redacted as custom.
 const KNOWN_SHELLS: [&str; 6] = ["bash", "sh", "pwsh", "powershell", "python", "cmd"];

@@ -80,6 +80,9 @@
 - `--literal-plan` accepts an optional job `timeout-minutes` given as a positive whole number.
   The plan keeps it per job but applies no default and enforces nothing; `--timeouts` lists it.
   Null, quoted, fractional, too-large or expression values and step timeouts are refused.
+- `--literal-plan` lets steps omit `shell` when workflow or job `defaults` are exactly
+  `{run: {shell: sh}}`. Any other shell or defaults value, even when overridden, and steps
+  with no `sh` declared or inherited are refused. Nothing runs.
 
 ### Inspect GitHub Actions workflows locally
 

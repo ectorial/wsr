@@ -1762,7 +1762,7 @@ fn source_sha256_rejects_invalid_pins_and_requires_dry_run_without_echo() {
     assert!(stderr.contains("--dry-run") && !stderr.contains(&pin));
 }
 
-const LITERAL_RULE: &str = "--literal-plan accepts only on: push with ubuntu-24.04 jobs of one or more literal shell: sh run steps, optional needs, optional positive integer job timeout-minutes and no other fields";
+const LITERAL_RULE: &str = "--literal-plan accepts only on: push with ubuntu-24.04 jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes and no other fields";
 
 fn literal_workflow(run: &str) -> String {
     format!(
@@ -1806,7 +1806,6 @@ fn dry_run_literal_plan_refuses_other_shapes_with_a_fixed_error() {
         base.replace("on: push", "on: [push]"),
         base.replace("on: push", "on: pull_request"),
         base.replace("on: push\n", "on: push\nenv: {PRIVATE: private-marker}\n"),
-        base.replace("on: push\n", "on: push\ndefaults: {run: {shell: sh}}\n"),
         base.replace("  only:\n", "  only:\n    name: private-marker\n"),
         base.replace("    steps:\n", "    env: {A: private-marker}\n    steps:\n"),
         base.replace("ubuntu-24.04", "ubuntu-latest"),
@@ -2005,4 +2004,81 @@ fn dry_run_literal_plan_accepts_positive_integer_job_timeouts_only() {
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(stderr.contains("jobs.only.timeout-minutes"), "{stderr}");
     }
+}
+
+#[test]
+fn dry_run_literal_plan_inherits_only_exact_sh_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = literal_workflow("touch ran-marker");
+    let bare = base.replace("      - shell: sh\n        run:", "      - run:");
+    let workflow = |source: &str, defaults: &str| {
+        source.replace("on: push\n", &format!("on: push\ndefaults: {defaults}\n"))
+    };
+    let job = |source: &str, defaults: &str| {
+        source.replace(
+            "    steps:\n",
+            &format!("    defaults: {defaults}\n    steps:\n"),
+        )
+    };
+    let run = |source: &str| {
+        fs::write(dir.path().join("flow.yml"), source).unwrap();
+        invoke(
+            &["run", "flow.yml", "--dry-run", "--literal-plan"],
+            dir.path(),
+        )
+    };
+    let sh = "{run: {shell: sh}}";
+    let bash = "{run: {shell: bash}}";
+    let accepted = [
+        workflow(&bare, sh),
+        workflow(&base, sh),
+        job(&bare, sh),
+        workflow(&job(&base, sh), sh),
+    ];
+    for source in accepted {
+        let output = run(&source);
+        assert_eq!(output.status.code(), Some(0), "{source}: {output:?}");
+        assert!(output.stderr.is_empty());
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nLiteral plan: shell sh, script 16 bytes; private plan only, script not shown; nothing runs\nonly: needs []\n"
+        );
+        assert!(!dir.path().join("ran-marker").exists());
+    }
+    // No shell at all, any other declaration even when overridden, extra fields or a step that
+    // inherits nothing all refuse with the fixed message.
+    let other =
+        "  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo private-marker\n";
+    let refused = [
+        bare.clone(),
+        workflow(&bare, bash),
+        workflow(&base, bash),
+        job(&base, bash),
+        workflow(&job(&bare, sh), bash),
+        job(&workflow(&bare, sh), bash),
+        workflow(
+            &bare,
+            "{run: {shell: sh, working-directory: private-marker}}",
+        ),
+        job(
+            &bare,
+            "{run: {shell: sh, working-directory: private-marker}}",
+        ),
+        job(&bare, sh) + other,
+    ];
+    for source in refused {
+        let output = run(&source);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        assert!(output.stdout.is_empty(), "{source}");
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            format!("error: wsr run: flow.yml: {LITERAL_RULE}\n"),
+            "{source}"
+        );
+        assert!(!dir.path().join("ran-marker").exists());
+    }
+    // --check-shells stays explicit: ordinary inspection of a bare step is unchanged.
+    fs::write(dir.path().join("flow.yml"), &bare).unwrap();
+    let output = invoke(&["run", "flow.yml", "--dry-run"], dir.path());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }

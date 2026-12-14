@@ -65,7 +65,7 @@ pub struct RunArgs {
     #[arg(long, value_name = "HEX", requires = "dry_run")]
     pub source_sha256: Option<String>,
 
-    /// Decode a private literal-step plan (on: push, ubuntu-24.04 jobs of literal sh run steps, optional needs and integer job timeout-minutes); nothing runs
+    /// Decode a private literal-step plan (on: push, ubuntu-24.04 jobs of literal run steps with shell sh by step or exact defaults.run.shell, optional needs and integer job timeout-minutes); nothing runs
     #[arg(long, requires = "dry_run")]
     pub literal_plan: bool,
 
