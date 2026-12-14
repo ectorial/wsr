@@ -1,17 +1,20 @@
 //! The first private literal-step plan: a strict typed decode that keeps GHA syntax here.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
 /// A decoded `on: push` workflow of one or more `ubuntu-24.04` jobs, each of one or more literal
-/// `shell: sh` run steps and optional `needs`.
+/// `shell: sh` run steps, optional `needs` and optional positive integer `timeout-minutes`.
 ///
 /// Private and unstable: not a public plan schema. Scripts are retained in source order by job ID
 /// but never rendered, so the type has no `Debug`, `Clone` or serialization.
 pub struct LiteralPlan {
     jobs: BTreeMap<String, Vec<String>>,
+    timeouts: BTreeMap<String, Duration>,
 }
 
 impl LiteralPlan {
@@ -23,6 +26,11 @@ impl LiteralPlan {
     /// Move a job's scripts out in step order, at most once.
     pub fn take_scripts(&mut self, job: &str) -> Option<Vec<String>> {
         self.jobs.remove(job)
+    }
+
+    /// A job's declared `timeout-minutes` as a duration; None when absent or for an unknown job.
+    pub fn timeout(&self, job: &str) -> Option<Duration> {
+        self.timeouts.get(job).copied()
     }
 
     /// Each of a job's decoded script lengths in bytes, in step order; None for an unknown job.
@@ -47,6 +55,9 @@ struct Job {
     // Inspection of the same bytes already validated the dependency graph.
     #[serde(rename = "needs")]
     _needs: Option<IgnoredAny>,
+    // Absent means None; explicit null, text, fractions, zero and u32 overflow fail the decode.
+    #[serde(rename = "timeout-minutes", default, deserialize_with = "present")]
+    timeout: Option<NonZeroU32>,
     steps: Vec<Step>,
 }
 
@@ -55,6 +66,10 @@ struct Job {
 struct Step {
     shell: Shell,
     run: String,
+}
+
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<NonZeroU32>, D::Error> {
+    NonZeroU32::deserialize(d).map(Some)
 }
 
 // A unit enum rejects any other shell without retaining its text.
@@ -68,10 +83,14 @@ enum Shell {
 /// same bytes first; the decode error is discarded so no source text can be echoed.
 pub fn literal_plan(raw: &[u8]) -> Option<LiteralPlan> {
     let workflow: Workflow = serde_yaml::from_slice(raw).ok()?;
+    let timeouts = (workflow.jobs.iter())
+        .filter_map(|(id, job)| Some((id.clone(), job.timeout?)))
+        .map(|(id, minutes)| (id, Duration::from_secs(u64::from(minutes.get()) * 60)))
+        .collect();
     let jobs: BTreeMap<_, _> = (workflow.jobs.into_iter())
         .map(|(id, job)| Some((id, scripts(job)?)))
         .collect::<Option<_>>()?;
-    (workflow.on == "push" && !jobs.is_empty()).then_some(LiteralPlan { jobs })
+    (workflow.on == "push" && !jobs.is_empty()).then_some(LiteralPlan { jobs, timeouts })
 }
 
 fn scripts(job: Job) -> Option<Vec<String>> {
@@ -145,5 +164,38 @@ mod tests {
         assert_eq!(plan.take_scripts("c"), None);
         let bad = raw + &job("d", "    if: x\n");
         assert!(literal_plan(bad.as_bytes()).is_none());
+    }
+
+    #[test]
+    fn retains_positive_integer_job_timeouts_only() {
+        let timed = |minutes: &str| {
+            let line = format!("    timeout-minutes: {minutes}\n    steps:\n");
+            source("echo a").replace("    steps:\n", &line)
+        };
+        let two = timed("5")
+            + "  b:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 4294967295\n    steps:\n      - shell: sh\n        run: echo b\n  c:\n    runs-on: ubuntu-24.04\n    steps:\n      - shell: sh\n        run: echo c\n";
+        let plan = literal_plan(two.as_bytes()).unwrap();
+        let minutes = |m: u64| Some(Duration::from_secs(m * 60));
+        let found = ["a", "b", "c", "x"].map(|job| plan.timeout(job));
+        assert_eq!(found, [minutes(5), minutes(4_294_967_295), None, None]);
+        let refused = [
+            "null",
+            "~",
+            "\"5\"",
+            "0",
+            "-1",
+            "1.5",
+            "5.0",
+            "4294967296",
+            "${{ x }}",
+        ];
+        for minutes in refused {
+            assert!(
+                literal_plan(timed(minutes).as_bytes()).is_none(),
+                "{minutes}"
+            );
+        }
+        let step = timed("5").replace("        run:", "        timeout-minutes: 5\n        run:");
+        assert!(literal_plan(step.as_bytes()).is_none());
     }
 }

@@ -1716,7 +1716,7 @@ fn source_sha256_rejects_invalid_pins_and_requires_dry_run_without_echo() {
     assert!(stderr.contains("--dry-run") && !stderr.contains(&pin));
 }
 
-const LITERAL_RULE: &str = "--literal-plan accepts only on: push with ubuntu-24.04 jobs of one or more literal shell: sh run steps, optional needs and no other fields";
+const LITERAL_RULE: &str = "--literal-plan accepts only on: push with ubuntu-24.04 jobs of one or more literal shell: sh run steps, optional needs, optional positive integer job timeout-minutes and no other fields";
 
 fn literal_workflow(run: &str) -> String {
     format!(
@@ -1905,4 +1905,58 @@ fn dry_run_literal_plan_reports_each_selected_job_in_dependency_order() {
         String::from_utf8(output.stderr).unwrap(),
         format!("error: wsr run: flow.yml: {LITERAL_RULE}\n")
     );
+}
+
+#[test]
+fn dry_run_literal_plan_accepts_positive_integer_job_timeouts_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let timed = |minutes: &str| {
+        literal_workflow("touch ran-marker").replace(
+            "    steps:\n",
+            &format!("    timeout-minutes: {minutes}\n    steps:\n"),
+        )
+    };
+    let other = "  other:\n    runs-on: ubuntu-24.04\n    needs: only\n    timeout-minutes: 4294967295\n    steps:\n      - shell: sh\n        run: echo two\n";
+    let run = |source: &str, extra: &[&str]| {
+        fs::write(dir.path().join("flow.yml"), source).unwrap();
+        let mut args = vec!["run", "flow.yml", "--dry-run", "--literal-plan"];
+        args.extend_from_slice(extra);
+        invoke(&args, dir.path())
+    };
+    let output = run(&(timed("5") + other), &["--timeouts"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nLiteral plan: shell sh, script bytes by job in dependency order; private plan only, scripts not shown; nothing runs\n  only: 1: 16\n  other: 1: 8\nTimeouts: declared values only; no defaults inferred; nothing enforced\nonly: needs []\n  job timeout-minutes: 5\nother: needs [only]\n  job timeout-minutes: 4294967295\n"
+    );
+    assert!(!dir.path().join("ran-marker").exists());
+    // Fractional, overflowing and expression values pass inspection but not the plan, even when
+    // the job is not selected; step timeouts stay refused.
+    let step = "        timeout-minutes: 5\n        run:";
+    let refused = [
+        timed("1.5"),
+        timed("4294967296"),
+        timed("${{ inputs.private-marker }}"),
+        literal_workflow("echo x") + &other.replace("4294967295", "4294967296"),
+        timed("5").replacen("        run:", step, 1),
+    ];
+    for source in refused {
+        let output = run(&source, &["--job", "only"]);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        assert!(output.stdout.is_empty(), "{source}");
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            format!("error: wsr run: flow.yml: {LITERAL_RULE}\n"),
+            "{source}"
+        );
+    }
+    // Inspection already refuses explicit null, quoted, zero and negative values first.
+    for minutes in ["null", "\"5\"", "0", "-1"] {
+        let output = run(&timed(minutes), &[]);
+        assert_eq!(output.status.code(), Some(1), "{minutes}: {output:?}");
+        assert!(output.stdout.is_empty(), "{minutes}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains("jobs.only.timeout-minutes"), "{stderr}");
+    }
 }

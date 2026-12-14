@@ -77,6 +77,9 @@
   job, fails with a fixed message and nothing runs.
   The selected jobs' scripts move into an opaque engine plan that refuses empty jobs, invalid
   scripts, duplicate IDs and prerequisites not planned earlier; output is unchanged.
+- `--literal-plan` accepts an optional job `timeout-minutes` given as a positive whole number.
+  The plan keeps it per job but applies no default and enforces nothing; `--timeouts` lists it.
+  Null, quoted, fractional, too-large or expression values and step timeouts are refused.
 
 ### Inspect GitHub Actions workflows locally
 

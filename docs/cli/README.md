@@ -184,10 +184,12 @@ and a match is not proof of authorship, review or trust.
 Use `wsr run FILE --dry-run --literal-plan` to decode a private literal-step plan from the same
 bytes after ordinary inspection succeeds. It requires `--dry-run` and accepts only `on: push` and
 jobs with `runs-on: ubuntu-24.04`, optional `needs` (one ID or a list, already validated by
-inspection) and one or more steps, each with only `shell: sh` and a literal `run` script (no `${{`,
+inspection), optional job `timeout-minutes` as a positive integer that fits in u32 (not null,
+quoted, fractional or an expression; step timeouts stay refused) and one or more steps, each with only `shell: sh` and a literal `run` script (no `${{`,
 blank text or NUL), with no other fields at any level. The previewed jobs' scripts then move into
 an opaque provider-neutral engine plan holding job IDs, dependencies and owned `sh` scripts in
-step order, built in the preview's FIFO order. The engine refuses an empty plan, a job without
+step order and each job's optional timeout as a duration (no default, nothing enforced), built in the
+preview's FIFO order. `--timeouts` still lists the declared values. The engine refuses an empty plan, a job without
 steps, a blank or NUL script, a duplicate ID or a prerequisite not planned earlier. For a one-job file, success adds a line with the shell and the script byte count,
 or for several steps the step count and numbered byte counts (`1: 16, 2: 8`). For a file with
 several jobs, it adds a shell line and one `  ID: 1: 16, 2: 8` line per previewed job in the same
