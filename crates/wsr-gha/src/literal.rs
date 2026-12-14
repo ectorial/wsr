@@ -8,7 +8,8 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 
 /// A decoded `on: push` workflow of one or more `ubuntu-24.04` jobs, each of one or more literal
-/// `shell: sh` run steps, optional `needs` and optional positive integer `timeout-minutes`.
+/// run steps whose shell is `sh` by step or exact workflow or job `defaults: {run: {shell: sh}}`,
+/// optional `needs` and optional positive integer `timeout-minutes`.
 ///
 /// Private and unstable: not a public plan schema. Scripts are retained in source order by job ID
 /// but never rendered, so the type has no `Debug`, `Clone` or serialization.
@@ -44,7 +45,24 @@ impl LiteralPlan {
 #[serde(deny_unknown_fields)]
 struct Workflow {
     on: String,
+    // Absent means None; null, extra fields or any shell but sh fail the decode.
+    #[serde(default, deserialize_with = "present")]
+    defaults: Option<Defaults>,
     jobs: BTreeMap<String, Job>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Defaults {
+    #[serde(rename = "run")]
+    _run: RunDefaults,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunDefaults {
+    #[serde(rename = "shell")]
+    _shell: Shell,
 }
 
 #[derive(Deserialize)]
@@ -58,18 +76,23 @@ struct Job {
     // Absent means None; explicit null, text, fractions, zero and u32 overflow fail the decode.
     #[serde(rename = "timeout-minutes", default, deserialize_with = "present")]
     timeout: Option<NonZeroU32>,
+    #[serde(default, deserialize_with = "present")]
+    defaults: Option<Defaults>,
     steps: Vec<Step>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Step {
-    shell: Shell,
+    #[serde(default, deserialize_with = "present")]
+    shell: Option<Shell>,
     run: String,
 }
 
-fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<NonZeroU32>, D::Error> {
-    NonZeroU32::deserialize(d).map(Some)
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
 }
 
 // A unit enum rejects any other shell without retaining its text.
@@ -83,27 +106,23 @@ enum Shell {
 /// same bytes first; the decode error is discarded so no source text can be echoed.
 pub fn literal_plan(raw: &[u8]) -> Option<LiteralPlan> {
     let workflow: Workflow = serde_yaml::from_slice(raw).ok()?;
+    let inherited = workflow.defaults.is_some();
     let timeouts = (workflow.jobs.iter())
         .filter_map(|(id, job)| Some((id.clone(), job.timeout?)))
         .map(|(id, minutes)| (id, Duration::from_secs(u64::from(minutes.get()) * 60)))
         .collect();
     let jobs: BTreeMap<_, _> = (workflow.jobs.into_iter())
-        .map(|(id, job)| Some((id, scripts(job)?)))
+        .map(|(id, job)| Some((id, scripts(job, inherited)?)))
         .collect::<Option<_>>()?;
     (workflow.on == "push" && !jobs.is_empty()).then_some(LiteralPlan { jobs, timeouts })
 }
 
-fn scripts(job: Job) -> Option<Vec<String>> {
-    let scripts: Vec<String> = job
-        .steps
-        .into_iter()
-        .map(
-            |Step {
-                 shell: Shell::Sh,
-                 run,
-             }| run,
-        )
-        .collect();
+fn scripts(job: Job, inherited: bool) -> Option<Vec<String>> {
+    // Every declared shell is already sh; each step still needs one by step or defaults.
+    let inherited = inherited || job.defaults.is_some();
+    let scripts: Vec<String> = (job.steps.into_iter())
+        .map(|step| (inherited || step.shell.is_some()).then_some(step.run))
+        .collect::<Option<_>>()?;
     let literal = |script: &String| {
         !script.trim().is_empty() && !script.contains("${{") && !script.contains('\0')
     };
@@ -197,5 +216,37 @@ mod tests {
         }
         let step = timed("5").replace("        run:", "        timeout-minutes: 5\n        run:");
         assert!(literal_plan(step.as_bytes()).is_none());
+    }
+
+    #[test]
+    fn inherits_only_exact_present_sh_defaults() {
+        let bare = source("echo a").replace("      - shell: sh\n        run:", "      - run:");
+        let workflow = |d: &str| bare.replace("on: push\n", &format!("on: push\ndefaults: {d}\n"));
+        let job =
+            |d: &str| bare.replace("    steps:\n", &format!("    defaults: {d}\n    steps:\n"));
+        for raw in [workflow("{run: {shell: sh}}"), job("{run: {shell: sh}}")] {
+            assert_eq!(
+                literal_plan(raw.as_bytes()).unwrap().jobs["a"],
+                vec!["echo a"]
+            );
+        }
+        let mut refused = vec![
+            bare.clone(),
+            bare.replace("      - run:", "      - shell: null\n        run:"),
+        ];
+        for d in [
+            "null",
+            "{}",
+            "{run: null}",
+            "{run: {}}",
+            "{run: {shell: null}}",
+            "{run: {shell: bash}}",
+        ] {
+            refused.extend([workflow(d), job(d)]);
+        }
+        refused.push(workflow("{run: {shell: sh}, x: 1}"));
+        for raw in refused {
+            assert!(literal_plan(raw.as_bytes()).is_none(), "{raw}");
+        }
     }
 }

@@ -185,8 +185,12 @@ Use `wsr run FILE --dry-run --literal-plan` to decode a private literal-step pla
 bytes after ordinary inspection succeeds. It requires `--dry-run` and accepts only `on: push` and
 jobs with `runs-on: ubuntu-24.04`, optional `needs` (one ID or a list, already validated by
 inspection), optional job `timeout-minutes` as a positive integer that fits in u32 (not null,
-quoted, fractional or an expression; step timeouts stay refused) and one or more steps, each with only `shell: sh` and a literal `run` script (no `${{`,
-blank text or NUL), with no other fields at any level. The previewed jobs' scripts then move into
+quoted, fractional or an expression; step timeouts stay refused) and one or more steps, each with
+an optional `shell: sh` and a literal `run` script (no `${{`, blank text or NUL). Workflow and job
+`defaults` are allowed only as exactly `{run: {shell: sh}}`; every step needs `sh` by step or
+inherited from either. WSR rejects nulls, other shells and extra fields even when a nearer
+`sh` overrides the declaration. `--check-shells` remains optional. The previewed jobs'
+scripts then move into
 an opaque provider-neutral engine plan holding job IDs, dependencies and owned `sh` scripts in
 step order and each job's optional timeout as a duration (no default, nothing enforced), built in the
 preview's FIFO order. `--timeouts` still lists the declared values. The engine refuses an empty plan, a job without
