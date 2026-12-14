@@ -186,7 +186,7 @@ for delivery gates.
   the `--dry-run` requirement. Byte identity only: no authorship, review or trust evidence.
 - [x] Opt-in `run --dry-run --literal-plan` strictly decodes the inspected bytes into a private
   plan (`on: push`, `ubuntu-24.04` jobs of one or more literal `shell: sh` run steps, optional
-  scalar or list `needs`, no other fields). CLI tests cover single and numbered multi-step
+  scalar or list `needs`, optional positive u32 integer job `timeout-minutes`, no other fields). CLI tests cover single and numbered multi-step
   success, per-job sizes in dependency order for multi-job files with `--job` closure, without
   execution or script echo, whole-file fixed-message refusals including an invalid later step or
   unselected job, and the `--dry-run` requirement; unit tests distinguish equal-length scripts,
@@ -194,7 +194,10 @@ for delivery gates.
   provider-neutral `wsr-engine` plan (IDs, dependencies, owned `sh` scripts in FIFO order) that
   the CLI derives byte counts from; engine unit tests cover equal-length distinct scripts, order,
   dependencies and refusals (empty plan or job, blank or NUL script, duplicate ID, later or
-  unknown prerequisite). Planning only: no execution, isolation or public plan schema evidence.
+  unknown prerequisite). Job timeouts are retained per job as optional durations, without
+  defaults or enforcement; unit and CLI tests cover distinct and absent values and refusal of
+  null, quoted, zero, fractional, overflowing (including unselected) and expression values and
+  step timeouts. Planning only: no execution, isolation or public plan schema evidence.
 - [x] `wsr list` prints sorted direct regular `.yml`/`.yaml` files in `.github/workflows`
   without reading or following symlinks. CLI tests cover filtering, missing/empty directories,
   symlinked directories, a non-directory, escaped names and (Linux-only) non-UTF-8 names. No validation.
