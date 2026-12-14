@@ -257,6 +257,52 @@ jobs:
     assert!(!root.join("marker").exists());
 }
 
+// One anchored needs list reused across jobs is amplification under a shared bound, never echoed.
+#[test]
+fn dry_run_rejects_alias_amplified_needs_without_echo() {
+    let target = format!("s3cret_{}", "x".repeat(92));
+    let list = [target.as_str(); 20].join(", ");
+    let jobs: String = (0..40)
+        .map(|i| format!("  j{i}: {{needs: *n, runs-on: linux, steps: [{{run: echo}}]}}\n"))
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        format!("on: push\njobs:\n  {target}: {{runs-on: linux, steps: [{{run: echo}}]}}\n  a: {{needs: &n [{list}], runs-on: linux, steps: [{{run: echo}}]}}\n{jobs}"),
+    )
+    .unwrap();
+    let output = invoke(&["run", "flow.yml", "--dry-run"], dir.path());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("flow.yml: jobs.j3.needs[11]: needs expand beyond twice the workflow source size through YAML aliases; not inspected yet"),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains("s3cret") && stderr.len() < 1_000,
+        "{stderr}"
+    );
+}
+
+// Small aliased lists with repeated edges stay within the bound.
+#[test]
+fn dry_run_accepts_small_aliased_needs_with_repeated_edges() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("flow.yml"),
+        "on: push\njobs:\n  base: {runs-on: linux, steps: [{run: echo}]}\n  a: {needs: &n [base, base], runs-on: linux, steps: [{run: echo}]}\n  b: {needs: *n, runs-on: linux, steps: [{run: echo}]}\n",
+    )
+    .unwrap();
+    let output = invoke(&["run", "flow.yml", "--dry-run"], dir.path());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .ends_with("base: needs []\na: needs [base, base]\nb: needs [base, base]\n")
+    );
+}
+
 #[test]
 fn dry_run_rejects_invalid_graph_before_stdout() {
     let dir = tempfile::tempdir().unwrap();

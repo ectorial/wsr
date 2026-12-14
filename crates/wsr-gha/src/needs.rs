@@ -1,5 +1,4 @@
-use serde::{Deserialize, Deserializer};
-use serde_yaml::Value;
+use serde::{Deserialize, Deserializer, de};
 
 use super::{Category, Error, diagnostic};
 
@@ -106,26 +105,132 @@ pub(super) fn validate(jobs: &std::collections::BTreeMap<String, super::Job>) ->
     Ok(())
 }
 
-impl<'de> Deserialize<'de> for Needs {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        match Value::deserialize(deserializer)? {
-            Value::String(value) => Ok(Self::Scalar(value)),
-            Value::Sequence(values) => values
-                .into_iter()
-                .enumerate()
-                .map(|(index, value)| match value {
-                    Value::String(value) => Ok(value),
-                    _ => Err(diagnostic::raise(Error::invalid(
-                        format!("needs[{}]", index + 1),
-                        "expected a string",
-                    ))),
-                })
-                .collect::<Result<Vec<_>, _>>()
-                .map(Self::List),
-            _ => Err(diagnostic::raise(Error::invalid(
+const AMPLIFIED: &str =
+    "needs expand beyond twice the workflow source size through YAML aliases; not inspected yet";
+
+/// Each dependency is charged its decoded length (empty 1) against the per-inspection budget, as
+/// for run scripts, so aliases cannot amplify needs past twice the source; text is not echoed.
+fn charge<E: de::Error>(value: &str, route: impl FnOnce() -> String) -> Result<(), E> {
+    let Some(rest) = super::NEEDS.get().checked_sub(value.len().max(1)) else {
+        return Err(diagnostic::raise(Error::unsupported(route(), AMPLIFIED)));
+    };
+    super::NEEDS.set(rest);
+    Ok(())
+}
+
+/// Streams `needs` without materializing a generic value. A wrong type is drained uncharged
+/// through `deserialize_any` (keeping the reader's limits), then reported by
+/// [`Needs::deserialize`] where the generic value was.
+#[derive(Clone, Copy)]
+enum Shape {
+    Root,
+    Entry(usize),
+    Drain,
+}
+
+type Shaped = Result<Needs, Error>;
+
+impl Shape {
+    fn wrong<E>(self) -> Result<Shaped, E> {
+        Ok(match self {
+            Self::Root => Err(Error::invalid(
                 "needs",
                 "expected a string or a sequence of strings",
-            ))),
+            )),
+            Self::Entry(index) => Err(Error::invalid(
+                format!("needs[{}]", index + 1),
+                "expected a string",
+            )),
+            Self::Drain => Ok(Needs::Missing),
+        })
+    }
+}
+
+impl<'de> de::Visitor<'de> for Shape {
+    type Value = Shaped;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("a string or a sequence of strings")
+    }
+    fn visit_str<E: de::Error>(self, value: &str) -> Result<Shaped, E> {
+        match self {
+            Self::Drain => return self.wrong(),
+            Self::Root => charge(value, || "needs".into())?,
+            Self::Entry(index) => charge(value, || format!("needs[{}]", index + 1))?,
+        }
+        Ok(Ok(Needs::Scalar(value.to_owned())))
+    }
+    fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Shaped, A::Error> {
+        if !matches!(self, Self::Root) {
+            while seq.next_element_seed(Self::Drain)?.is_some() {}
+            return self.wrong();
+        }
+        let (mut values, mut first, mut index) = (Vec::new(), None, 0);
+        while let Some(item) = seq.next_element_seed(Self::Entry(index))? {
+            index += 1;
+            match item {
+                Ok(Needs::Scalar(value)) => values.push(value),
+                Err(error) => first = first.or(Some(error)),
+                Ok(_) => unreachable!("an entry is a scalar or an error"),
+            }
+        }
+        Ok(first.map_or(Ok(Needs::List(values)), Err))
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Shaped, E> {
+        self.wrong()
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<Shaped, E> {
+        self.wrong()
+    }
+    fn visit_u64<E>(self, _: u64) -> Result<Shaped, E> {
+        self.wrong()
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<Shaped, E> {
+        self.wrong()
+    }
+    fn visit_unit<E>(self) -> Result<Shaped, E> {
+        self.wrong()
+    }
+    // Draining goes through `deserialize_any`, so the reader's recursion limit still applies.
+    fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Shaped, A::Error> {
+        while map.next_entry_seed(Self::Drain, Self::Drain)?.is_some() {}
+        self.wrong()
+    }
+    fn visit_enum<A: de::EnumAccess<'de>>(self, data: A) -> Result<Shaped, A::Error> {
+        let _ = de::VariantAccess::newtype_variant_seed(
+            data.variant_seed(Self::Drain)?.1,
+            Self::Drain,
+        )?;
+        self.wrong()
+    }
+}
+
+impl<'de> de::DeserializeSeed<'de> for Shape {
+    type Value = Shaped;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Shaped, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Needs {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        de::DeserializeSeed::deserialize(Shape::Root, deserializer)?.map_err(diagnostic::raise)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // An aliased list using more than half the budget passes twice, so each inspection resets it.
+    #[test]
+    fn budget_resets_per_inspection() {
+        let target = "t".repeat(90);
+        let list = [target.as_str(); 10].join(", ");
+        let raw = format!(
+            "on: push\njobs:\n  {target}: {{runs-on: linux, steps: [{{run: echo}}]}}\n  a: {{needs: &n [{list}], runs-on: linux, steps: [{{run: echo}}]}}\n  b: {{needs: *n, runs-on: linux, steps: [{{run: echo}}]}}\n"
+        );
+        for _ in 0..2 {
+            super::super::inspect(raw.as_bytes()).unwrap();
         }
     }
 }
