@@ -89,6 +89,8 @@
   Inspection does not expand matrices, evaluate expressions or execute scripts.
 - Step scripts repeated through YAML aliases beyond twice the workflow's size are reported as
   unsupported without being printed; literal scripts of any size are still inspected.
+- Job `needs` lists repeated through YAML aliases beyond twice the workflow's size are reported
+  as unsupported without being printed; literal lists and small aliases still work.
 
 ## [0.0.3] - 2026-10-07
 

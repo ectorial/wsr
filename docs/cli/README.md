@@ -677,6 +677,9 @@ job blocked by a cycle is not reported as a cycle member. Validation uses an exp
 stack rather than recursive calls, including a tested 4,096-job chain.
 
 Malformed types, null, empty identifiers and expressions in `needs` fail before any stdout summary.
+`needs` is decoded as a stream, each identifier charged its length (empty 1) against a separate
+per-inspection budget of twice the source size. Aliases repeating identifiers past it (for example,
+one anchored list reused by many jobs) are unsupported and not echoed; literal lists always fit.
 Job identifiers are validated before `needs` is resolved, so an invalid identifier is reported
 ahead of an unknown dependency. A job identifier follows the step rule: fewer than 100 ASCII
 identifier characters (a letter or underscore first, then letters, digits, underscores or hyphens)
