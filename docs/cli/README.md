@@ -92,6 +92,13 @@ that the function is synchronous, has exactly one `list<u8>` parameter with any 
 names or the actual types. Success adds a `signature:` line. This reads validated types only: the
 function is never called, and the byte payload schema, provider protocol and trust are not checked.
 
+Use `--compiler-abi` (which requires `--max-bytes N`) as a preset for `--component --no-imports
+--require-interface wsr:provider/compiler@0.1.0 --require-function compile --byte-signature`.
+The checks, their order, diagnostics and success output are the same as with those flags. Combining
+it with any of them is a usage error (exit 2). This shape is experimental and may change: it is not
+a public or stable provider contract. A match says nothing about protocol, identity or trust, and
+the artifact is never loaded, instantiated or executed.
+
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.

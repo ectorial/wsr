@@ -2,6 +2,9 @@
 
 ### Check a provider artifact digest
 
+- Add `--compiler-abi` to `wsr verify-provider --max-bytes N --sha256 HEX` to check an artifact
+  against the experimental compiler provider shape with one flag. The shape may change and is not
+  a stable contract. It does not check the provider protocol, identity or trust, or run anything.
 - Add `--byte-signature` to `wsr verify-provider --require-function` to require that function to
   be synchronous, take exactly one `list<u8>` and return `list<u8>`. It does not check what the
   bytes mean, the provider protocol or trust, and does not run anything.

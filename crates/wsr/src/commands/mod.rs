@@ -32,14 +32,24 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
             require_interface,
             require_function,
             byte_signature,
+            compiler_abi,
         } => verify_provider::run(
             &sha256,
             max_bytes,
-            component,
-            no_imports,
-            require_interface.as_deref(),
-            require_function.as_deref(),
-            byte_signature,
+            component || compiler_abi,
+            no_imports || compiler_abi,
+            // Experimental shape, not a stable contract. Clap rejects mixing it with manual flags.
+            if compiler_abi {
+                Some("wsr:provider/compiler@0.1.0")
+            } else {
+                require_interface.as_deref()
+            },
+            if compiler_abi {
+                Some("compile")
+            } else {
+                require_function.as_deref()
+            },
+            byte_signature || compiler_abi,
         ),
     }
 }
