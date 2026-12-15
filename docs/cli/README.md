@@ -85,6 +85,13 @@ level, in another instance or in a nested instance exits 1 with
 `required interface instance does not export the required function`, without echoing NAME.
 Success adds a `function:` line. The function is never called and its signature is not checked.
 
+Add `--byte-signature` (which requires `--require-function`) to require, after the checks above,
+that the function is synchronous, has exactly one `list<u8>` parameter with any label, and returns
+`list<u8>`. Any other signature exits 1 with
+`required function is not a synchronous function from one list<u8> to list<u8>`, without echoing
+names or the actual types. Success adds a `signature:` line. This reads validated types only: the
+function is never called, and the byte payload schema, provider protocol and trust are not checked.
+
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.

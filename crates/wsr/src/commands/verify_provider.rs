@@ -3,7 +3,18 @@ use std::io::{ErrorKind, Read, Write};
 use std::num::NonZeroU64;
 
 use sha2::{Digest as _, Sha256};
-use wasmparser::component_types::{ComponentEntityType, ComponentItem};
+use wasmparser::PrimitiveValType;
+use wasmparser::component_types::{
+    ComponentDefinedType, ComponentEntityType, ComponentFuncType, ComponentItem, ComponentValType,
+};
+use wasmparser::types::TypesRef;
+
+/// A function the selected interface instance must export directly.
+pub(crate) struct RequiredFunction<'a> {
+    name: &'a str,
+    /// Also require a synchronous function from exactly one `list<u8>` to `list<u8>`.
+    byte_signature: bool,
+}
 
 /// Hashes written bytes and, in Component mode, keeps a growing copy for later validation.
 struct Tee {
@@ -29,8 +40,9 @@ impl Write for Tee {
 /// lowercase hex `pin`. With `component`, the same bounded bytes are validated as a WebAssembly
 /// Component only after the digest matches; with `no_imports`, a valid Component declaring any
 /// top-level import is then rejected. `interface` requires a top-level instance export, and
-/// `function` a direct function export of that instance, by exact name. Bytes are
-/// never loaded or executed, and errors never echo the pin, the input or parser details.
+/// `function` a direct function export of that instance, by exact name and optionally with the
+/// byte signature. Bytes are never loaded or executed, and errors never echo the pin, the input or
+/// parser details.
 pub(crate) fn verify_sha256(
     reader: impl Read,
     pin: &str,
@@ -38,7 +50,7 @@ pub(crate) fn verify_sha256(
     component: bool,
     no_imports: bool,
     interface: Option<&str>,
-    function: Option<&str>,
+    function: Option<RequiredFunction<'_>>,
 ) -> anyhow::Result<()> {
     if pin.len() != 64 || !pin.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         anyhow::bail!("--sha256 must be 64 lowercase hexadecimal characters");
@@ -82,17 +94,42 @@ pub(crate) fn verify_sha256(
                 anyhow::bail!("Component does not export the required interface instance");
             };
             if let Some(function) = function {
+                let Some(ComponentItem {
+                    ty: ComponentEntityType::Func(id),
+                    ..
+                }) = types[*instance].exports.get(function.name)
+                else {
+                    anyhow::bail!(
+                        "required interface instance does not export the required function"
+                    );
+                };
                 anyhow::ensure!(
-                    matches!(
-                        types[*instance].exports.get(function).map(|item| &item.ty),
-                        Some(ComponentEntityType::Func(_))
-                    ),
-                    "required interface instance does not export the required function"
+                    !function.byte_signature || has_byte_signature(types.as_ref(), &types[*id]),
+                    "required function is not a synchronous function from one list<u8> to list<u8>"
                 );
             }
         }
     }
     Ok(())
+}
+
+/// Whether `function` is synchronous with one `list<u8>` parameter, whatever its label, and a
+/// `list<u8>` result.
+fn has_byte_signature(types: TypesRef<'_>, function: &ComponentFuncType) -> bool {
+    let is_u8 = |ty: ComponentValType| match ty {
+        ComponentValType::Primitive(primitive) => primitive == PrimitiveValType::U8,
+        ComponentValType::Type(id) => matches!(
+            types[id],
+            ComponentDefinedType::Primitive(PrimitiveValType::U8)
+        ),
+    };
+    let is_byte_list = |ty: ComponentValType| {
+        matches!(ty, ComponentValType::Type(id)
+            if matches!(types[id], ComponentDefinedType::List { element, .. } if is_u8(element)))
+    };
+    !function.async_
+        && matches!(&*function.params, [(_, param)] if is_byte_list(*param))
+        && function.result.is_some_and(is_byte_list)
 }
 
 /// Counts import entries of the outermost Component only, skipping nested modules and components.
@@ -122,6 +159,7 @@ pub fn run(
     no_imports: bool,
     interface: Option<&str>,
     function: Option<&str>,
+    byte_signature: bool,
 ) -> anyhow::Result<()> {
     verify_sha256(
         std::io::stdin().lock(),
@@ -130,14 +168,17 @@ pub fn run(
         component,
         no_imports,
         interface,
-        function,
+        function.map(|name| RequiredFunction {
+            name,
+            byte_signature,
+        }),
     )
     .map_err(|error| anyhow::anyhow!("wsr verify-provider: {error}"))?;
     let report = if component {
         format!(
             "sha256: matches pin\ncomponent: binary validates as a WebAssembly Component\n{}{}{}\
              scope: the artifact was not loaded or executed, and its authenticity, identity, \
-             protocol and WIT interfaces are not checked\n",
+             {} are not checked\n",
             if no_imports {
                 "imports: none declared at the Component's top level\n"
             } else {
@@ -148,11 +189,20 @@ pub fn run(
             } else {
                 ""
             },
-            if function.is_some() {
+            if byte_signature {
+                "function: the required name is a direct function export of that instance\n\
+                 signature: synchronous, exactly one list<u8> parameter (any label), \
+                 list<u8> result\n"
+            } else if function.is_some() {
                 "function: the required name is a direct function export of that instance; \
                  its signature is not checked\n"
             } else {
                 ""
+            },
+            if byte_signature {
+                "trust, protocol, byte payload schema and other WIT types"
+            } else {
+                "protocol and WIT interfaces"
             },
         )
     } else {
