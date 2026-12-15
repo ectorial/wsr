@@ -49,8 +49,8 @@ On a match it prints `sha256: matches pin` and a scope line, then exits 0. It ch
 digest only: the artifact is never loaded, parsed or executed, nothing is downloaded or pinned,
 and authenticity, identity, protocol and Component validity are not checked. A pin other than 64
 lowercase hexadecimal characters, empty stdin, a mismatch or a read error exits 1 before any
-stdout. Diagnostics never echo the pin, the computed digest or the input. There is no repository
-pin schema yet; D-010 bootstrap and D-023 lock files remain unimplemented.
+stdout. Diagnostics never echo the pin, the computed digest or the input. The only pin file is the
+experimental, explicitly passed `--compiler-pin` below; D-010 bootstrap and D-023 lock files remain unimplemented.
 
 Add `--max-bytes N` to reject oversized artifacts before comparing the digest. N must be a
 positive 64-bit unsigned integer (usage error, exit 2 otherwise). An exact fit requires EOF.
@@ -98,6 +98,21 @@ The checks, their order, diagnostics and success output are the same as with tho
 it with any of them is a usage error (exit 2). This shape is experimental and may change: it is not
 a public or stable provider contract. A match says nothing about protocol, identity or trust, and
 the artifact is never loaded, instantiated or executed.
+
+With `--compiler-abi`, `--compiler-pin FILE` replaces `--sha256` (exactly one is required) with an
+experimental JSON pin, which a repository can commit:
+
+```json
+{"provider": "wsr-gha", "version": "0.0.3", "protocol": "wsr:provider/compiler@0.1.0", "sha256": "HEX"}
+```
+
+All four fields are required; unknown or duplicate ones are rejected. `provider` and `protocol` must
+equal the values above, `version` must be `X.Y.Z` (32-bit numbers, no leading zeros) and `sha256`
+64 lowercase hexadecimal characters. FILE must be a regular file, not a symlink, of at most 4096
+bytes. Violations exit 1 with fixed messages, before stdin is read. `provider` and `version` only
+declare what the author intended: they are not authenticated, inferred from the artifact or compared
+with it. The digest and compiler shape checks still verify the exact bytes. WSR never searches for a
+pin file. Success adds a `pin:` line.
 
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap

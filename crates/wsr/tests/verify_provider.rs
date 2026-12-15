@@ -689,3 +689,110 @@ fn compiler_abi_requires_pin_and_bound_and_conflicts_with_manual_flags() {
         assert!(stderr.contains(needle), "{extra:?}: {stderr}");
     }
 }
+
+fn pin_json(version: &str, sha256: &str) -> String {
+    format!(
+        r#"{{"provider":"wsr-gha","version":"{version}","protocol":"wsr:provider/compiler@0.1.0","sha256":"{sha256}"}}"#
+    )
+}
+
+fn compiler_pin(file: &std::path::Path, input: &[u8]) -> Output {
+    let args = ["verify-provider", "--compiler-abi", "--max-bytes", "256"];
+    let pin = ["--compiler-pin", file.to_str().unwrap()];
+    let mut child = wsr(&[&args[..], &pin].concat(), Stdio::piped());
+    let _ = child.stdin.take().unwrap().write_all(input);
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn compiler_pin_verifies_the_exact_artifact_and_states_declarations() {
+    let directory = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let file = directory.path().join("pin.json");
+    let (sha, input) = (COMPILER_COMPONENT_SHA, COMPILER_COMPONENT);
+    for version in ["0.0.3", "4294967295.0.10"] {
+        // Exactly 4096 bytes is still accepted.
+        std::fs::write(&file, format!("{:<4096}", pin_json(version, sha))).unwrap();
+        let output = compiler_pin(&file, input);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let (pin, rest) = stdout.split_once('\n').unwrap();
+        assert!(pin.starts_with("pin: ") && pin.contains("declarations only"));
+        assert_eq!(rest.as_bytes(), compiler_abi(sha, "256", input).stdout);
+    }
+    let mismatch = compiler_pin(&file, &compiler_variant(b"@0.1.0", b"@0.1.1"));
+    assert_error(&mismatch, "sha256 does not match the pin\n");
+    std::fs::write(&file, pin_json("0.0.3", EMPTY_COMPONENT_SHA)).unwrap();
+    let shape = "Component does not export the required interface instance\n";
+    assert_error(&compiler_pin(&file, EMPTY_COMPONENT), shape);
+}
+
+#[test]
+fn compiler_pin_rejects_invalid_declarations_without_echo() {
+    let directory = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let file = directory.path().join("pin.json");
+    let sha = COMPILER_COMPONENT_SHA;
+    let valid = pin_json("0.0.3", sha);
+    let mut cases = vec![
+        String::new(),
+        format!("{valid} {{}}"),
+        format!(r#"["wsr-gha","0.0.3","wsr:provider/compiler@0.1.0","{sha}"]"#),
+        valid.replacen('{', r#"{"secret":1,"#, 1),
+        valid.replacen('{', r#"{"version":"0.0.3","#, 1),
+        valid.replace(r#""version":"0.0.3","#, ""),
+        valid.replace("wsr-gha", "WSR-GHA"),
+        valid.replace("@0.1.0", "@0.1.1"),
+        pin_json("0.0.3", &sha.to_uppercase()),
+        pin_json("0.0.3", &sha[1..]),
+    ];
+    let versions = "1.2 1.2.3.4 01.2.3 1.2.+3 1.2.3-rc 1..3 4294967296.0.0";
+    cases.extend(versions.split(' ').map(|version| pin_json(version, sha)));
+    for json in cases {
+        std::fs::write(&file, &json).unwrap();
+        let output = compiler_pin(&file, COMPILER_COMPONENT);
+        assert_error(&output, "--compiler-pin is not a valid compiler pin\n");
+    }
+}
+
+#[test]
+fn compiler_pin_rejects_missing_oversized_and_nonregular_files() {
+    let directory = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let path = |name: &str| directory.path().join(name);
+    let json = pin_json("0.0.3", COMPILER_COMPONENT_SHA);
+    std::fs::write(path("valid"), &json).unwrap();
+    std::fs::write(path("oversized"), format!("{json:<4097}")).unwrap();
+    let mut files = vec![path("missing"), path("oversized"), path("")];
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(path("valid"), path("link")).unwrap();
+        let fifo = Command::new("mkfifo").arg(path("fifo")).status().unwrap();
+        assert!(fifo.success());
+        files.extend([path("link"), path("fifo")]);
+    }
+    let message = "--compiler-pin must be a readable regular file of at most 4096 bytes\n";
+    for file in files {
+        assert_error(&compiler_pin(&file, COMPILER_COMPONENT), message);
+    }
+}
+
+#[test]
+fn compiler_pin_requires_the_preset_and_excludes_other_pins_and_manual_flags() {
+    let conflict = "cannot be used with";
+    for (args, needle) in [
+        ("--max-bytes 3", "--compiler-abi"),
+        ("--compiler-abi", "--max-bytes <N>"),
+        ("--compiler-abi --max-bytes 3 --sha256 x", conflict),
+        // Without --compiler-abi, a manual flag must not excuse the missing preset.
+        ("--max-bytes 3 --component", conflict),
+        ("--no-imports", conflict),
+        ("--require-interface x", conflict),
+        ("--require-function x", conflict),
+        ("--byte-signature", conflict),
+    ] {
+        let mut all = vec!["verify-provider", "--compiler-pin", "missing"];
+        all.extend(args.split(' '));
+        let usage = wsr(&all, Stdio::null()).wait_with_output().unwrap();
+        assert_eq!(usage.status.code(), Some(2), "{usage:?}");
+        let stderr = String::from_utf8(usage.stderr).unwrap();
+        assert!(stderr.contains(needle), "{args}: {stderr}");
+    }
+}

@@ -2,6 +2,9 @@
 
 ### Check a provider artifact digest
 
+- Add `--compiler-pin FILE` to `wsr verify-provider --compiler-abi` to read the digest from a small
+  experimental JSON pin instead of `--sha256`. The pin's provider and version are declarations
+  only: they are not authenticated or compared with the artifact.
 - Add `--compiler-abi` to `wsr verify-provider --max-bytes N --sha256 HEX` to check an artifact
   against the experimental compiler provider shape with one flag. The shape may change and is not
   a stable contract. It does not check the provider protocol, identity or trust, or run anything.

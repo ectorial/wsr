@@ -734,6 +734,9 @@ version = "0.0.3"
 dependencies = [
  "anyhow",
  "clap",
+ "libc",
+ "serde",
+ "serde_json",
  "sha2",
  "tempfile",
  "wasmparser",

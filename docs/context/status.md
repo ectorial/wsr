@@ -118,6 +118,10 @@ for delivery gates.
   native Python pass/failure references, and Cargo integration coverage. See
   [tests/README.md](../../tests/README.md). This does not validate WSR workflow execution or security.
 - [x] Sixteen-product-crate Cargo workspace and binary entry point, with private template-based xtask tooling.
+- [x] `verify-provider --compiler-abi --max-bytes N --compiler-pin FILE` reads the digest from an
+  explicit experimental JSON pin instead of `--sha256`. CLI tests cover strict fields, versions,
+  file type and size limits, digest and shape mismatches, usage and no echo. Provider and version
+  are unauthenticated declarations; no discovery, lock file or execution. Gate 1b remains unmet.
 - [x] `verify-provider --compiler-abi --max-bytes N` applies the existing Component, import,
   interface, function and byte-signature checks to the experimental `wsr:provider/compiler@0.1.0`
   `compile` shape. CLI tests cover an import-free synthetic Component, parity with the manual

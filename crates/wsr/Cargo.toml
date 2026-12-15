@@ -18,12 +18,17 @@ path = "src/bin/wsr.rs"
 [dependencies]
 anyhow.workspace      = true
 clap.workspace        = true
+serde.workspace       = true
+serde_json.workspace  = true
 sha2.workspace        = true
 wsr-cli.workspace     = true
 wsr-engine.workspace  = true
 wsr-gha.workspace     = true
 wsr-types.workspace   = true
 wasmparser.workspace  = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

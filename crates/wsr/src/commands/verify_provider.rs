@@ -1,6 +1,7 @@
 use std::io::{ErrorKind, Read, Write};
 
 use std::num::NonZeroU64;
+use std::path::Path;
 
 use sha2::{Digest as _, Sha256};
 use wasmparser::PrimitiveValType;
@@ -8,6 +9,75 @@ use wasmparser::component_types::{
     ComponentDefinedType, ComponentEntityType, ComponentFuncType, ComponentItem, ComponentValType,
 };
 use wasmparser::types::TypesRef;
+
+/// Where the expected digest comes from.
+pub enum Pin<'a> {
+    Digest(&'a str),
+    CompilerFile(&'a Path),
+}
+
+/// Experimental pin file. `provider` and `version` are declarations, not verified identity.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CompilerPin {
+    provider: String,
+    version: String,
+    protocol: String,
+    sha256: String,
+}
+
+const MAX_PIN_BYTES: u64 = 4096;
+
+/// Returns the digest declared by a valid pin file. Errors never echo the path or contents.
+fn read_compiler_pin(path: &Path) -> anyhow::Result<String> {
+    let bytes = read_pin_file(path).ok_or_else(|| {
+        anyhow::anyhow!("--compiler-pin must be a readable regular file of at most 4096 bytes")
+    })?;
+    // serde also accepts a struct as a JSON array; only an object is a pin.
+    serde_json::from_slice::<CompilerPin>(&bytes)
+        .ok()
+        .filter(|pin| {
+            bytes.trim_ascii_start().starts_with(b"{")
+                && pin.provider == "wsr-gha"
+                && is_canonical_version(&pin.version)
+                && pin.protocol == "wsr:provider/compiler@0.1.0"
+                && is_sha256_hex(&pin.sha256)
+        })
+        .map(|pin| pin.sha256)
+        .ok_or_else(|| anyhow::anyhow!("--compiler-pin is not a valid compiler pin"))
+}
+
+/// Checks the file type before opening, since opening a FIFO could block.
+fn read_pin_file(path: &Path) -> Option<Vec<u8>> {
+    if !std::fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    let mut options = std::fs::File::options();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.read(true).open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    file.take(MAX_PIN_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= MAX_PIN_BYTES).then_some(bytes)
+}
+
+/// Exactly `X.Y.Z`, each a u32 without sign or leading zeros.
+fn is_canonical_version(version: &str) -> bool {
+    version.split('.').count() == 3
+        && version
+            .split('.')
+            .all(|part| part.parse::<u32>().is_ok_and(|n| n.to_string() == part))
+}
+
+fn is_sha256_hex(pin: &str) -> bool {
+    pin.len() == 64 && pin.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
 
 /// A function the selected interface instance must export directly.
 pub(crate) struct RequiredFunction<'a> {
@@ -52,7 +122,7 @@ pub(crate) fn verify_sha256(
     interface: Option<&str>,
     function: Option<RequiredFunction<'_>>,
 ) -> anyhow::Result<()> {
-    if pin.len() != 64 || !pin.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+    if !is_sha256_hex(pin) {
         anyhow::bail!("--sha256 must be 64 lowercase hexadecimal characters");
     }
     let mut tee = Tee {
@@ -153,7 +223,7 @@ fn has_top_level_imports(bytes: &[u8]) -> bool {
 }
 
 pub fn run(
-    pin: &str,
+    pin: Pin<'_>,
     max_bytes: Option<NonZeroU64>,
     component: bool,
     no_imports: bool,
@@ -161,9 +231,17 @@ pub fn run(
     function: Option<&str>,
     byte_signature: bool,
 ) -> anyhow::Result<()> {
+    let (digest, declarations) = match pin {
+        Pin::Digest(digest) => (digest.to_owned(), ""),
+        Pin::CompilerFile(path) => (
+            read_compiler_pin(path)
+                .map_err(|error| anyhow::anyhow!("wsr verify-provider: {error}"))?,
+            "pin: provider and version are declarations only, not checked against the artifact\n",
+        ),
+    };
     verify_sha256(
         std::io::stdin().lock(),
-        pin,
+        &digest,
         max_bytes,
         component,
         no_imports,
@@ -212,7 +290,7 @@ pub fn run(
     };
     let mut stdout = std::io::stdout().lock();
     match stdout
-        .write_all(report.as_bytes())
+        .write_all(format!("{declarations}{report}").as_bytes())
         .and_then(|()| stdout.flush())
     {
         Err(error) if error.kind() == ErrorKind::BrokenPipe => Ok(()),
