@@ -12,8 +12,8 @@ flowchart LR
 ## Current scaffold
 
 [Typed argument definitions](../../crates/wsr-cli/src/lib.rs) use clap;
-[dispatch](../../crates/wsr/src/commands/mod.rs) selects nine handlers: `init`, `run`, `daemon`,
-`list`, `inspect`, `cache`, `hook`, `status`, and `verify-provider`. These cover twelve operational leaf paths,
+[dispatch](../../crates/wsr/src/commands/mod.rs) selects ten handlers: `init`, `run`, `daemon`,
+`list`, `inspect`, `cache`, `hook`, `status`, `verify-plan`, and `verify-provider`. These cover thirteen operational leaf paths,
 including `cache list/verify/purge` and `hook install/remove`.
 
 Plain `run` and seven other placeholder leaves write `error: wsr <command>: not implemented yet` followed by a newline
@@ -113,6 +113,19 @@ bytes. Violations exit 1 with fixed messages, before stdin is read. `provider` a
 declare what the author intended: they are not authenticated, inferred from the artifact or compared
 with it. The digest and compiler shape checks still verify the exact bytes. WSR never searches for a
 pin file. Success adds a `pin:` line.
+
+`wsr verify-plan < plan.json` checks untrusted compiler output offline, without flags. It accepts
+one JSON value of at most 1 MiB (1048576 bytes, including whitespace):
+
+```json
+["wsr:plan/sh@0.1.0", [["build", [], ["echo ok"]]]]
+```
+
+Each job is its ID, prerequisites and one or more ordered `sh` scripts. Unique IDs match
+`[A-Za-z_][A-Za-z0-9_-]*`, prerequisites name earlier jobs, and every script is nonblank without NUL
+or `${{`. Success prints job and step counts and limits. Violations exit 1 without echoing input.
+Nothing is executed or granted, no provider is loaded, and origin, script syntax and safety are not
+checked. The format is experimental and may change.
 
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap

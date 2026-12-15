@@ -8,6 +8,7 @@ pub mod inspect;
 pub mod list;
 pub mod run;
 pub mod status;
+mod verify_plan;
 mod verify_provider;
 
 fn not_implemented(command: &str) -> anyhow::Result<()> {
@@ -24,6 +25,7 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
         Cmd::Cache { action } => cache::run(action),
         Cmd::Hook { action } => hook::run(action),
         Cmd::Status => status::run(),
+        Cmd::VerifyPlan => verify_plan::run(),
         Cmd::VerifyProvider {
             sha256,
             max_bytes,

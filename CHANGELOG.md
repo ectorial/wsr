@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Check an experimental compiler plan
+
+- Run `wsr verify-plan < plan.json` to check the structure of an experimental compiler plan and
+  print its job and step counts. It runs no scripts and does not check who produced the plan.
+
 ### Check a provider artifact digest
 
 - Add `--compiler-pin FILE` to `wsr verify-provider --compiler-abi` to read the digest from a small
