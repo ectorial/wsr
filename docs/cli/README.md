@@ -78,6 +78,13 @@ any `@version`. A missing name or an export of another kind exits 1 with
 `Component does not export the required interface instance`, without echoing NAME. Success adds
 an `interface:` line. The instance's WIT signatures, trust and protocol are not checked.
 
+Add `--require-function NAME` (which requires `--require-interface`) to require, after the checks
+above, that the selected instance directly exports a function whose name equals NAME exactly and
+case-sensitively. A missing name, an export of another kind, or a function found only at the top
+level, in another instance or in a nested instance exits 1 with
+`required interface instance does not export the required function`, without echoing NAME.
+Success adds a `function:` line. The function is never called and its signature is not checked.
+
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.

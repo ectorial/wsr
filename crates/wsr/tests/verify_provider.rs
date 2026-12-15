@@ -287,7 +287,7 @@ fn require(name: &str, extra: &[&str], pin: &str, input: &[u8]) -> Output {
         "--require-interface",
         name,
     ];
-    let tail = ["--sha256", pin, "--max-bytes", "64"];
+    let tail = ["--sha256", pin, "--max-bytes", "256"];
     let mut child = wsr(&[&args[..], extra, &tail].concat(), Stdio::piped());
     let _ = child.stdin.take().unwrap().write_all(input);
     child.wait_with_output().unwrap()
@@ -374,5 +374,109 @@ fn require_interface_requires_component_mode_and_a_name() {
         let usage = usage.wait_with_output().unwrap();
         assert_eq!(usage.status.code(), Some(2), "{usage:?}");
         assert!(usage.stdout.is_empty());
+    }
+}
+
+// Imports `secret-name: func()`, then builds two instances from exports: `provider` exports that
+// function as `run` and its type as `kind`; `other` only nests the first instance as `nested`.
+// Digest computed independently with `shasum -a 256`.
+const FUNCTION_COMPONENT: &[u8] = b"\0asm\x0d\0\x01\0\x07\x05\x01\x40\x00\x01\x00\
+    \x0a\x10\x01\x00\x0bsecret-name\x01\x00\
+    \x05\x1e\x02\x01\x02\x00\x03run\x01\x00\x00\x04kind\x03\x00\x01\x01\x00\x06nested\x05\x00\
+    \x0b\x18\x02\x00\x08provider\x05\x00\x00\x00\x05other\x05\x01\x00";
+const FUNCTION_COMPONENT_SHA: &str =
+    "d19d89f1757a6bc558756921eae8d4f538c58784ca9f5af338dff60e9ac9becf";
+const MISSING_FUNCTION: &str =
+    "required interface instance does not export the required function\n";
+
+fn require_function(interface: &str, function: &str, pin: &str, input: &[u8]) -> Output {
+    require(interface, &["--require-function", function], pin, input)
+}
+
+#[test]
+fn require_function_accepts_an_exact_direct_function_export() {
+    let (pin, input) = (FUNCTION_COMPONENT_SHA, FUNCTION_COMPONENT);
+    let output = require_function("provider", "run", pin, input);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "sha256: matches pin\ncomponent: binary validates as a WebAssembly Component\n\
+             {INTERFACE_LINE}function: the required name is a direct function export of that \
+             instance; its signature is not checked\n\
+             scope: the artifact was not loaded or executed, and its \
+             authenticity, identity, protocol and WIT interfaces are not checked\n"
+        )
+    );
+    let without = require("provider", &[], pin, input);
+    assert_eq!(without.status.code(), Some(0), "{without:?}");
+    assert!(!String::from_utf8_lossy(&without.stdout).contains("function:"));
+}
+
+#[test]
+fn require_function_rejects_missing_wrong_kind_and_indirect_exports_without_echo() {
+    for (interface, function) in [
+        ("provider", "absent"),
+        ("provider", "Run"),
+        ("provider", "ru"),
+        ("provider", ""),
+        ("provider", "secret-name"),
+        ("provider", "kind"),
+        ("other", "run"),
+        ("other", "nested"),
+    ] {
+        let (pin, input) = (FUNCTION_COMPONENT_SHA, FUNCTION_COMPONENT);
+        // `assert_error` compares all of stderr, so no requested or artifact name can be echoed.
+        assert_error(
+            &require_function(interface, function, pin, input),
+            MISSING_FUNCTION,
+        );
+    }
+    let name = "wsr:test/provider@0.1.0";
+    let empty = require_function(name, "run", INSTANCE_COMPONENT_SHA, INSTANCE_COMPONENT);
+    assert_error(&empty, MISSING_FUNCTION);
+}
+
+#[test]
+fn require_function_keeps_earlier_check_precedence() {
+    let (pin, input) = (FUNCTION_COMPONENT_SHA, FUNCTION_COMPONENT);
+    let interface = require_function("absent", "absent", pin, input);
+    let missing_interface = "Component does not export the required interface instance\n";
+    assert_error(&interface, missing_interface);
+    let extra = ["--no-imports", "--require-function", "absent"];
+    let imports = require("absent", &extra, pin, input);
+    assert_error(&imports, "Component has top-level imports\n");
+    let mismatch = require_function("provider", "absent", EMPTY_COMPONENT_SHA, input);
+    assert_error(&mismatch, "sha256 does not match the pin\n");
+    let (pin, input) = (TRUNCATED_COMPONENT_SHA, TRUNCATED_COMPONENT);
+    let malformed = require_function("provider", "run", pin, input);
+    assert_error(&malformed, "WebAssembly Component validation failed\n");
+}
+
+#[test]
+fn require_function_requires_an_interface_and_a_name() {
+    let base = ["verify-provider", "--sha256", ABC, "--max-bytes", "3"];
+    for (extra, needle) in [
+        (
+            &["--component", "--require-function", "run"][..],
+            "--require-interface <NAME>",
+        ),
+        (
+            &[
+                "--component",
+                "--require-interface",
+                "x",
+                "--require-function",
+            ],
+            "a value is required for '--require-function <NAME>'",
+        ),
+    ] {
+        let usage = wsr(&[&base[..], extra].concat(), Stdio::null());
+        let usage = usage.wait_with_output().unwrap();
+        assert_eq!(usage.status.code(), Some(2), "{usage:?}");
+        assert!(usage.stdout.is_empty());
+        let stderr = String::from_utf8(usage.stderr).unwrap();
+        assert!(stderr.contains(needle), "{stderr}");
     }
 }
