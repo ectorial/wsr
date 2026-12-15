@@ -2,6 +2,9 @@
 
 ### Check a provider artifact digest
 
+- Add `--require-function NAME` to `wsr verify-provider --require-interface` to require that
+  instance to directly export a function named exactly NAME. It does not check the function's
+  signature or run anything.
 - Add `--require-interface NAME` to `wsr verify-provider --component` to require a top-level
   Component instance export named exactly NAME. It does not check WIT signatures or run anything.
 - Add `--no-imports` to `wsr verify-provider --component` to reject a valid Component that

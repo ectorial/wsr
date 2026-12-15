@@ -3,6 +3,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::num::NonZeroU64;
 
 use sha2::{Digest as _, Sha256};
+use wasmparser::component_types::{ComponentEntityType, ComponentItem};
 
 /// Hashes written bytes and, in Component mode, keeps a growing copy for later validation.
 struct Tee {
@@ -27,8 +28,9 @@ impl Write for Tee {
 /// Streams `reader` through SHA-256 with a fixed buffer and compares it with a 64-character
 /// lowercase hex `pin`. With `component`, the same bounded bytes are validated as a WebAssembly
 /// Component only after the digest matches; with `no_imports`, a valid Component declaring any
-/// top-level import is then rejected. Bytes are never loaded or executed, and errors never
-/// echo the pin, the input or parser details.
+/// top-level import is then rejected. `interface` requires a top-level instance export, and
+/// `function` a direct function export of that instance, by exact name. Bytes are
+/// never loaded or executed, and errors never echo the pin, the input or parser details.
 pub(crate) fn verify_sha256(
     reader: impl Read,
     pin: &str,
@@ -36,6 +38,7 @@ pub(crate) fn verify_sha256(
     component: bool,
     no_imports: bool,
     interface: Option<&str>,
+    function: Option<&str>,
 ) -> anyhow::Result<()> {
     if pin.len() != 64 || !pin.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         anyhow::bail!("--sha256 must be 64 lowercase hexadecimal characters");
@@ -71,15 +74,22 @@ pub(crate) fn verify_sha256(
             "Component has top-level imports"
         );
         if let Some(name) = interface {
-            anyhow::ensure!(
-                matches!(
-                    types.component_item_for_export(name).map(|item| &item.ty),
-                    Some(wasmparser::component_types::ComponentEntityType::Instance(
-                        _
-                    ))
-                ),
-                "Component does not export the required interface instance"
-            );
+            let Some(ComponentItem {
+                ty: ComponentEntityType::Instance(instance),
+                ..
+            }) = types.component_item_for_export(name)
+            else {
+                anyhow::bail!("Component does not export the required interface instance");
+            };
+            if let Some(function) = function {
+                anyhow::ensure!(
+                    matches!(
+                        types[*instance].exports.get(function).map(|item| &item.ty),
+                        Some(ComponentEntityType::Func(_))
+                    ),
+                    "required interface instance does not export the required function"
+                );
+            }
         }
     }
     Ok(())
@@ -111,6 +121,7 @@ pub fn run(
     component: bool,
     no_imports: bool,
     interface: Option<&str>,
+    function: Option<&str>,
 ) -> anyhow::Result<()> {
     verify_sha256(
         std::io::stdin().lock(),
@@ -119,11 +130,12 @@ pub fn run(
         component,
         no_imports,
         interface,
+        function,
     )
     .map_err(|error| anyhow::anyhow!("wsr verify-provider: {error}"))?;
     let report = if component {
         format!(
-            "sha256: matches pin\ncomponent: binary validates as a WebAssembly Component\n{}{}\
+            "sha256: matches pin\ncomponent: binary validates as a WebAssembly Component\n{}{}{}\
              scope: the artifact was not loaded or executed, and its authenticity, identity, \
              protocol and WIT interfaces are not checked\n",
             if no_imports {
@@ -133,6 +145,12 @@ pub fn run(
             },
             if interface.is_some() {
                 "interface: the required name is a top-level Component instance export\n"
+            } else {
+                ""
+            },
+            if function.is_some() {
+                "function: the required name is a direct function export of that instance; \
+                 its signature is not checked\n"
             } else {
                 ""
             },
@@ -166,6 +184,7 @@ mod tests {
                 NonZeroU64::new(64),
                 component,
                 false,
+                None,
                 None,
             )
             .unwrap_err();
