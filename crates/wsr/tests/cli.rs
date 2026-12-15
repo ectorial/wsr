@@ -76,6 +76,7 @@ fn help_and_version_succeed_without_operational_output() {
         assert!(help.contains(name), "missing {name} in root help");
     }
     assert!(help.contains("verify-provider"));
+    assert!(help.contains("verify-plan"));
 
     let mut paths: Vec<Vec<&str>> = LEAVES
         .iter()

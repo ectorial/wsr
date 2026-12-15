@@ -13,8 +13,8 @@ The implementation checklist is [CHECKLIST.md](status.md).
 - [The binary](../../crates/wsr/src/bin/wsr.rs) forwards OS-string arguments to
   [the application entrypoint](../../crates/wsr/src/lib.rs), which owns parsing, diagnostics,
   exit codes, and [command dispatch](../../crates/wsr/src/commands/mod.rs).
-- Eight handler modules cover eleven operational leaf paths. Static inspection reads an explicit
-  workflow file through the temporary built-in frontend (D-031); the other ten paths remain stubs.
+- The [CLI](../cli/README.md) includes static inspection through the temporary built-in frontend
+  (D-031) and separate offline checks for provider artifacts and experimental shell plans.
 - Parser/executable contract tests cover help/version, arguments, placeholders, and unchanged
   repository sentinels. They do not establish workflow execution or isolation.
 - [wsr-types](../../crates/wsr-types/src/lib.rs) contains early serializable types, a provider trait,
