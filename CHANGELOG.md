@@ -2,6 +2,9 @@
 
 ### Check a provider artifact digest
 
+- Add `--byte-signature` to `wsr verify-provider --require-function` to require that function to
+  be synchronous, take exactly one `list<u8>` and return `list<u8>`. It does not check what the
+  bytes mean, the provider protocol or trust, and does not run anything.
 - Add `--require-function NAME` to `wsr verify-provider --require-interface` to require that
   instance to directly export a function named exactly NAME. It does not check the function's
   signature or run anything.

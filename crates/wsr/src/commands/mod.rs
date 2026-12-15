@@ -31,6 +31,7 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
             no_imports,
             require_interface,
             require_function,
+            byte_signature,
         } => verify_provider::run(
             &sha256,
             max_bytes,
@@ -38,6 +39,7 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
             no_imports,
             require_interface.as_deref(),
             require_function.as_deref(),
+            byte_signature,
         ),
     }
 }

@@ -480,3 +480,84 @@ fn require_function_requires_an_interface_and_a_name() {
         assert!(stderr.contains(needle), "{stderr}");
     }
 }
+
+// Imports nine functions and re-exports them from one `provider` instance. `run` is
+// `func(in: list<u8>) -> list<u8>`; `alias` is the same with label `x` and `u8` behind a type
+// index. The others differ: `arg` takes and `ret` returns `list<s8>`, `text` takes `string`,
+// `none` and `two` change the arity, `unit` has no result, and `async` is an async function.
+// Digest computed independently with `shasum -a 256`.
+const SIGNATURE_COMPONENT: &[u8] = b"\0asm\x0d\0\x01\0\
+    \x07\x4d\x0dp\x7dp\x7e\x7dp\x02\x40\x01\x02in\x00\x00\x00\x40\x01\x01x\x03\x00\x03\x40\x01\
+    \x02in\x01\x00\x00\x40\x01\x02ins\x00\x00\x40\x01\x02in\x00\x00\x01\x40\x00\x00\x00\x40\
+    \x02\x01a\x00\x01b\x00\x00\x00\x40\x01\x02in\x00\x01\x00\x43\x01\x02in\x00\x00\x00\
+    \x0a\x47\x09\x00\x03run\x01\x04\x00\x05alias\x01\x05\x00\x03arg\x01\x06\x00\x04text\x01\
+    \x07\x00\x03ret\x01\x08\x00\x04none\x01\x09\x00\x03two\x01\x0a\x00\x04unit\x01\x0b\x00\x05\
+    async\x01\x0c\
+    \x05\x49\x01\x01\x09\x00\x03run\x01\x00\x00\x05alias\x01\x01\x00\x03arg\x01\x02\x00\x04tex\
+    t\x01\x03\x00\x03ret\x01\x04\x00\x04none\x01\x05\x00\x03two\x01\x06\x00\x04unit\x01\x07\
+    \x00\x05async\x01\x08\
+    \x0b\x0e\x01\x00\x08provider\x05\x00\x00";
+const SIGNATURE_COMPONENT_SHA: &str =
+    "aefc7464fa360528b050a4b3d88d7669e2c5c1619662bde35be87e540701ed13";
+const WRONG_SIGNATURE: &str =
+    "required function is not a synchronous function from one list<u8> to list<u8>\n";
+
+fn byte_signature(interface: &str, function: &str, pin: &str, input: &[u8]) -> Output {
+    let extra = ["--require-function", function, "--byte-signature"];
+    require(interface, &extra, pin, input)
+}
+
+#[test]
+fn byte_signature_accepts_one_byte_list_to_byte_list_with_any_label() {
+    let (pin, input) = (SIGNATURE_COMPONENT_SHA, SIGNATURE_COMPONENT);
+    for function in ["run", "alias"] {
+        let output = byte_signature("provider", function, pin, input);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!(
+                "sha256: matches pin\ncomponent: binary validates as a WebAssembly Component\n\
+                 {INTERFACE_LINE}function: the required name is a direct function export of that \
+                 instance\n\
+                 signature: synchronous, exactly one list<u8> parameter (any label), list<u8> \
+                 result\n\
+                 scope: the artifact was not loaded or executed, and its authenticity, identity, \
+                 trust, protocol, byte payload schema and other WIT types are not checked\n"
+            )
+        );
+    }
+}
+
+#[test]
+fn byte_signature_rejects_other_signatures_only_when_requested() {
+    let (pin, input) = (SIGNATURE_COMPONENT_SHA, SIGNATURE_COMPONENT);
+    for function in ["arg", "text", "ret", "none", "two", "unit", "async"] {
+        let allowed = require_function("provider", function, pin, input);
+        assert_eq!(allowed.status.code(), Some(0), "{function}: {allowed:?}");
+        let stdout = String::from_utf8(allowed.stdout).unwrap();
+        assert!(stdout.contains("its signature is not checked\n"));
+        // `assert_error` compares all of stderr, so no name or type from the artifact is echoed.
+        let rejected = byte_signature("provider", function, pin, input);
+        assert_error(&rejected, WRONG_SIGNATURE);
+    }
+}
+
+#[test]
+fn byte_signature_keeps_earlier_check_precedence() {
+    let (pin, input) = (SIGNATURE_COMPONENT_SHA, SIGNATURE_COMPONENT);
+    let missing = byte_signature("provider", "absent", pin, input);
+    assert_error(&missing, MISSING_FUNCTION);
+    let mismatch = byte_signature("provider", "arg", EMPTY_COMPONENT_SHA, input);
+    assert_error(&mismatch, "sha256 does not match the pin\n");
+}
+
+#[test]
+fn byte_signature_requires_a_function_name() {
+    let args = ["--byte-signature"];
+    let usage = require("provider", &args, EMPTY_COMPONENT_SHA, EMPTY_COMPONENT);
+    assert_eq!(usage.status.code(), Some(2), "{usage:?}");
+    assert!(usage.stdout.is_empty());
+    let stderr = String::from_utf8(usage.stderr).unwrap();
+    assert!(stderr.contains("--require-function <NAME>"), "{stderr}");
+}

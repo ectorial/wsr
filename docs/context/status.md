@@ -118,6 +118,11 @@ for delivery gates.
   native Python pass/failure references, and Cargo integration coverage. See
   [tests/README.md](../../tests/README.md). This does not validate WSR workflow execution or security.
 - [x] Sixteen-product-crate Cargo workspace and binary entry point, with private template-based xtask tooling.
+- [x] `verify-provider ... --require-function NAME --byte-signature` requires that function to be
+  synchronous from exactly one `list<u8>` (any label) to `list<u8>`, using validated types. CLI
+  tests cover a synthetic Component with direct and aliased byte lists, wrong parameter, result
+  and arity, a missing result, an async function, check precedence, usage and no echo. No payload
+  schema, protocol or trust check, loading or execution; Gate 1b remains unmet.
 - [x] `verify-provider --component --require-interface NAME --require-function NAME` requires an
   exactly named direct function export in the selected instance. CLI tests cover a synthetic
   Component that re-exports an imported function, empty and nested instances, wrong names and
