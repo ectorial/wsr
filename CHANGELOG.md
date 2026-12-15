@@ -83,6 +83,8 @@
 - `--literal-plan` lets steps omit `shell` when workflow or job `defaults` are exactly
   `{run: {shell: sh}}`. Any other shell or defaults value, even when overridden, and steps
   with no `sh` declared or inherited are refused. Nothing runs.
+- `--literal-plan` accepts the exact scalar `on: workflow_dispatch` as well as `on: push`. Lists,
+  mappings, inputs and other triggers are refused. No event is simulated and nothing runs.
 
 ### Inspect GitHub Actions workflows locally
 

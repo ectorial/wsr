@@ -186,10 +186,12 @@ for delivery gates.
   selection, line-ending and malformed-YAML mismatches, invalid pins, unechoed diagnostics and
   the `--dry-run` requirement. Byte identity only: no authorship, review or trust evidence.
 - [x] Opt-in `run --dry-run --literal-plan` strictly decodes the inspected bytes into a private
-  plan (`on: push`, `ubuntu-24.04` jobs of one or more literal `shell: sh` run steps, optional
+  plan (scalar `on: push` or `on: workflow_dispatch`,
+  `ubuntu-24.04` jobs of one or more literal `shell: sh` run steps, optional
   scalar or list `needs`, optional positive u32 integer job `timeout-minutes`, step `shell: sh` explicit or inherited from
   exact workflow/job `defaults: {run: {shell: sh}}`, no other fields; CLI and unit tests cover
-  inherited acceptance and refusal of missing, null, other, overridden or extended declarations). CLI tests cover single and numbered multi-step
+  inherited acceptance and refusal of missing, null, other, overridden or extended declarations,
+  and of list, mapping, inputs and other triggers). CLI tests cover single and numbered multi-step
   success, per-job sizes in dependency order for multi-job files with `--job` closure, without
   execution or script echo, whole-file fixed-message refusals including an invalid later step or
   unselected job, and the `--dry-run` requirement; unit tests distinguish equal-length scripts,
