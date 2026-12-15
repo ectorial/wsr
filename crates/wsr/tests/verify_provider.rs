@@ -561,3 +561,131 @@ fn byte_signature_requires_a_function_name() {
     let stderr = String::from_utf8(usage.stderr).unwrap();
     assert!(stderr.contains("--require-function <NAME>"), "{stderr}");
 }
+
+// An import-free Component exporting the instance `wsr:provider/compiler@0.1.0`, whose `compile`
+// is `func(in: list<u8>) -> list<u8>`. It is lifted from a nested core module that exports memory
+// `m`, core function `c` and realloc `r`; both bodies are `unreachable` and are never run.
+// Digests here and below computed independently with `shasum -a 256`.
+const COMPILER_COMPONENT: &[u8] = b"\0asm\x0d\0\x01\0\
+    \x01\x3d\0asm\x01\0\0\0\
+    \x01\x0f\x02\x60\x02\x7f\x7f\x01\x7f\x60\x04\x7f\x7f\x7f\x7f\x01\x7f\
+    \x03\x03\x02\x00\x01\x05\x03\x01\x00\x01\
+    \x07\x0d\x03\x01m\x02\x00\x01c\x00\x00\x01r\x00\x01\
+    \x0a\x09\x02\x03\x00\x00\x0b\x03\x00\x00\x0b\
+    \x02\x04\x01\x00\x00\x00\
+    \x06\x13\x03\x00\x02\x01\x00\x01m\x00\x00\x01\x00\x01c\x00\x00\x01\x00\x01r\
+    \x07\x0b\x02\x70\x7d\x40\x01\x02in\x00\x00\x00\
+    \x08\x0a\x01\x00\x00\x00\x02\x03\x00\x04\x01\x01\
+    \x05\x0e\x01\x01\x01\x00\x07compile\x01\x00\
+    \x0b\x21\x01\x00\x1bwsr:provider/compiler@0.1.0\x05\x00\x00";
+const COMPILER_COMPONENT_SHA: &str =
+    "ef0da8303d5199c944819ce10c11a8955dc723d279db2d1bca69ed0fd44604ab";
+
+fn compiler_abi(pin: &str, limit: &str, input: &[u8]) -> Output {
+    let args = ["verify-provider", "--compiler-abi", "--sha256", pin];
+    let mut child = wsr(
+        &[&args[..], &["--max-bytes", limit]].concat(),
+        Stdio::piped(),
+    );
+    let _ = child.stdin.take().unwrap().write_all(input);
+    child.wait_with_output().unwrap()
+}
+
+/// Replaces the only occurrence of `from` in the compiler fixture with equally long bytes.
+fn compiler_variant(from: &[u8], to: &[u8]) -> Vec<u8> {
+    let mut bytes = COMPILER_COMPONENT.to_vec();
+    let mut matches = (0..bytes.len()).filter(|&at| bytes[at..].starts_with(from));
+    let at = matches.next().unwrap();
+    assert!(matches.next().is_none() && from.len() == to.len());
+    bytes[at..at + to.len()].copy_from_slice(to);
+    bytes
+}
+
+#[test]
+fn compiler_abi_accepts_the_experimental_shape_like_the_manual_flags() {
+    let (pin, input) = (COMPILER_COMPONENT_SHA, COMPILER_COMPONENT);
+    let output = compiler_abi(pin, "256", input);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let extra = [
+        "--no-imports",
+        "--require-function",
+        "compile",
+        "--byte-signature",
+    ];
+    let manual = require("wsr:provider/compiler@0.1.0", &extra, pin, input);
+    assert_eq!(manual.status.code(), Some(0), "{manual:?}");
+    assert_eq!(output.stdout, manual.stdout);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    for line in ["component: ", "imports: none", "interface: ", "signature: "] {
+        assert!(stdout.contains(line), "missing {line}: {stdout}");
+    }
+    assert!(stdout.contains("trust, protocol, byte payload schema"));
+}
+
+#[test]
+fn compiler_abi_rejects_each_deviation_without_echo() {
+    let mut importing = COMPILER_COMPONENT.to_vec();
+    importing.extend_from_slice(b"\x0a\x0b\x01\x00\x06secret\x01\x01");
+    for (pin, input, message) in [
+        (
+            "e4b2fc072f6aa876f82c2dcf9268cf55bf08bf9e81b652b26adec7de050bf1d3",
+            compiler_variant(b"@0.1.0", b"@0.1.1"),
+            "Component does not export the required interface instance\n",
+        ),
+        (
+            "75c73ff37074fe29f48be23e9503bbfa3ff498e5a267d6f824d27a86eb778d6d",
+            compiler_variant(b"compile\x01", b"compose\x01"),
+            MISSING_FUNCTION,
+        ),
+        (
+            "adc025d559fe5c3bd5a85ad01b986a6028a3b38c1d569182e94c7dbc983e22ef",
+            compiler_variant(b"\x70\x7d", b"\x70\x7e"),
+            WRONG_SIGNATURE,
+        ),
+        (
+            "37ca47e95d4db76c95bb59051e98fe90fbbdc80df7c501a59a532734461cfeda",
+            importing,
+            "Component has top-level imports\n",
+        ),
+    ] {
+        let valid = component(pin, "256", &input);
+        assert_eq!(valid.status.code(), Some(0), "{valid:?}");
+        assert_error(&compiler_abi(pin, "256", &input), message);
+    }
+}
+
+#[test]
+fn compiler_abi_keeps_digest_bound_and_component_checks() {
+    let input = COMPILER_COMPONENT;
+    let mismatch = compiler_abi(EMPTY_COMPONENT_SHA, "256", input);
+    assert_error(&mismatch, "sha256 does not match the pin\n");
+    let oversized = compiler_abi(COMPILER_COMPONENT_SHA, "64", input);
+    assert_error(&oversized, "input exceeds --max-bytes\n");
+    let core = compiler_abi(WASM_HEADER, "8", b"\0asm\x01\0\0\0");
+    assert_error(&core, "input is not a WebAssembly Component\n");
+}
+
+#[test]
+fn compiler_abi_requires_pin_and_bound_and_conflicts_with_manual_flags() {
+    let (pin, bound) = (["--sha256", ABC], ["--max-bytes", "3"]);
+    let both = [pin, bound].concat();
+    let conflict = "cannot be used with";
+    for (args, extra, needle) in [
+        (&pin[..], &[][..], "--max-bytes <N>"),
+        (&bound, &[], "--sha256 <HEX>"),
+        (&both, &["--component"], conflict),
+        (&both, &["--no-imports"], conflict),
+        (&both, &["--require-interface", "x"], conflict),
+        (&both, &["--require-function", "x"], conflict),
+        (&both, &["--byte-signature"], conflict),
+    ] {
+        let base = ["verify-provider", "--compiler-abi"];
+        let usage = wsr(&[&base[..], args, extra].concat(), Stdio::null());
+        let usage = usage.wait_with_output().unwrap();
+        assert_eq!(usage.status.code(), Some(2), "{usage:?}");
+        assert!(usage.stdout.is_empty());
+        let stderr = String::from_utf8(usage.stderr).unwrap();
+        assert!(stderr.contains(needle), "{extra:?}: {stderr}");
+    }
+}

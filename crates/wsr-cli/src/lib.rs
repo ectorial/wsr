@@ -85,7 +85,7 @@ pub enum Cmd {
 
     /// Check a provider artifact on stdin against a SHA-256 pin and optionally validate its Component binary
     #[command(
-        after_help = "Streams stdin and compares its SHA-256 digest with the pin. The artifact is never loaded or executed, and nothing is downloaded. By default this checks the digest only, not authenticity, identity, protocol or Component validity. With --component, the bounded bytes are also validated as a WebAssembly Component binary after the digest matches; WIT interfaces and trust are still not checked. With --no-imports, a valid Component that declares any top-level import is rejected; nested modules and components are not inspected separately. With --require-interface NAME, the valid Component must export a top-level Component instance whose name exactly matches NAME, case-sensitively and including any version; the instance's WIT signatures are not checked. With --require-function NAME, that same instance must directly export a function whose name exactly matches NAME; its signature is not checked by default. With --byte-signature, that function must also be synchronous and have exactly one list<u8> parameter, with any label, and a list<u8> result; this does not check the meaning or schema of those bytes, the provider protocol or trust."
+        after_help = "Streams stdin and compares its SHA-256 digest with the pin. The artifact is never loaded or executed, and nothing is downloaded. By default this checks the digest only, not authenticity, identity, protocol or Component validity. With --component, the bounded bytes are also validated as a WebAssembly Component binary after the digest matches; WIT interfaces and trust are still not checked. With --no-imports, a valid Component that declares any top-level import is rejected; nested modules and components are not inspected separately. With --require-interface NAME, the valid Component must export a top-level Component instance whose name exactly matches NAME, case-sensitively and including any version; the instance's WIT signatures are not checked. With --require-function NAME, that same instance must directly export a function whose name exactly matches NAME; its signature is not checked by default. With --byte-signature, that function must also be synchronous and have exactly one list<u8> parameter, with any label, and a list<u8> result; this does not check the meaning or schema of those bytes, the provider protocol or trust. --compiler-abi is a preset for --component --no-imports --byte-signature with interface wsr:provider/compiler@0.1.0 and function compile, and cannot be combined with those flags; that shape is experimental and may change, not a stable provider contract."
     )]
     VerifyProvider {
         /// Expected digest: 64 lowercase hexadecimal characters
@@ -109,5 +109,12 @@ pub enum Cmd {
         /// Require that function to be synchronous with one byte list argument and a byte list result (needs --require-function)
         #[arg(long, requires = "require_function")]
         byte_signature: bool,
+        /// Check the experimental compiler shape instead of passing the Component flags (needs --max-bytes)
+        #[arg(
+            long,
+            requires = "max_bytes",
+            conflicts_with_all = ["component", "no_imports", "require_interface", "require_function", "byte_signature"]
+        )]
+        compiler_abi: bool,
     },
 }
