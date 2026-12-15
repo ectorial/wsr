@@ -182,7 +182,9 @@ or digest echo. Success adds a scope line. Referenced actions, calls and images 
 and a match is not proof of authorship, review or trust.
 
 Use `wsr run FILE --dry-run --literal-plan` to decode a private literal-step plan from the same
-bytes after ordinary inspection succeeds. It requires `--dry-run` and accepts only `on: push` and
+bytes after ordinary inspection succeeds. It requires `--dry-run` and accepts only the
+exact scalar trigger `on: push` or `on: workflow_dispatch` (no list, mapping or inputs; no event is
+simulated and dry runs still reject `--event`) and
 jobs with `runs-on: ubuntu-24.04`, optional `needs` (one ID or a list, already validated by
 inspection), optional job `timeout-minutes` as a positive integer that fits in u32 (not null,
 quoted, fractional or an expression; step timeouts stay refused) and one or more steps, each with

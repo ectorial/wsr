@@ -7,7 +7,8 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
-/// A decoded `on: push` workflow of one or more `ubuntu-24.04` jobs, each of one or more literal
+/// A decoded scalar `on: push` or `on: workflow_dispatch` workflow of
+/// one or more `ubuntu-24.04` jobs, each of one or more literal
 /// run steps whose shell is `sh` by step or exact workflow or job `defaults: {run: {shell: sh}}`,
 /// optional `needs` and optional positive integer `timeout-minutes`.
 ///
@@ -114,7 +115,8 @@ pub fn literal_plan(raw: &[u8]) -> Option<LiteralPlan> {
     let jobs: BTreeMap<_, _> = (workflow.jobs.into_iter())
         .map(|(id, job)| Some((id, scripts(job, inherited)?)))
         .collect::<Option<_>>()?;
-    (workflow.on == "push" && !jobs.is_empty()).then_some(LiteralPlan { jobs, timeouts })
+    let trigger = matches!(workflow.on.as_str(), "push" | "workflow_dispatch");
+    (trigger && !jobs.is_empty()).then_some(LiteralPlan { jobs, timeouts })
 }
 
 fn scripts(job: Job, inherited: bool) -> Option<Vec<String>> {

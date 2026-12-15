@@ -1762,7 +1762,7 @@ fn source_sha256_rejects_invalid_pins_and_requires_dry_run_without_echo() {
     assert!(stderr.contains("--dry-run") && !stderr.contains(&pin));
 }
 
-const LITERAL_RULE: &str = "--literal-plan accepts only on: push with ubuntu-24.04 jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes and no other fields";
+const LITERAL_RULE: &str = "--literal-plan accepts only on: push or on: workflow_dispatch with ubuntu-24.04 jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes and no other fields";
 
 fn literal_workflow(run: &str) -> String {
     format!(
@@ -1853,6 +1853,52 @@ fn dry_run_literal_plan_refuses_other_shapes_with_a_fixed_error() {
     let output = invoke(&["run", "flow.yml", "--literal-plan"], dir.path());
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert!(output.stdout.is_empty());
+}
+
+#[test]
+fn dry_run_literal_plan_accepts_only_scalar_workflow_dispatch_besides_push() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = literal_workflow("touch ran-marker");
+    let run = |on: &str| {
+        let source = base.replace("on: push\n", &format!("{on}\n"));
+        fs::write(dir.path().join("flow.yml"), source).unwrap();
+        let output = invoke(
+            &["run", "flow.yml", "--dry-run", "--literal-plan"],
+            dir.path(),
+        );
+        assert!(!dir.path().join("ran-marker").exists());
+        output
+    };
+    let output = run("on: workflow_dispatch");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    // The preview never names the trigger, so it matches the push output exactly.
+    assert_eq!(output.stdout, run("on: push").stdout);
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("Literal plan: shell sh, script 16 bytes;")
+    );
+    let refused = [
+        "on: [workflow_dispatch]",
+        "on: [push, workflow_dispatch]",
+        "on: {workflow_dispatch: }",
+        "on: {workflow_dispatch: {}}",
+        "on: {workflow_dispatch: {inputs: {private-marker: {type: string}}}}",
+        "on: {push: , workflow_dispatch: }",
+        "on: workflow_call",
+        "on: repository_dispatch",
+    ];
+    for on in refused {
+        let output = run(on);
+        assert_eq!(output.status.code(), Some(1), "{on}: {output:?}");
+        assert!(output.stdout.is_empty(), "{on}");
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            format!("error: wsr run: flow.yml: {LITERAL_RULE}\n"),
+            "{on}"
+        );
+    }
 }
 
 #[test]
