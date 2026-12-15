@@ -33,8 +33,13 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
             require_function,
             byte_signature,
             compiler_abi,
+            compiler_pin,
         } => verify_provider::run(
-            &sha256,
+            // Clap requires exactly one of the two.
+            match &compiler_pin {
+                Some(file) => verify_provider::Pin::CompilerFile(file),
+                None => verify_provider::Pin::Digest(sha256.as_deref().unwrap_or_default()),
+            },
             max_bytes,
             component || compiler_abi,
             no_imports || compiler_abi,

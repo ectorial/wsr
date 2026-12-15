@@ -89,8 +89,8 @@ pub enum Cmd {
     )]
     VerifyProvider {
         /// Expected digest: 64 lowercase hexadecimal characters
-        #[arg(long, value_name = "HEX")]
-        sha256: String,
+        #[arg(long, value_name = "HEX", required_unless_present = "compiler_pin")]
+        sha256: Option<String>,
         /// Reject stdin larger than N bytes (positive integer, unlimited by default)
         #[arg(long, value_name = "N")]
         max_bytes: Option<std::num::NonZeroU64>,
@@ -116,5 +116,15 @@ pub enum Cmd {
             conflicts_with_all = ["component", "no_imports", "require_interface", "require_function", "byte_signature"]
         )]
         compiler_abi: bool,
+        /// Read an experimental JSON pin instead of --sha256 (needs --compiler-abi). Provider and version are unauthenticated declarations
+        // Clap waives `requires` when the required flag conflicts with a present one, so every
+        // manual flag is listed here too.
+        #[arg(
+            long,
+            value_name = "FILE",
+            requires = "compiler_abi",
+            conflicts_with_all = ["sha256", "component", "no_imports", "require_interface", "require_function", "byte_signature"]
+        )]
+        compiler_pin: Option<PathBuf>,
     },
 }
