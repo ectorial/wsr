@@ -215,7 +215,7 @@ for delivery gates.
   plan (scalar `on: push` or `on: workflow_dispatch`,
   `ubuntu-24.04` jobs of one or more literal `shell: sh` run steps, optional
   scalar or list `needs`, optional positive u32 integer job `timeout-minutes`, step `shell: sh` explicit or inherited from
-  exact workflow/job `defaults: {run: {shell: sh}}`, no other fields; CLI and unit tests cover
+  exact workflow/job `defaults: {run: {shell: sh}}`, optional literal `name`s, no other fields; CLI and unit tests cover
   inherited acceptance and refusal of missing, null, other, overridden or extended declarations,
   and of list, mapping, inputs and other triggers). CLI tests cover single and numbered multi-step
   success, per-job sizes in dependency order for multi-job files with `--job` closure, without
@@ -228,7 +228,9 @@ for delivery gates.
   unknown prerequisite). Job timeouts are retained per job as optional durations, without
   defaults or enforcement; unit and CLI tests cover distinct and absent values and refusal of
   null, quoted, zero, fractional, overflowing (including unselected) and expression values and
-  step timeouts. Planning only: no execution, isolation or public plan schema evidence.
+  step timeouts. Optional literal workflow, job and step `name`s are validated and dropped; CLI and
+  unit tests cover unchanged previews and plan comparison and refusal of null, blank, NUL, non-string
+  and dynamic names, including a later step or unselected job, and of `run-name`. Planning only: no execution, isolation or public plan schema evidence.
 - [x] Opt-in `run --dry-run --literal-plan --check-plan` compares experimental `wsr:plan/sh@0.1.0`
   or `@0.2.0` JSON on stdin, after `verify-plan` validation, with the previewed plan. CLI
   tests cover `--job` closure, equal-length script, edge and order changes, missing and extra jobs,

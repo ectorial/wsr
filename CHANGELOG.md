@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Accept display names in the literal plan
+
+- `wsr run FILE --dry-run --literal-plan` now accepts a literal `name` on the workflow, jobs and
+  steps. Names are never printed and do not affect `--check-plan`. Null, blank and dynamic names
+  and `run-name` are still refused.
+
 ### Check an experimental compiler plan
 
 - Run `wsr verify-plan < plan.json` to check the structure of an experimental compiler plan and

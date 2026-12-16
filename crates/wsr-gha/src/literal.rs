@@ -10,7 +10,8 @@ use serde::de::IgnoredAny;
 /// A decoded scalar `on: push` or `on: workflow_dispatch` workflow of
 /// one or more `ubuntu-24.04` jobs, each of one or more literal
 /// run steps whose shell is `sh` by step or exact workflow or job `defaults: {run: {shell: sh}}`,
-/// optional `needs` and optional positive integer `timeout-minutes`.
+/// optional `needs`, optional positive integer `timeout-minutes` and optional literal display
+/// `name`s, which are validated and dropped.
 ///
 /// Private and unstable: not a public plan schema. Scripts are retained in source order by job ID
 /// but never rendered, so the type has no `Debug`, `Clone` or serialization.
@@ -45,6 +46,8 @@ impl LiteralPlan {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Workflow {
+    #[serde(rename = "name", default, deserialize_with = "present")]
+    _name: Option<Name>,
     on: String,
     // Absent means None; null, extra fields or any shell but sh fail the decode.
     #[serde(default, deserialize_with = "present")]
@@ -69,6 +72,8 @@ struct RunDefaults {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Job {
+    #[serde(rename = "name", default, deserialize_with = "present")]
+    _name: Option<Name>,
     #[serde(rename = "runs-on")]
     runner: String,
     // Inspection of the same bytes already validated the dependency graph.
@@ -85,6 +90,8 @@ struct Job {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Step {
+    #[serde(rename = "name", default, deserialize_with = "present")]
+    _name: Option<Name>,
     #[serde(default, deserialize_with = "present")]
     shell: Option<Shell>,
     run: String,
@@ -101,6 +108,36 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 enum Shell {
     #[serde(rename = "sh")]
     Sh,
+}
+
+// Proof of a literal display name; its text is checked in place and never retained.
+struct Name;
+
+impl<'de> Deserialize<'de> for Name {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        // `any` keeps the YAML type, so null, numbers and booleans are not read as text.
+        d.deserialize_any(NameVisitor)
+    }
+}
+
+struct NameVisitor;
+
+impl serde::de::Visitor<'_> for NameVisitor {
+    type Value = Name;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a literal nonblank string")
+    }
+
+    fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Name, E> {
+        is_literal(text)
+            .then_some(Name)
+            .ok_or_else(|| E::custom("expected a literal nonblank string"))
+    }
+}
+
+fn is_literal(text: &str) -> bool {
+    !text.trim().is_empty() && !text.contains("${{") && !text.contains('\0')
 }
 
 /// Decode `raw` into a [`LiteralPlan`], or None for any other shape in any job. Callers inspect the
@@ -125,10 +162,7 @@ fn scripts(job: Job, inherited: bool) -> Option<Vec<String>> {
     let scripts: Vec<String> = (job.steps.into_iter())
         .map(|step| (inherited || step.shell.is_some()).then_some(step.run))
         .collect::<Option<_>>()?;
-    let literal = |script: &String| {
-        !script.trim().is_empty() && !script.contains("${{") && !script.contains('\0')
-    };
-    let valid = !scripts.is_empty() && scripts.iter().all(literal);
+    let valid = !scripts.is_empty() && scripts.iter().all(|script| is_literal(script));
     (job.runner == "ubuntu-24.04" && valid).then_some(scripts)
 }
 
@@ -218,6 +252,43 @@ mod tests {
         }
         let step = timed("5").replace("        run:", "        timeout-minutes: 5\n        run:");
         assert!(literal_plan(step.as_bytes()).is_none());
+    }
+
+    #[test]
+    fn validates_and_drops_literal_names_at_every_level() {
+        let base = source("echo a");
+        let named = |name: &str| {
+            [
+                format!("name: {name}\n{base}"),
+                base.replace("  a:\n", &format!("  a:\n    name: {name}\n")),
+                base.replace(
+                    "        run:",
+                    &format!("        name: {name}\n        run:"),
+                ),
+            ]
+        };
+        for raw in ["CI", "\"5\"", "a $x {{ y }}"].into_iter().flat_map(named) {
+            let plan = literal_plan(raw.as_bytes()).expect(&raw);
+            assert_eq!(plan.jobs["a"], vec!["echo a"], "{raw}");
+        }
+        let refused = [
+            "",
+            "null",
+            "\" \"",
+            "\"a\\0\"",
+            "5",
+            "1.5",
+            "true",
+            "[a]",
+            "{a: b}",
+            "!x a",
+            "a ${{ x }}",
+        ];
+        for raw in refused.into_iter().flat_map(named) {
+            assert!(literal_plan(raw.as_bytes()).is_none(), "{raw}");
+        }
+        let run_name = format!("run-name: a\n{base}");
+        assert!(literal_plan(run_name.as_bytes()).is_none());
     }
 
     #[test]
