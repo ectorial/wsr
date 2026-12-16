@@ -2,15 +2,15 @@ use std::io::{ErrorKind, Read, Write};
 
 use wsr_engine::ShellPlan;
 
-const SCHEMA: &str = "wsr:plan/sh@0.1.0";
+pub(super) const SCHEMA: &str = "wsr:plan/sh@0.1.0";
 const MAX_BYTES: u64 = 1024 * 1024;
 
 /// Job ID, prerequisites and `sh` scripts in step order.
 type Job = (String, Vec<String>, Vec<String>);
 
-/// Validates untrusted compiler output and returns its job and step counts. Errors never echo
-/// the input or parser details.
-fn verify(reader: impl Read) -> anyhow::Result<(usize, usize)> {
+/// Validates untrusted compiler output into a plan without timeouts. Errors never echo the input
+/// or parser details.
+pub(super) fn verify(reader: impl Read) -> anyhow::Result<ShellPlan> {
     let mut bytes = Vec::new();
     // One byte past the limit distinguishes an exact fit from a longer input.
     let read = reader.take(MAX_BYTES + 1).read_to_end(&mut bytes);
@@ -28,10 +28,7 @@ fn verify(reader: impl Read) -> anyhow::Result<(usize, usize)> {
     let dynamic = scripts.any(|script| script.contains("${{"));
     anyhow::ensure!(!dynamic, "a script contains an expression");
     let rule = "jobs need unique IDs, earlier prerequisites and nonblank scripts without NUL";
-    let count = jobs.len();
-    let plan = ShellPlan::new(jobs).ok_or_else(|| anyhow::anyhow!(rule))?;
-    let steps = plan.jobs().map(|(.., scripts)| scripts.len()).sum();
-    Ok((count, steps))
+    ShellPlan::new(jobs).ok_or_else(|| anyhow::anyhow!(rule))
 }
 
 /// `[A-Za-z_][A-Za-z0-9_-]*`
@@ -42,7 +39,10 @@ fn is_safe_id(id: &str) -> bool {
 
 pub fn run() -> anyhow::Result<()> {
     let fail = |error| anyhow::anyhow!("wsr verify-plan: {error}");
-    let (jobs, steps) = verify(std::io::stdin().lock()).map_err(fail)?;
+    let plan = verify(std::io::stdin().lock()).map_err(fail)?;
+    let (jobs, steps) = plan.jobs().fold((0, 0), |(jobs, steps), (.., scripts)| {
+        (jobs + 1, steps + scripts.len())
+    });
     let report = format!(
         "plan: valid experimental sh plan\njobs: {jobs}\nsteps: {steps}\n\
          scope: structure only; nothing was executed or granted, no provider was loaded, \

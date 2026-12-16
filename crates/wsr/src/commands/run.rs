@@ -252,8 +252,29 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
                 }
             }
         }
+        // Last, so stdin is read only once the workflow itself is accepted.
+        if args.check_plan {
+            let (plan, _) = literal
+                .as_ref()
+                .ok_or_else(|| fail(anyhow::anyhow!("{LITERAL_RULE}")))?;
+            check_plan(plan).map_err(|error| fail(anyhow::anyhow!("--check-plan: {error}")))?;
+        }
         preview(summary, &args, order, literal)
     })
+}
+
+/// Compares untrusted compiler output on stdin to the previewed plan. Never echoes either.
+fn check_plan(plan: &wsr_engine::ShellPlan) -> anyhow::Result<()> {
+    use super::verify_plan::{SCHEMA, verify};
+    anyhow::ensure!(
+        plan.timeouts().all(|(_, timeout)| timeout.is_none()),
+        "{SCHEMA} cannot represent a selected job's timeout-minutes"
+    );
+    anyhow::ensure!(
+        verify(std::io::stdin().lock())? == *plan,
+        "input does not equal the selected literal plan"
+    );
+    Ok(())
 }
 
 /// Why the job is not only run steps with a static sh or bash shell. Never echoes source text.
@@ -464,6 +485,9 @@ fn preview(
             }
         }
         None => {}
+    }
+    if args.check_plan {
+        out.push_str("Plan check: stdin plan equals the previewed literal plan (job order, IDs, prerequisites, scripts, no timeouts); plan origin, script syntax and safety not checked; nothing executed or granted\n");
     }
     if args.timeouts {
         out.push_str("Timeouts: declared values only; no defaults inferred; nothing enforced\n");
