@@ -1763,7 +1763,7 @@ fn source_sha256_rejects_invalid_pins_and_requires_dry_run_without_echo() {
     assert!(stderr.contains("--dry-run") && !stderr.contains(&pin));
 }
 
-const LITERAL_RULE: &str = "--literal-plan accepts only on: push or on: workflow_dispatch with ubuntu-24.04 jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names and no other fields";
+const LITERAL_RULE: &str = "--literal-plan accepts only unconfigured push and workflow_dispatch triggers (a scalar, a nonempty list without repeats or a nonempty mapping to null or {}) with ubuntu-24.04 jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names and no other fields";
 
 fn literal_workflow(run: &str) -> String {
     format!(
@@ -1804,7 +1804,7 @@ fn dry_run_literal_plan_refuses_other_shapes_with_a_fixed_error() {
     let base = literal_workflow("echo private-marker");
     let step = "      - shell: sh\n        run: echo private-marker\n";
     let refused = [
-        base.replace("on: push", "on: [push]"),
+        base.replace("on: push", "on: [push, pull_request]"),
         base.replace("on: push", "on: pull_request"),
         base.replace("on: push\n", "on: push\nenv: {PRIVATE: private-marker}\n"),
         base.replace("on: push\n", "on: push\nrun-name: private-marker\n"),
@@ -1862,7 +1862,7 @@ fn dry_run_literal_plan_refuses_other_shapes_with_a_fixed_error() {
 }
 
 #[test]
-fn dry_run_literal_plan_accepts_only_scalar_workflow_dispatch_besides_push() {
+fn dry_run_literal_plan_accepts_only_unconfigured_push_and_dispatch_triggers() {
     let dir = tempfile::tempdir().unwrap();
     let base = literal_workflow("touch ran-marker");
     let run = |on: &str| {
@@ -1875,23 +1875,39 @@ fn dry_run_literal_plan_accepts_only_scalar_workflow_dispatch_besides_push() {
         assert!(!dir.path().join("ran-marker").exists());
         output
     };
-    let output = run("on: workflow_dispatch");
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert!(output.stderr.is_empty());
-    // The preview never names the trigger, so it matches the push output exactly.
-    assert_eq!(output.stdout, run("on: push").stdout);
+    let scalar = run("on: push");
+    assert_eq!(scalar.status.code(), Some(0), "{scalar:?}");
     assert!(
-        String::from_utf8(output.stdout)
+        std::str::from_utf8(&scalar.stdout)
             .unwrap()
             .contains("Literal plan: shell sh, script 16 bytes;")
     );
-    let refused = [
+    let accepted = [
+        "on: workflow_dispatch",
+        "on: [push]",
         "on: [workflow_dispatch]",
         "on: [push, workflow_dispatch]",
+        "on:\n  - workflow_dispatch\n  - push",
+        "on: {push: }",
+        "on: {push: {}}",
         "on: {workflow_dispatch: }",
         "on: {workflow_dispatch: {}}",
-        "on: {workflow_dispatch: {inputs: {private-marker: {type: string}}}}",
         "on: {push: , workflow_dispatch: }",
+        "on:\n  workflow_dispatch: {}\n  push: null",
+    ];
+    for on in accepted {
+        let output = run(on);
+        assert_eq!(output.status.code(), Some(0), "{on}: {output:?}");
+        assert!(output.stderr.is_empty(), "{on}");
+        // The preview never names the triggers, so it matches the scalar output exactly.
+        assert_eq!(output.stdout, scalar.stdout, "{on}");
+    }
+    let refused = [
+        "on: {workflow_dispatch: {inputs: {private-marker: {type: string}}}}",
+        "on: {push: {branches: [private-marker]}}",
+        "on: {push: {branches: [private-marker]}, workflow_dispatch: }",
+        "on: [push, workflow_dispatch, pull_request]",
+        "on: {push: , pull_request: }",
         "on: workflow_call",
         "on: repository_dispatch",
     ];
@@ -1904,6 +1920,14 @@ fn dry_run_literal_plan_accepts_only_scalar_workflow_dispatch_besides_push() {
             format!("error: wsr run: flow.yml: {LITERAL_RULE}\n"),
             "{on}"
         );
+    }
+    // Ordinary inspection still runs first and keeps its own diagnostics.
+    for on in ["on: []", "on: {}", "on: [push, push]", "on: {push: []}"] {
+        let output = run(on);
+        assert_eq!(output.status.code(), Some(1), "{on}: {output:?}");
+        assert!(output.stdout.is_empty(), "{on}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(!stderr.contains(LITERAL_RULE), "{on}: {stderr}");
     }
 }
 
