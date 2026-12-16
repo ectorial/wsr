@@ -1763,7 +1763,7 @@ fn source_sha256_rejects_invalid_pins_and_requires_dry_run_without_echo() {
     assert!(stderr.contains("--dry-run") && !stderr.contains(&pin));
 }
 
-const LITERAL_RULE: &str = "--literal-plan accepts only on: push or on: workflow_dispatch with ubuntu-24.04 jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes and no other fields";
+const LITERAL_RULE: &str = "--literal-plan accepts only on: push or on: workflow_dispatch with ubuntu-24.04 jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names and no other fields";
 
 fn literal_workflow(run: &str) -> String {
     format!(
@@ -1807,17 +1807,22 @@ fn dry_run_literal_plan_refuses_other_shapes_with_a_fixed_error() {
         base.replace("on: push", "on: [push]"),
         base.replace("on: push", "on: pull_request"),
         base.replace("on: push\n", "on: push\nenv: {PRIVATE: private-marker}\n"),
-        base.replace("  only:\n", "  only:\n    name: private-marker\n"),
+        base.replace("on: push\n", "on: push\nrun-name: private-marker\n"),
+        base.replace("  only:\n", "  only:\n    name: ${{ private-marker }}\n"),
         base.replace("    steps:\n", "    env: {A: private-marker}\n    steps:\n"),
         base.replace("ubuntu-24.04", "ubuntu-latest"),
         base.replace("shell: sh", "shell: bash"),
         base.replace(
             "      - shell: sh\n",
-            "      - name: private-marker\n        shell: sh\n",
+            "      - name: ${{ private-marker }}\n        shell: sh\n",
         ),
         base.replace(step, "      - run: echo private-marker\n"),
         base.clone() + "      - shell: bash\n        run: echo private-marker\n",
-        base.clone() + "      - name: private-marker\n        shell: sh\n        run: echo x\n",
+        base.clone()
+            + "      - name: ${{ private-marker }}\n        shell: sh\n        run: echo x\n",
+        base.clone()
+            + "  other:\n    name: ${{ private-marker }}\n    runs-on: ubuntu-24.04\n    steps:\n"
+            + step,
         base.clone() + "      - shell: sh\n        run: echo ${{ github.sha }} private-marker\n",
         base.clone() + "      - uses: ./private-marker\n",
         base.clone()
@@ -2128,4 +2133,92 @@ fn dry_run_literal_plan_inherits_only_exact_sh_defaults() {
     fs::write(dir.path().join("flow.yml"), &bare).unwrap();
     let output = invoke(&["run", "flow.yml", "--dry-run"], dir.path());
     assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+/// `names` fill the workflow, first job, first step, later step and other job, in that order.
+fn named_literal_workflow(names: [&str; 5]) -> String {
+    let [workflow, job, first, later, other] = names;
+    format!(
+        "{workflow}on: push\njobs:\n  only:\n{job}    runs-on: ubuntu-24.04\n    steps:\n      - shell: sh\n{first}        run: touch ran-marker\n      - shell: sh\n{later}        run: echo two\n  other:\n{other}    runs-on: ubuntu-24.04\n    steps:\n      - shell: sh\n        run: echo x\n"
+    )
+}
+
+const NAME_INDENTS: [&str; 5] = ["", "    ", "        ", "        ", "    "];
+
+#[test]
+fn dry_run_literal_plan_ignores_literal_display_names_without_rendering_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |source: &str, extra: &[&str]| {
+        fs::write(dir.path().join("flow.yml"), source).unwrap();
+        // An exact plan without names: the comparison passes only if names are ignored.
+        let plan = r#"["wsr:plan/sh@0.1.0",[["only",[],["touch ran-marker","echo two"]],["other",[],["echo x"]]]]"#;
+        fs::write(dir.path().join("plan.json"), plan).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
+            .args(["run", "flow.yml", "--dry-run", "--literal-plan"])
+            .args(extra)
+            .current_dir(dir.path())
+            .stdin(fs::File::open(dir.path().join("plan.json")).unwrap())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{source}: {output:?}");
+        assert!(output.stderr.is_empty());
+        assert!(!dir.path().join("ran-marker").exists());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let bare = named_literal_workflow([""; 5]);
+    let preview = "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nLiteral plan: shell sh, script bytes by job in dependency order; private plan only, scripts not shown; nothing runs\n  only: 1: 16, 2: 8\n  other: 1: 6\nonly: needs []\nother: needs []\n";
+    assert_eq!(run(&bare, &[]), preview);
+    let mut sources = Vec::new();
+    for name in ["private-marker", "\"5\"", "\"private $x {{ y }} é\""] {
+        let lines = NAME_INDENTS.map(|indent| format!("{indent}name: {name}\n"));
+        let lines = lines.each_ref().map(String::as_str);
+        sources.push(named_literal_workflow(lines));
+        for level in 0..5 {
+            let mut one = [""; 5];
+            one[level] = lines[level];
+            sources.push(named_literal_workflow(one));
+        }
+    }
+    for source in sources {
+        for extra in [&[][..], &["--check-plan"], &["--steps", "--timeouts"]] {
+            assert_eq!(run(&source, extra), run(&bare, extra), "{source}");
+        }
+    }
+}
+
+#[test]
+fn dry_run_literal_plan_refuses_null_blank_nul_and_dynamic_names_at_every_level() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |level: usize, value: &str| {
+        let line = format!("{}name: {value}\n", NAME_INDENTS[level]);
+        let mut names = [""; 5];
+        names[level] = &line;
+        let source = named_literal_workflow(names);
+        fs::write(dir.path().join("flow.yml"), source).unwrap();
+        // `other` (level 4) is refused although it is never selected.
+        let args = ["run", "flow.yml", "--dry-run", "--literal-plan"];
+        let output = invoke(&[&args[..], &["--job", "only"]].concat(), dir.path());
+        assert_eq!(output.status.code(), Some(1), "{level} {value}: {output:?}");
+        assert!(output.stdout.is_empty(), "{level} {value}");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let fixed = format!("error: wsr run: flow.yml: {LITERAL_RULE}\n");
+    for level in 0..5 {
+        for value in ["null", "~", "", "\"\"", "\" \\t\"", "\"private-marker\\0\""] {
+            assert_eq!(run(level, value), fixed, "{level} {value}");
+        }
+        // Inspection refuses non-strings, and dynamic workflow names, with its own diagnostics.
+        for value in ["5", "true", "[private-marker]", "{private-marker: x}"] {
+            let stderr = run(level, value);
+            assert!(stderr.contains("name: ") && !stderr.contains("private-marker"));
+        }
+        let stderr = run(level, "private-marker ${{ x }}");
+        match level {
+            0 => assert!(
+                stderr.contains("name: expression is unevaluated"),
+                "{stderr}"
+            ),
+            _ => assert_eq!(stderr, fixed, "{level}"),
+        }
+    }
 }

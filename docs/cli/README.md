@@ -260,7 +260,10 @@ quoted, fractional or an expression; step timeouts stay refused) and one or more
 an optional `shell: sh` and a literal `run` script (no `${{`, blank text or NUL). Workflow and job
 `defaults` are allowed only as exactly `{run: {shell: sh}}`; every step needs `sh` by step or
 inherited from either. WSR rejects nulls, other shells and extra fields even when a nearer
-`sh` overrides the declaration. `--check-shells` remains optional. The previewed jobs'
+`sh` overrides the declaration. The workflow, jobs and steps may each have a literal display `name`:
+a nonblank string without `${{` or NUL. Null, non-string and dynamic names are refused, as is
+`run-name`. Accepted names are dropped: they are never printed and do not affect `--check-plan`.
+`--check-shells` remains optional. The previewed jobs'
 scripts then move into
 an opaque provider-neutral engine plan holding job IDs, dependencies and owned `sh` scripts in
 step order and each job's optional timeout as a duration (no default, nothing enforced), built in the
