@@ -9,7 +9,11 @@ fn wsr(args: &[&str], stdin: Stdio) -> Command {
 }
 
 fn verify(input: &[u8]) -> Output {
-    let mut child = wsr(&[], Stdio::piped()).spawn().unwrap();
+    verify_with(&[], input)
+}
+
+fn verify_with(args: &[&str], input: &[u8]) -> Output {
+    let mut child = wsr(args, Stdio::piped()).spawn().unwrap();
     let _ = child.stdin.take().unwrap().write_all(input); // May be refused early.
     child.wait_with_output().unwrap()
 }
@@ -31,7 +35,11 @@ fn assert_valid(output: &Output, jobs: usize, steps: usize) {
 
 /// The exact message also proves that no input is echoed.
 fn assert_error(input: impl AsRef<[u8]>, message: &str) {
-    let output = verify(input.as_ref());
+    assert_error_with(&[], input, message);
+}
+
+fn assert_error_with(args: &[&str], input: impl AsRef<[u8]>, message: &str) {
+    let output = verify_with(args, input.as_ref());
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -194,4 +202,96 @@ fn timed_plans_keep_id_expression_and_graph_rules() {
     for (jobs, message) in cases {
         assert_error(timed(jobs), message);
     }
+}
+
+const OVER_LIMIT: &str = "every job must declare a timeout within --max-job-minutes";
+
+#[test]
+fn max_job_minutes_accepts_declared_timeouts_up_to_the_limit() {
+    let policy = |limit: &str, jobs: &str, counts: &str| {
+        let output = verify_with(&["--max-job-minutes", limit], timed(jobs).as_bytes());
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        let expected = format!(
+            "plan: valid experimental sh plan\n{counts}\n\
+             timeout policy: every job declares at most {limit} minutes; not enforced\n\
+             scope: structure only; nothing was executed or granted, no provider was loaded, \
+             and the plan's origin, script syntax and safety are not checked\n"
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+    };
+    let jobs = r#"["a",[],["true"],4],["b",["a"],["true","true"],5]"#;
+    policy("5", jobs, "jobs: 2\nsteps: 3");
+    policy("1", r#"["a",[],["true"],1]"#, "jobs: 1\nsteps: 1");
+    let longest = r#"["a",[],["true"],4294967295]"#;
+    policy("4294967295", longest, "jobs: 1\nsteps: 1");
+}
+
+#[test]
+fn max_job_minutes_rejects_longer_or_undeclared_timeouts_in_any_job_without_echo() {
+    let limit = ["--max-job-minutes", "5"];
+    // Each plan is valid without the policy.
+    let plans = [
+        timed(r#"["secret",[],["true"],6]"#),
+        timed(r#"["a",[],["true"],5],["secret",["a"],["true"],6]"#),
+        timed(r#"["secret",[],["true"],6],["b",[],["true"],5]"#),
+        timed(r#"["secret",[],["true"],4294967295]"#),
+        timed(r#"["secret",[],["true"],null]"#),
+        timed(r#"["a",[],["true"],5],["secret",[],["true"],null]"#),
+        plan(r#"["secret",[],["true"]]"#),
+    ];
+    for input in plans {
+        assert_eq!(verify(input.as_bytes()).status.code(), Some(0), "{input}");
+        assert_error_with(&limit, input, OVER_LIMIT);
+    }
+    let undeclared = timed(r#"["secret",[],["true"],null]"#);
+    let unlimited = ["--max-job-minutes", "4294967295"];
+    assert_error_with(&unlimited, undeclared, OVER_LIMIT);
+}
+
+#[test]
+fn max_job_minutes_applies_only_after_plan_validation() {
+    let limit = ["--max-job-minutes", "5"];
+    let cases = [
+        (
+            timed(r#"["a",[],["true"],6],["b",[],["true"],0]"#),
+            "input is not a valid wsr:plan/sh@0.2.0 plan",
+        ),
+        (
+            timed(r#"["a b",[],["true"],6]"#),
+            "a job ID is not a safe ASCII identifier",
+        ),
+        (
+            timed(r#"["a",[],["${{ secret }}"],null]"#),
+            "a script contains an expression",
+        ),
+        (
+            timed(r#"["a",["secret"],["true"],6]"#),
+            "jobs need unique IDs, earlier prerequisites and nonblank scripts without NUL",
+        ),
+        (" ".repeat(1024 * 1024 + 1), "input exceeds 1048576 bytes"),
+    ];
+    for (input, message) in cases {
+        assert_error_with(&limit, input, message);
+    }
+}
+
+#[test]
+fn max_job_minutes_needs_one_positive_u32() {
+    let flag = "--max-job-minutes";
+    let usage = |args: &[&str]| {
+        let output = wsr(args, Stdio::null()).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains("--max-job-minutes <N>"), "{stderr}");
+    };
+    usage(&[flag]);
+    usage(&[flag, "5", flag, "5"]);
+    for value in ["", "0", "-1", "1.5", "5m", "4294967296"] {
+        usage(&[&format!("{flag}={value}")]);
+    }
+    let output = wsr(&["--help"], Stdio::null()).output().unwrap();
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert!(help.contains("--max-job-minutes <N>") && help.contains("does not enforce"));
 }

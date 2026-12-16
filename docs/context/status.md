@@ -121,6 +121,9 @@ for delivery gates.
 - [x] `verify-plan` checks the structure of experimental `wsr:plan/sh@0.1.0` and `@0.2.0` JSON on
   stdin through `ShellPlan`. CLI tests cover strict shapes, versions, `@0.2.0` timeout values, IDs,
   expressions, job order, the 1 MiB limit, no echo and no execution. No provider loading, grants or provenance; Gate 1b remains unmet.
+- [x] `verify-plan --max-job-minutes N` requires every job of a valid plan to declare a timeout of at
+  most N minutes. CLI tests cover the boundary, later jobs, `null` and `@0.1.0` refusal, usage, plan
+  errors first and no echo. It checks declarations only; no timeout is enforced.
 - [x] `verify-provider --compiler-abi --max-bytes N --compiler-pin FILE` reads the digest from an
   explicit experimental JSON pin instead of `--sha256`. CLI tests cover strict fields, versions,
   file type and size limits, digest and shape mismatches, usage and no echo. Provider and version

@@ -25,7 +25,7 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
         Cmd::Cache { action } => cache::run(action),
         Cmd::Hook { action } => hook::run(action),
         Cmd::Status => status::run(),
-        Cmd::VerifyPlan => verify_plan::run(),
+        Cmd::VerifyPlan { max_job_minutes } => verify_plan::run(max_job_minutes),
         Cmd::VerifyProvider {
             sha256,
             max_bytes,
