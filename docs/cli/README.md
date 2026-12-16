@@ -114,7 +114,7 @@ declare what the author intended: they are not authenticated, inferred from the 
 with it. The digest and compiler shape checks still verify the exact bytes. WSR never searches for a
 pin file. Success adds a `pin:` line.
 
-`wsr verify-plan < plan.json` checks untrusted compiler output offline, without flags. It accepts
+`wsr verify-plan < plan.json` checks untrusted compiler output offline. It accepts
 one JSON value of at most 1 MiB (1048576 bytes, including whitespace):
 
 ```json
@@ -133,6 +133,19 @@ Timeouts are neither defaulted nor enforced. Other versions are refused. Unique 
 or `${{`. Success prints job and step counts and limits. Violations exit 1 without echoing input.
 Nothing is executed or granted, no provider is loaded, and origin, script syntax and safety are not
 checked. The format is experimental and may change.
+
+Add `--max-job-minutes N`, a whole number from 1 to 4294967295, to also require every job to declare
+a timeout of at most N minutes:
+
+```console
+wsr verify-plan --max-job-minutes 30 < plan.json
+```
+
+The limit applies after the checks above. A longer timeout or `null` in any job fails with exit 1,
+empty stdout and one fixed message that names no job. Every `wsr:plan/sh@0.1.0` plan fails because
+that format cannot declare timeouts. Success adds a `timeout policy:` line. This checks what the
+plan declares; WSR does not enforce the timeouts or limit how long a job runs. Without the flag,
+output is unchanged. `wsr run --check-plan` has no such limit.
 
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap

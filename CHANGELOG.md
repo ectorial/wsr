@@ -9,6 +9,9 @@
   plan because `wsr:plan/sh@0.1.0` cannot represent them. It runs nothing and does not check the plan's origin.
 - Accept experimental `wsr:plan/sh@0.2.0` plans in both commands. Each job has a required fourth
   value: `null` or its timeout in whole minutes. Timeouts are compared but never enforced.
+- Add `--max-job-minutes N` to `wsr verify-plan` to reject a plan unless every job declares a timeout
+  of at most N minutes. Jobs without one fail, including every `wsr:plan/sh@0.1.0` job. It checks
+  the declared values only and does not enforce them.
 
 ### Check a provider artifact digest
 

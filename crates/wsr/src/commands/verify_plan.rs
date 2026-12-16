@@ -60,14 +60,29 @@ fn is_safe_id(id: &str) -> bool {
     id.chars().all(safe) && id.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
 }
 
-pub fn run() -> anyhow::Result<()> {
+/// With a limit, also requires every job of the valid plan to declare a timeout within it. This
+/// checks declarations only; nothing enforces them.
+pub fn run(max_job_minutes: Option<NonZeroU32>) -> anyhow::Result<()> {
     let fail = |error| anyhow::anyhow!("wsr verify-plan: {error}");
     let (_, plan) = verify(std::io::stdin().lock()).map_err(fail)?;
+    let mut policy = String::new();
+    if let Some(limit) = max_job_minutes {
+        let max = Duration::from_secs(u64::from(limit.get()) * 60);
+        let within = plan
+            .timeouts()
+            .all(|(_, timeout)| timeout.is_some_and(|timeout| timeout <= max));
+        anyhow::ensure!(
+            within,
+            "wsr verify-plan: every job must declare a timeout within --max-job-minutes"
+        );
+        policy =
+            format!("timeout policy: every job declares at most {limit} minutes; not enforced\n");
+    }
     let (jobs, steps) = plan.jobs().fold((0, 0), |(jobs, steps), (.., scripts)| {
         (jobs + 1, steps + scripts.len())
     });
     let report = format!(
-        "plan: valid experimental sh plan\njobs: {jobs}\nsteps: {steps}\n\
+        "plan: valid experimental sh plan\njobs: {jobs}\nsteps: {steps}\n{policy}\
          scope: structure only; nothing was executed or granted, no provider was loaded, \
          and the plan's origin, script syntax and safety are not checked\n"
     );
