@@ -10,11 +10,13 @@ use std::time::Duration;
 /// optional declared timeout that is retained but neither defaulted nor enforced.
 ///
 /// Private and unstable: not a public plan schema. Scripts are never rendered, so the type has
-/// no `Debug`, `Clone` or serialization.
+/// no `Debug`, `Clone` or serialization. Equality is exact, including order and timeouts.
+#[derive(PartialEq, Eq)]
 pub struct ShellPlan {
     jobs: Vec<PlannedJob>,
 }
 
+#[derive(PartialEq, Eq)]
 struct PlannedJob {
     id: String,
     needs: Vec<String>,
@@ -126,6 +128,23 @@ mod tests {
         assert_eq!(found, [("a", expected[0]), ("b", expected[1]), ("c", None)]);
         let bad = [timed(job("b", &["a"], &["true"]), Some(60))];
         assert!(ShellPlan::with_timeouts(bad).is_none());
+    }
+
+    #[test]
+    fn equality_covers_ids_edges_scripts_order_and_timeouts() {
+        let plan = |needs: &[&str], script: &str, secs: Option<u64>| {
+            let (id, needs, scripts) = job("b", needs, &[script, "true"]);
+            let first = ("a".to_owned(), vec![], vec!["true".to_owned()], None);
+            let second = (id, needs, scripts, secs.map(Duration::from_secs));
+            ShellPlan::with_timeouts([first, second]).unwrap()
+        };
+        let base = plan(&["a"], "echo one", None);
+        assert!(base == plan(&["a"], "echo one", None));
+        assert!(base != plan(&["a"], "echo two", None));
+        assert!(base != plan(&["a", "a"], "echo one", None));
+        assert!(base != plan(&["a"], "echo one", Some(60)));
+        let pair = |ids: [&str; 2]| ShellPlan::new(ids.map(|id| job(id, &[], &["true"])));
+        assert!(pair(["a", "b"]) != pair(["b", "a"]));
     }
 
     #[test]

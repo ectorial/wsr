@@ -131,7 +131,7 @@ Help and root version reporting exit with code 0 and write to stdout. Invalid sy
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.
 
-`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--check-static-graph`, `--source-sha256`, `--literal-plan`, `--verbose`, `--yes`, and `--format`.
+`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--check-static-graph`, `--source-sha256`, `--literal-plan`, `--check-plan`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
@@ -252,6 +252,15 @@ FIFO dependency order as the preview, limited to the `--job` closure when given.
 printed and nothing runs. Every job is decoded before selection, so an unsupported step or field
 in any job, selected or not, rejects the whole plan before output: exit 1, empty stdout and one
 fixed message. The plan has no public schema.
+
+Add `--check-plan` to compare untrusted compiler output with that plan:
+`wsr run FILE --dry-run --literal-plan --check-plan < plan.json`. It requires both other flags and
+applies the same 1 MiB limit and validation as `wsr verify-plan`. The stdin plan must equal the
+previewed jobs, including prerequisites added by `--job`: same FIFO job order, IDs, `needs` order
+and repetitions, and exact scripts in step order. The `wsr:plan/sh@0.1.0` format has no timeouts, so
+a previewed job with `timeout-minutes` is refused. Any refusal exits 1 with empty stdout and without
+echoing scripts or input. Success adds one scope line. A match does not prove who produced the
+plan or that its scripts are valid or safe; nothing is executed or granted.
 
 ## Static workflow inspection
 
