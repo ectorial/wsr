@@ -5,8 +5,10 @@
 - Run `wsr verify-plan < plan.json` to check the structure of an experimental compiler plan and
   print its job and step counts. It runs no scripts and does not check who produced the plan.
 - Add `--check-plan` to `wsr run FILE --dry-run --literal-plan` to require that a compiler plan on
-  stdin exactly equals the previewed plan. Jobs with `timeout-minutes` are refused because the
-  experimental format cannot represent them. It runs nothing and does not check the plan's origin.
+  stdin exactly equals the previewed plan. Jobs with `timeout-minutes` need a `wsr:plan/sh@0.2.0`
+  plan because `wsr:plan/sh@0.1.0` cannot represent them. It runs nothing and does not check the plan's origin.
+- Accept experimental `wsr:plan/sh@0.2.0` plans in both commands. Each job has a required fourth
+  value: `null` or its timeout in whole minutes. Timeouts are compared but never enforced.
 
 ### Check a provider artifact digest
 

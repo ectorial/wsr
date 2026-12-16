@@ -85,7 +85,7 @@ pub enum Cmd {
 
     /// Check the structure of an experimental compiler plan on stdin without executing it
     #[command(
-        after_help = "Accepts up to 1 MiB of JSON such as [\"wsr:plan/sh@0.1.0\", [[\"build\", [], [\"echo ok\"]]]], where each job is its ID, its prerequisites and its ordered sh scripts. Reports job and step counts and validation limits. Scripts are never executed, no permission is granted and no provider is loaded. The plan's origin, script syntax and safety are not checked. The format is experimental and may change."
+        after_help = "Accepts up to 1 MiB of JSON such as [\"wsr:plan/sh@0.1.0\", [[\"build\", [], [\"echo ok\"]]]], where each job is its ID, its prerequisites and its ordered sh scripts. In wsr:plan/sh@0.2.0 each job also needs a fourth value: null or its timeout in whole minutes from 1 to 4294967295, which is never enforced. Reports job and step counts and validation limits. Scripts are never executed, no permission is granted and no provider is loaded. The plan's origin, script syntax and safety are not checked. The format is experimental and may change."
     )]
     VerifyPlan,
 

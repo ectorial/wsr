@@ -140,3 +140,58 @@ fn help_states_scope_and_arguments_are_usage_errors() {
         assert_eq!(usage.code(), Some(2), "{arg}");
     }
 }
+
+fn timed(jobs: &str) -> String {
+    plan(jobs).replace("0.1.0", "0.2.0")
+}
+
+#[test]
+fn timed_plans_accept_null_or_positive_u32_minutes() {
+    let jobs =
+        r#"["a",[],["true"],null],["b",["a"],["true","true"],1],["c",[],["true"],4294967295]"#;
+    assert_valid(&verify(timed(jobs).as_bytes()), 3, 4);
+    let mut input = timed(r#"["a",[],["true"],5]"#).into_bytes();
+    input.resize(1024 * 1024, b' ');
+    assert_valid(&verify(&input), 1, 1);
+    input.push(b' ');
+    assert_error(input, "input exceeds 1048576 bytes");
+}
+
+#[test]
+fn timed_plans_require_exactly_four_strict_fields_and_a_known_version() {
+    let malformed = "input is not a valid wsr:plan/sh@0.2.0 plan";
+    let minutes = r#"0 -0 -1 1.5 5.0 5e0 4294967296 "5" "secret" true [5] {} null,null 5,"secret""#;
+    for minutes in minutes.split(' ') {
+        let job = format!(r#"["secret",[],["true"],{minutes}]"#);
+        assert_error(timed(&job), malformed);
+    }
+    // Triples are only 0.1.0 jobs, quadruples only 0.2.0 ones, in any position.
+    let [triple, quadruple] = [r#"["a",[],["true"]]"#, r#"["b",[],["true"],5]"#];
+    assert_error(timed(triple), malformed);
+    assert_error(timed(&format!("{quadruple},{triple}")), malformed);
+    let old = "input is not a valid wsr:plan/sh@0.1.0 plan";
+    assert_error(plan(quadruple), old);
+    for version in ["0.2.1", "0.2", "0.3.0", "0.2.0 "] {
+        assert_error(plan(quadruple).replace("0.1.0", version), old);
+    }
+}
+
+#[test]
+fn timed_plans_keep_id_expression_and_graph_rules() {
+    let rule = "jobs need unique IDs, earlier prerequisites and nonblank scripts without NUL";
+    let cases = [
+        (
+            r#"["a b",[],["true"],5]"#,
+            "a job ID is not a safe ASCII identifier",
+        ),
+        (
+            r#"["a",[],["${{ secret }}"],5]"#,
+            "a script contains an expression",
+        ),
+        (r#"["a",["secret"],["true"],5]"#, rule),
+        ("", rule),
+    ];
+    for (jobs, message) in cases {
+        assert_error(timed(jobs), message);
+    }
+}

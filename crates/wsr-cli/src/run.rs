@@ -69,7 +69,7 @@ pub struct RunArgs {
     #[arg(long, requires = "dry_run")]
     pub literal_plan: bool,
 
-    /// Fail unless an experimental compiler plan on stdin equals the previewed literal plan; job timeouts are refused and nothing runs
+    /// Fail unless an experimental compiler plan on stdin equals the previewed literal plan; job timeouts need wsr:plan/sh@0.2.0 and nothing runs
     #[arg(long, requires_all = ["literal_plan", "dry_run"])]
     pub check_plan: bool,
 
