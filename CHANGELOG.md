@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Accept list and mapping triggers in the literal plan
+
+- `wsr run FILE --dry-run --literal-plan` now accepts `push`, `workflow_dispatch` or both as a list
+  or as a mapping with null or `{}` values, as well as a single event name. Inputs, filters and
+  other events are still refused, and no event is simulated.
+
 ### Accept display names in the literal plan
 
 - `wsr run FILE --dry-run --literal-plan` now accepts a literal `name` on the workflow, jobs and

@@ -1,14 +1,15 @@
 //! The first private literal-step plan: a strict typed decode that keeps GHA syntax here.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
 use serde::Deserialize;
-use serde::de::IgnoredAny;
+use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
-/// A decoded scalar `on: push` or `on: workflow_dispatch` workflow of
-/// one or more `ubuntu-24.04` jobs, each of one or more literal
+/// A decoded workflow with only unconfigured `push` and `workflow_dispatch` triggers, which are
+/// validated and dropped, of one or more `ubuntu-24.04` jobs, each of one or more literal
 /// run steps whose shell is `sh` by step or exact workflow or job `defaults: {run: {shell: sh}}`,
 /// optional `needs`, optional positive integer `timeout-minutes` and optional literal display
 /// `name`s, which are validated and dropped.
@@ -48,7 +49,8 @@ impl LiteralPlan {
 struct Workflow {
     #[serde(rename = "name", default, deserialize_with = "present")]
     _name: Option<Name>,
-    on: String,
+    #[serde(rename = "on")]
+    _on: Triggers,
     // Absent means None; null, extra fields or any shell but sh fail the decode.
     #[serde(default, deserialize_with = "present")]
     defaults: Option<Defaults>,
@@ -136,6 +138,122 @@ impl serde::de::Visitor<'_> for NameVisitor {
     }
 }
 
+// Proof of one or more distinct unconfigured events; nothing is retained or simulated.
+struct Triggers;
+
+impl<'de> Deserialize<'de> for Triggers {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(TriggersVisitor)
+    }
+}
+
+struct TriggersVisitor;
+
+impl<'de> Visitor<'de> for TriggersVisitor {
+    type Value = Triggers;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("unconfigured push and workflow_dispatch triggers")
+    }
+
+    fn visit_str<E: Error>(self, text: &str) -> Result<Triggers, E> {
+        EventVisitor.visit_str(text).map(|_| Triggers)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut events: A) -> Result<Triggers, A::Error> {
+        let mut seen = Vec::new();
+        while let Some(event) = events.next_element()? {
+            record(&mut seen, event)?;
+        }
+        nonempty(&seen)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut events: A) -> Result<Triggers, A::Error> {
+        let mut seen = Vec::new();
+        while let Some(event) = events.next_key()? {
+            record(&mut seen, event)?;
+            events.next_value::<Unconfigured>()?;
+        }
+        nonempty(&seen)
+    }
+}
+
+// Refusing repeats also bounds `seen` by the number of supported events.
+fn record<E: Error>(seen: &mut Vec<Event>, event: Event) -> Result<(), E> {
+    if seen.contains(&event) {
+        return Err(E::custom("repeated event"));
+    }
+    seen.push(event);
+    Ok(())
+}
+
+fn nonempty<E: Error>(seen: &[Event]) -> Result<Triggers, E> {
+    (!seen.is_empty())
+        .then_some(Triggers)
+        .ok_or_else(|| E::custom("expected at least one event"))
+}
+
+#[derive(PartialEq)]
+enum Event {
+    Push,
+    Dispatch,
+}
+
+// Not a derived enum: serde_yaml would also read the tag in `!push` as a variant.
+impl<'de> Deserialize<'de> for Event {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(EventVisitor)
+    }
+}
+
+struct EventVisitor;
+
+impl Visitor<'_> for EventVisitor {
+    type Value = Event;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("push or workflow_dispatch")
+    }
+
+    fn visit_str<E: Error>(self, text: &str) -> Result<Event, E> {
+        match text {
+            "push" => Ok(Event::Push),
+            "workflow_dispatch" => Ok(Event::Dispatch),
+            _ => Err(E::custom("unsupported event")),
+        }
+    }
+}
+
+// Proof of a null or empty mapping event value.
+struct Unconfigured;
+
+impl<'de> Deserialize<'de> for Unconfigured {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(UnconfiguredVisitor)
+    }
+}
+
+struct UnconfiguredVisitor;
+
+impl<'de> Visitor<'de> for UnconfiguredVisitor {
+    type Value = Unconfigured;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("null or an empty mapping")
+    }
+
+    fn visit_unit<E: Error>(self) -> Result<Unconfigured, E> {
+        Ok(Unconfigured)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Unconfigured, A::Error> {
+        match fields.next_key::<IgnoredAny>()? {
+            None => Ok(Unconfigured),
+            Some(_) => Err(A::Error::custom("event configuration is unsupported")),
+        }
+    }
+}
+
 fn is_literal(text: &str) -> bool {
     !text.trim().is_empty() && !text.contains("${{") && !text.contains('\0')
 }
@@ -152,8 +270,7 @@ pub fn literal_plan(raw: &[u8]) -> Option<LiteralPlan> {
     let jobs: BTreeMap<_, _> = (workflow.jobs.into_iter())
         .map(|(id, job)| Some((id, scripts(job, inherited)?)))
         .collect::<Option<_>>()?;
-    let trigger = matches!(workflow.on.as_str(), "push" | "workflow_dispatch");
-    (trigger && !jobs.is_empty()).then_some(LiteralPlan { jobs, timeouts })
+    (!jobs.is_empty()).then_some(LiteralPlan { jobs, timeouts })
 }
 
 fn scripts(job: Job, inherited: bool) -> Option<Vec<String>> {
@@ -289,6 +406,46 @@ mod tests {
         }
         let run_name = format!("run-name: a\n{base}");
         assert!(literal_plan(run_name.as_bytes()).is_none());
+    }
+
+    #[test]
+    fn accepts_only_unconfigured_unique_push_and_dispatch_triggers() {
+        let on = |on: &str| source("echo a").replace("on: push", &format!("on: {on}"));
+        for trigger in [
+            "workflow_dispatch",
+            "[push]",
+            "[workflow_dispatch, push]",
+            "{push: ~}",
+            "{push: {}, workflow_dispatch: null}",
+        ] {
+            let plan = literal_plan(on(trigger).as_bytes()).expect(trigger);
+            assert_eq!(plan.jobs["a"], vec!["echo a"], "{trigger}");
+        }
+        // Called without inspection, so the decode alone must refuse every other shape.
+        for trigger in [
+            "",
+            "5",
+            "!push",
+            "!x push",
+            "[]",
+            "[push, push]",
+            "[push, workflow_dispatch, push]",
+            "[push, schedule]",
+            "[null]",
+            "[[push]]",
+            "[{push: }]",
+            "{}",
+            "{push: , push: }",
+            "{push: , schedule: }",
+            "{push: \"\"}",
+            "{push: false}",
+            "{push: []}",
+            "{push: !x {}}",
+            "{push: {branches: }}",
+            "{workflow_dispatch: {inputs: {}}}",
+        ] {
+            assert!(literal_plan(on(trigger).as_bytes()).is_none(), "{trigger}");
+        }
     }
 
     #[test]
