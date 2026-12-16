@@ -118,9 +118,9 @@ for delivery gates.
   native Python pass/failure references, and Cargo integration coverage. See
   [tests/README.md](../../tests/README.md). This does not validate WSR workflow execution or security.
 - [x] Sixteen-product-crate Cargo workspace and binary entry point, with private template-based xtask tooling.
-- [x] `verify-plan` checks the structure of experimental `wsr:plan/sh@0.1.0` JSON on stdin through
-  `ShellPlan`. CLI tests cover strict shapes, IDs, expressions, job order, the 1 MiB limit, no echo
-  and no execution. No provider loading, grants or provenance; Gate 1b remains unmet.
+- [x] `verify-plan` checks the structure of experimental `wsr:plan/sh@0.1.0` and `@0.2.0` JSON on
+  stdin through `ShellPlan`. CLI tests cover strict shapes, versions, `@0.2.0` timeout values, IDs,
+  expressions, job order, the 1 MiB limit, no echo and no execution. No provider loading, grants or provenance; Gate 1b remains unmet.
 - [x] `verify-provider --compiler-abi --max-bytes N --compiler-pin FILE` reads the digest from an
   explicit experimental JSON pin instead of `--sha256`. CLI tests cover strict fields, versions,
   file type and size limits, digest and shape mismatches, usage and no echo. Provider and version
@@ -227,8 +227,9 @@ for delivery gates.
   null, quoted, zero, fractional, overflowing (including unselected) and expression values and
   step timeouts. Planning only: no execution, isolation or public plan schema evidence.
 - [x] Opt-in `run --dry-run --literal-plan --check-plan` compares experimental `wsr:plan/sh@0.1.0`
-  JSON on stdin, after `verify-plan` validation, with the previewed plan. CLI tests cover `--job`
-  closure, equal-length script, edge and order changes, missing and extra jobs, timeouts, invalid
+  or `@0.2.0` JSON on stdin, after `verify-plan` validation, with the previewed plan. CLI
+  tests cover `--job` closure, equal-length script, edge and order changes, missing and extra jobs,
+  exact, changed, missing and extra `@0.2.0` timeouts, `@0.1.0` refusal of declared timeouts, invalid
   input, usage, no echo and no execution. No provider is loaded and plan origin is not checked;
   Gate 1b remains unmet.
 - [x] `wsr list` prints sorted direct regular `.yml`/`.yaml` files in `.github/workflows`

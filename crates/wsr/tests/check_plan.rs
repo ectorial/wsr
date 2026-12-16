@@ -137,3 +137,53 @@ fn check_plan_requires_dry_run_and_literal_plan() {
         );
     }
 }
+
+/// A 0.1.0 job and the fourth JSON value that makes it a 0.2.0 one.
+type Timed<'a> = (&'a str, &'a str);
+
+fn timed(jobs: &[Timed]) -> String {
+    let job = |(job, minutes): &Timed| format!("{},{minutes}]", &job[..job.len() - 1]);
+    let jobs: Vec<_> = jobs.iter().map(job).collect();
+    format!(r#"["wsr:plan/sh@0.2.0",[{}]]"#, jobs.join(","))
+}
+
+const SLOW: &str = r#"["slow",[],["touch slow"]]"#;
+
+#[test]
+fn timed_plan_equal_to_the_selection_is_accepted() {
+    let line = "Plan check: stdin plan equals the previewed literal plan (job order, IDs, prerequisites, scripts, timeouts); plan origin, script syntax and safety not checked; nothing executed or granted\n";
+    let all = [(BUILD, "null"), (LINT, "null"), (SLOW, "5"), (TEST, "null")];
+    let selections: [(&[&str], &[Timed]); 3] = [
+        (&[], &all),
+        (&["--job", "slow"], &all[2..3]),
+        (&["--job", "lint"], &all[1..2]),
+    ];
+    for (select, jobs) in selections {
+        let checked = run(&[&CHECK, select].concat(), &timed(jobs));
+        assert_eq!(checked.status.code(), Some(0), "{checked:?}");
+        assert!(checked.stderr.is_empty(), "{checked:?}");
+        let stdout = String::from_utf8(checked.stdout).unwrap();
+        assert_eq!(stdout.matches(line).count(), 1, "{stdout}");
+        let normal = run(&[&CHECK[..2], select].concat(), "");
+        assert_eq!(stdout.replace(line, "").as_bytes(), normal.stdout);
+    }
+}
+
+#[test]
+fn timed_plan_with_any_other_timeout_is_refused() {
+    let slow = ["--job", "slow"];
+    // Different, in seconds, then absent.
+    for minutes in ["6", "300", "4294967295", "null"] {
+        assert_refused(&slow, &timed(&[(SLOW, minutes)]), MISMATCH);
+    }
+    // Extra, then moved to another job.
+    assert_refused(&["--job", "lint"], &timed(&[(LINT, "5")]), MISMATCH);
+    let moved = [(BUILD, "null"), (LINT, "5"), (SLOW, "null"), (TEST, "null")];
+    assert_refused(&[], &timed(&moved), MISMATCH);
+    let script = SLOW.replace("touch slow", "touch wols");
+    assert_refused(&slow, &timed(&[(&script, "5")]), MISMATCH);
+    let malformed = "input is not a valid wsr:plan/sh@0.2.0 plan";
+    for minutes in ["0", "\"5\"", "5,null"] {
+        assert_refused(&slow, &timed(&[(SLOW, minutes)]), malformed);
+    }
+}

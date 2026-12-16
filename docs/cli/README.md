@@ -121,7 +121,14 @@ one JSON value of at most 1 MiB (1048576 bytes, including whitespace):
 ["wsr:plan/sh@0.1.0", [["build", [], ["echo ok"]]]]
 ```
 
-Each job is its ID, prerequisites and one or more ordered `sh` scripts. Unique IDs match
+Each job is its ID, prerequisites and one or more ordered `sh` scripts. `wsr:plan/sh@0.2.0` jobs
+also require a fourth value, either `null` or the timeout in whole minutes from 1 to 4294967295:
+
+```json
+["wsr:plan/sh@0.2.0", [["build", [], ["echo ok"], 5], ["test", ["build"], ["echo ok"], null]]]
+```
+
+Timeouts are neither defaulted nor enforced. Other versions are refused. Unique IDs match
 `[A-Za-z_][A-Za-z0-9_-]*`, prerequisites name earlier jobs, and every script is nonblank without NUL
 or `${{`. Success prints job and step counts and limits. Violations exit 1 without echoing input.
 Nothing is executed or granted, no provider is loaded, and origin, script syntax and safety are not
@@ -257,8 +264,9 @@ Add `--check-plan` to compare untrusted compiler output with that plan:
 `wsr run FILE --dry-run --literal-plan --check-plan < plan.json`. It requires both other flags and
 applies the same 1 MiB limit and validation as `wsr verify-plan`. The stdin plan must equal the
 previewed jobs, including prerequisites added by `--job`: same FIFO job order, IDs, `needs` order
-and repetitions, and exact scripts in step order. The `wsr:plan/sh@0.1.0` format has no timeouts, so
-a previewed job with `timeout-minutes` is refused. Any refusal exits 1 with empty stdout and without
+and repetitions, exact scripts in step order, and exact timeouts. `wsr:plan/sh@0.2.0` carries each
+job's `timeout-minutes`, or `null` when undeclared. The `wsr:plan/sh@0.1.0` format has no timeouts,
+so it is refused when a previewed job declares one. Any refusal exits 1 with empty stdout and without
 echoing scripts or input. Success adds one scope line. A match does not prove who produced the
 plan or that its scripts are valid or safe; nothing is executed or granted.
 

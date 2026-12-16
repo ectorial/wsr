@@ -3,6 +3,7 @@ use std::fmt::Write as _;
 
 mod order;
 
+use super::verify_plan::{UNTIMED, verify};
 use wsr_cli::{OutputFormat, RunArgs};
 use wsr_types::inspection::{
     JobSummary, RunDefaults, RunnerRequirement, SourceText, StepSummary, StepSummaryKind, Strategy,
@@ -253,28 +254,32 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
             }
         }
         // Last, so stdin is read only once the workflow itself is accepted.
+        let mut checked = None;
         if args.check_plan {
             let (plan, _) = literal
                 .as_ref()
                 .ok_or_else(|| fail(anyhow::anyhow!("{LITERAL_RULE}")))?;
-            check_plan(plan).map_err(|error| fail(anyhow::anyhow!("--check-plan: {error}")))?;
+            let schema =
+                check_plan(plan).map_err(|error| fail(anyhow::anyhow!("--check-plan: {error}")))?;
+            checked = Some(schema);
         }
-        preview(summary, &args, order, literal)
+        preview(summary, &args, order, literal, checked)
     })
 }
 
-/// Compares untrusted compiler output on stdin to the previewed plan. Never echoes either.
-fn check_plan(plan: &wsr_engine::ShellPlan) -> anyhow::Result<()> {
-    use super::verify_plan::{SCHEMA, verify};
+/// Compares untrusted compiler output on stdin to the previewed plan and returns its schema.
+/// Never echoes either.
+fn check_plan(plan: &wsr_engine::ShellPlan) -> anyhow::Result<&'static str> {
+    let (schema, input) = verify(std::io::stdin().lock())?;
     anyhow::ensure!(
-        plan.timeouts().all(|(_, timeout)| timeout.is_none()),
-        "{SCHEMA} cannot represent a selected job's timeout-minutes"
+        schema != UNTIMED || plan.timeouts().all(|(_, timeout)| timeout.is_none()),
+        "{schema} cannot represent a selected job's timeout-minutes"
     );
     anyhow::ensure!(
-        verify(std::io::stdin().lock())? == *plan,
+        input == *plan,
         "input does not equal the selected literal plan"
     );
-    Ok(())
+    Ok(schema)
 }
 
 /// Why the job is not only run steps with a static sh or bash shell. Never echoes source text.
@@ -429,6 +434,7 @@ fn preview(
     args: &RunArgs,
     order: order::Order,
     literal: Option<(wsr_engine::ShellPlan, bool)>,
+    checked: Option<&str>,
 ) -> anyhow::Result<String> {
     let mut out = String::from(
         "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\n",
@@ -486,8 +492,16 @@ fn preview(
         }
         None => {}
     }
-    if args.check_plan {
-        out.push_str("Plan check: stdin plan equals the previewed literal plan (job order, IDs, prerequisites, scripts, no timeouts); plan origin, script syntax and safety not checked; nothing executed or granted\n");
+    if let Some(schema) = checked {
+        let timeouts = if schema == UNTIMED {
+            "no timeouts"
+        } else {
+            "timeouts"
+        };
+        writeln!(
+            out,
+            "Plan check: stdin plan equals the previewed literal plan (job order, IDs, prerequisites, scripts, {timeouts}); plan origin, script syntax and safety not checked; nothing executed or granted"
+        )?;
     }
     if args.timeouts {
         out.push_str("Timeouts: declared values only; no defaults inferred; nothing enforced\n");
