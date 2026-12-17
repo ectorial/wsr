@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Accept empty permissions in the literal plan
+
+- `wsr run FILE --dry-run --literal-plan` now accepts `permissions: {}` on the workflow and jobs.
+  It grants nothing, is not enforced and does not change the preview or `--check-plan`. Null,
+  `read-all`, `write-all`, any scope and step `permissions` are still refused.
+
 ### Accept list and mapping triggers in the literal plan
 
 - `wsr run FILE --dry-run --literal-plan` now accepts `push`, `workflow_dispatch` or both as a list

@@ -11,8 +11,9 @@ use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 /// A decoded workflow with only unconfigured `push` and `workflow_dispatch` triggers, which are
 /// validated and dropped, of one or more `ubuntu-24.04` jobs, each of one or more literal
 /// run steps whose shell is `sh` by step or exact workflow or job `defaults: {run: {shell: sh}}`,
-/// optional `needs`, optional positive integer `timeout-minutes` and optional literal display
-/// `name`s, which are validated and dropped.
+/// optional `needs`, optional positive integer `timeout-minutes`, optional literal display
+/// `name`s and optional empty workflow and job `permissions: {}`, which are validated and dropped
+/// without granting or enforcing anything.
 ///
 /// Private and unstable: not a public plan schema. Scripts are retained in source order by job ID
 /// but never rendered, so the type has no `Debug`, `Clone` or serialization.
@@ -54,6 +55,9 @@ struct Workflow {
     // Absent means None; null, extra fields or any shell but sh fail the decode.
     #[serde(default, deserialize_with = "present")]
     defaults: Option<Defaults>,
+    // Absent or exactly `{}`; it grants nothing and is dropped.
+    #[serde(rename = "permissions", default, deserialize_with = "present")]
+    _permissions: Option<NoPermissions>,
     jobs: BTreeMap<String, Job>,
 }
 
@@ -86,6 +90,8 @@ struct Job {
     timeout: Option<NonZeroU32>,
     #[serde(default, deserialize_with = "present")]
     defaults: Option<Defaults>,
+    #[serde(rename = "permissions", default, deserialize_with = "present")]
+    _permissions: Option<NoPermissions>,
     steps: Vec<Step>,
 }
 
@@ -250,6 +256,32 @@ impl<'de> Visitor<'de> for UnconfiguredVisitor {
         match fields.next_key::<IgnoredAny>()? {
             None => Ok(Unconfigured),
             Some(_) => Err(A::Error::custom("event configuration is unsupported")),
+        }
+    }
+}
+
+// Proof of an explicit empty `permissions` mapping; null, scalars, lists and scopes fail.
+struct NoPermissions;
+
+impl<'de> Deserialize<'de> for NoPermissions {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(NoPermissionsVisitor)
+    }
+}
+
+struct NoPermissionsVisitor;
+
+impl<'de> Visitor<'de> for NoPermissionsVisitor {
+    type Value = NoPermissions;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an empty mapping")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut scopes: A) -> Result<NoPermissions, A::Error> {
+        match scopes.next_key::<IgnoredAny>()? {
+            None => Ok(NoPermissions),
+            Some(_) => Err(A::Error::custom("permission scopes are unsupported")),
         }
     }
 }
@@ -446,6 +478,40 @@ mod tests {
         ] {
             assert!(literal_plan(on(trigger).as_bytes()).is_none(), "{trigger}");
         }
+    }
+
+    #[test]
+    fn accepts_only_empty_workflow_and_job_permissions() {
+        let at = |level: &str, value: &str| {
+            let line = format!("{level}permissions: {value}\n{level}");
+            let anchor = if level.is_empty() { "jobs:" } else { "steps:" };
+            source("echo a").replacen(&format!("{level}{anchor}"), &(line + anchor), 1)
+        };
+        let both = at("", "{}").replace("    steps:", "    permissions: {}\n    steps:");
+        for raw in [at("", "{}"), at("    ", "{}"), both] {
+            let plan = literal_plan(raw.as_bytes()).expect(&raw);
+            assert_eq!(plan.jobs["a"], vec!["echo a"]);
+        }
+        // Called without inspection, so the decode alone must refuse every other shape.
+        for value in [
+            "",
+            "~",
+            "[]",
+            "5",
+            "read-all",
+            "\"{}\"",
+            "!x {}",
+            "{contents: read}",
+        ] {
+            assert!(literal_plan(at("", value).as_bytes()).is_none(), "{value}");
+            assert!(
+                literal_plan(at("    ", value).as_bytes()).is_none(),
+                "{value}"
+            );
+        }
+        let step =
+            source("echo a").replace("        run:", "        permissions: {}\n        run:");
+        assert!(literal_plan(step.as_bytes()).is_none());
     }
 
     #[test]

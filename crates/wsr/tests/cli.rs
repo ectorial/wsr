@@ -1763,7 +1763,7 @@ fn source_sha256_rejects_invalid_pins_and_requires_dry_run_without_echo() {
     assert!(stderr.contains("--dry-run") && !stderr.contains(&pin));
 }
 
-const LITERAL_RULE: &str = "--literal-plan accepts only unconfigured push and workflow_dispatch triggers (a scalar, a nonempty list without repeats or a nonempty mapping to null or {}) with ubuntu-24.04 jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names and no other fields";
+const LITERAL_RULE: &str = "--literal-plan accepts only unconfigured push and workflow_dispatch triggers (a scalar, a nonempty list without repeats or a nonempty mapping to null or {}) with ubuntu-24.04 jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names, optional empty workflow and job permissions ({}, which grants nothing) and no other fields";
 
 fn literal_workflow(run: &str) -> String {
     format!(
@@ -1929,6 +1929,77 @@ fn dry_run_literal_plan_accepts_only_unconfigured_push_and_dispatch_triggers() {
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(!stderr.contains(LITERAL_RULE), "{on}: {stderr}");
     }
+}
+
+#[test]
+fn dry_run_literal_plan_accepts_only_empty_workflow_and_job_permissions() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = literal_workflow("touch ran-marker");
+    let workflow = |value: &str| base.replace("jobs:", &format!("permissions: {value}\njobs:"));
+    let job = |source: &str, value: &str| {
+        source.replace(
+            "    steps:",
+            &format!("    permissions: {value}\n    steps:"),
+        )
+    };
+    let other = "  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - shell: sh\n        run: echo two\n";
+    let run = |source: &str, extra: &[&str]| {
+        fs::write(dir.path().join("flow.yml"), source).unwrap();
+        let mut args = vec!["run", "flow.yml", "--dry-run", "--literal-plan"];
+        args.extend_from_slice(extra);
+        let output = invoke(&args, dir.path());
+        assert!(!dir.path().join("ran-marker").exists());
+        output
+    };
+    let plain = run(&base, &[]);
+    assert_eq!(plain.status.code(), Some(0), "{plain:?}");
+    for source in [workflow("{}"), job(&base, "{}"), job(&workflow("{}"), "{}")] {
+        let output = run(&source, &[]);
+        assert_eq!(output.status.code(), Some(0), "{source}: {output:?}");
+        assert!(output.stderr.is_empty(), "{source}");
+        // Nothing is granted or shown: the preview equals the undeclared one exactly.
+        assert_eq!(output.stdout, plain.stdout, "{source}");
+    }
+    let refused = [
+        workflow("read-all"),
+        workflow("{contents: read}"),
+        job(&base, "write-all"),
+        job(&base, "{contents: none}"),
+        base.clone() + &job(other, "{actions: read}"),
+    ];
+    for source in refused {
+        // The whole file is decoded, so an unselected job's declaration also refuses.
+        let output = run(&source, &["--job", "only"]);
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        assert!(output.stdout.is_empty(), "{source}");
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            format!("error: wsr run: flow.yml: {LITERAL_RULE}\n"),
+            "{source}"
+        );
+    }
+    // Ordinary inspection still runs first and keeps its own diagnostics.
+    for value in ["", "null", "[]", "5"] {
+        for source in [workflow(value), job(&base, value)] {
+            let output = run(&source, &[]);
+            assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+            assert!(output.stdout.is_empty(), "{source}");
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            assert!(stderr.contains("permissions"), "{source}: {stderr}");
+            assert!(!stderr.contains(LITERAL_RULE), "{source}: {stderr}");
+        }
+    }
+    let step = base.replacen("        run:", "        permissions: {}\n        run:", 1);
+    let output = run(&step, &[]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.starts_with(
+            "error: wsr run: flow.yml: jobs.only.steps[1]: unknown field `permissions`"
+        ),
+        "{stderr}"
+    );
 }
 
 #[test]
