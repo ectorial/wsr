@@ -763,6 +763,145 @@ fn check_linux_requires_dry_run() {
 }
 
 #[test]
+fn check_linux_with_explicit_guest_arch_matches_only_that_arch() {
+    let dir = tempfile::tempdir().unwrap();
+    let x64 = "error: wsr run: flow.yml: job 'base' {}; --check-linux --linux-arch x64 recognizes only runs-on: ubuntu-latest, ubuntu-24.04 or ubuntu-22.04\n";
+    let arm = "error: wsr run: flow.yml: job 'base' {}; --check-linux --linux-arch arm64 recognizes only runs-on: ubuntu-24.04-arm or ubuntu-22.04-arm\n";
+    let ok = |arch: &str| {
+        format!(
+            "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nLinux runner check: static {arch} labels only ({}); target architecture declared by --linux-arch, not detected; no CPU, image, VM, emulation or execution guarantee\nbase: needs []\nok: needs [base]\n",
+            if arch == "x64" {
+                "ubuntu-latest, ubuntu-24.04, ubuntu-22.04"
+            } else {
+                "ubuntu-24.04-arm, ubuntu-22.04-arm"
+            }
+        )
+    };
+    let cases = [
+        ("x64", "ubuntu-latest", None),
+        ("x64", "ubuntu-22.04", None),
+        ("x64", "ubuntu-24.04-arm", Some("requests arm64 Linux")),
+        ("x64", "ubuntu-22.04-arm", Some("requests arm64 Linux")),
+        ("x64", "macos-latest", Some("requests macOS")),
+        ("arm64", "ubuntu-24.04-arm", None),
+        ("arm64", "ubuntu-22.04-arm", None),
+        ("arm64", "ubuntu-latest", Some("requests x64 Linux")),
+        ("arm64", "ubuntu-24.04", Some("requests x64 Linux")),
+        ("arm64", "ubuntu-22.04", Some("requests x64 Linux")),
+        (
+            "arm64",
+            "Ubuntu-24.04-Arm",
+            Some("uses an unrecognized runner label"),
+        ),
+        (
+            "arm64",
+            "ubuntu-latest-arm",
+            Some("uses an unrecognized runner label"),
+        ),
+        ("arm64", "windows-11-arm", Some("requests Windows")),
+        (
+            "arm64",
+            "[ubuntu-24.04-arm]",
+            Some("uses a runner label list"),
+        ),
+        (
+            "arm64",
+            "'${{ inputs.os }}'",
+            Some("uses a dynamic runner selector"),
+        ),
+    ];
+    for (arch, runner, reason) in cases {
+        fs::write(
+            dir.path().join("flow.yml"),
+            format!("on: push\njobs:\n  base: {{runs-on: {runner}, steps: [{{run: 'touch marker'}}]}}\n  ok: {{needs: base, runs-on: {}, steps: [{{run: 'touch marker'}}]}}\n  other: {{runs-on: macos-latest, steps: [{{run: echo}}]}}\n", if arch == "x64" { "ubuntu-24.04" } else { "ubuntu-24.04-arm" }),
+        )
+        .unwrap();
+        let args = [
+            "run",
+            "flow.yml",
+            "--dry-run",
+            "--check-linux",
+            "--linux-arch",
+            arch,
+            "--job",
+            "ok",
+        ];
+        let output = invoke(&args, dir.path());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        match reason {
+            None => {
+                assert_eq!(output.status.code(), Some(0), "{runner}: {stderr}");
+                assert_eq!(stdout, ok(arch), "{runner}");
+                assert!(stderr.is_empty());
+            }
+            Some(reason) => {
+                assert_eq!(output.status.code(), Some(1), "{arch} {runner}");
+                assert!(stdout.is_empty(), "{runner}");
+                let template = if arch == "x64" { x64 } else { arm };
+                assert_eq!(stderr, template.replace("{}", reason), "{arch} {runner}");
+                assert!(!stderr.contains("${{"));
+            }
+        }
+        assert!(!dir.path().join("marker").exists());
+    }
+    // Without --linux-arch, arm labels keep the existing refusal and text.
+    fs::write(
+        dir.path().join("flow.yml"),
+        "on: push\njobs:\n  ok: {runs-on: ubuntu-24.04-arm, steps: [{run: echo}]}\n",
+    )
+    .unwrap();
+    let output = invoke(
+        &[
+            "run",
+            "flow.yml",
+            "--dry-run",
+            "--check-linux",
+            "--job",
+            "ok",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "error: wsr run: flow.yml: job 'ok' uses an unrecognized runner label; --check-linux recognizes only runs-on: ubuntu-latest, ubuntu-24.04 or ubuntu-22.04\n"
+    );
+    // Usage errors: prerequisites and invalid values exit 2 before any file access.
+    for args in [
+        &["run", "flow.yml", "--dry-run", "--linux-arch", "x64"][..],
+        &["run", "flow.yml", "--check-linux", "--linux-arch", "arm64"],
+        &[
+            "run",
+            "flow.yml",
+            "--dry-run",
+            "--check-linux",
+            "--linux-arch",
+            "aarch64",
+        ],
+        &[
+            "run",
+            "flow.yml",
+            "--dry-run",
+            "--check-linux",
+            "--linux-arch",
+            "ARM64",
+        ],
+        &[
+            "run",
+            "flow.yml",
+            "--dry-run",
+            "--check-linux",
+            "--linux-arch",
+        ],
+    ] {
+        let output = invoke(args, dir.path());
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
 fn repeated_job_selects_a_validated_union_before_linux_checks() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(

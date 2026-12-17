@@ -191,6 +191,10 @@ for delivery gates.
   job and needs, unselected jobs, whole-workflow validation, refusal of lists, selectors,
   expressions, calls, macOS, Windows and unknown labels, and the `--dry-run` requirement.
   Label-only: no CPU, image, VM or execution evidence.
+- [x] Opt-in `--linux-arch x64|arm64` with `--check-linux` declares the target guest architecture
+  (D-035); arm64 accepts exact `ubuntu-24.04-arm` and `ubuntu-22.04-arm`. CLI tests cover both
+  mismatch directions, unknown and dynamic runners, unselected jobs, prerequisites, invalid
+  values and no execution. No host detection, emulation, VM check or execution.
 - [x] Opt-in `run --dry-run --check-action-pins` requires 40-hex SHA refs on direct remote
   step actions and reusable calls of previewed jobs. CLI tests cover selection, local and
   docker skips, short, non-hex, tag and multiple-`@` refs, unechoed diagnostics and the

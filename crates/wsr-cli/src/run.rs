@@ -45,6 +45,10 @@ pub struct RunArgs {
     #[arg(long, requires = "dry_run")]
     pub check_linux: bool,
 
+    /// With --check-linux, declare the target guest architecture and accept only its labels (not detected or emulated)
+    #[arg(long, value_enum, value_name = "ARCH", requires_all = ["check_linux", "dry_run"])]
+    pub linux_arch: Option<LinuxArch>,
+
     /// Fail unless remote step actions and workflow calls pin a 40-hex commit SHA (no fetching)
     #[arg(long, requires = "dry_run")]
     pub check_action_pins: bool,
@@ -92,6 +96,15 @@ pub struct RunArgs {
     /// Only human output is supported for the static preview
     #[arg(long, value_enum, default_value = "human")]
     pub format: OutputFormat,
+}
+
+/// Explicit target guest architecture for `--check-linux` (D-035); never detected from the host.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinuxArch {
+    /// GitHub-hosted x64 Linux labels.
+    X64,
+    /// GitHub-hosted arm64 Linux labels.
+    Arm64,
 }
 
 /// Requested presentation format; execution reporting is not implemented yet.

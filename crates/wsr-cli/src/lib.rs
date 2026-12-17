@@ -28,7 +28,7 @@ mod run;
 pub use cache::CacheCmd;
 pub use daemon::DaemonArgs;
 pub use hook::HookCmd;
-pub use run::{OutputFormat, RunArgs};
+pub use run::{LinuxArch, OutputFormat, RunArgs};
 
 /// Top-level CLI entry point.
 #[derive(Parser, Debug)]
