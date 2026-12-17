@@ -157,7 +157,7 @@ Help and root version reporting exit with code 0 and write to stdout. Invalid sy
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.
 
-`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--check-static-graph`, `--source-sha256`, `--literal-plan`, `--check-plan`, `--plan-sha256`, `--max-job-minutes`, `--verbose`, `--yes`, and `--format`.
+`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--linux-arch`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--check-static-graph`, `--source-sha256`, `--literal-plan`, `--check-plan`, `--plan-sha256`, `--max-job-minutes`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
@@ -217,6 +217,16 @@ expressions, reusable calls, macOS, Windows and other labels fail with exit 1, e
 job-specific diagnostic that never echoes the runner source text. Unselected jobs are not checked.
 Success adds a caveat line: the check compares static labels only and guarantees no CPU
 architecture, runner image, VM boundary or execution. Omitting the flag preserves the preview.
+
+Add `--linux-arch x64|arm64` to `--check-linux` to declare the target guest architecture (D-035).
+It requires both `--check-linux` and `--dry-run`; a missing prerequisite or another value exits 2.
+`x64` accepts the same three labels. `arm64` accepts only the exact scalar labels `ubuntu-24.04-arm`
+or `ubuntu-22.04-arm`, GitHub's hosted arm64 Linux labels per
+[GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+A label for the other architecture fails with `requests arm64 Linux` or `requests x64 Linux`;
+other refusals are unchanged. Diagnostics and the success caveat name the selected architecture
+and its labels. The architecture is declared, never detected from the host; nothing is emulated,
+no VM is checked and nothing runs. Without `--linux-arch`, output and diagnostics are unchanged.
 
 Use `wsr run FILE --dry-run --check-action-pins` as an opt-in static pin check. It requires
 `--dry-run` and checks only previewed jobs after `--job` selection. Each direct remote step

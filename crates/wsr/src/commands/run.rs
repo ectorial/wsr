@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 mod order;
 
 use super::verify_plan::{UNTIMED, decode, read, within};
-use wsr_cli::{OutputFormat, RunArgs};
+use wsr_cli::{LinuxArch, OutputFormat, RunArgs};
 use wsr_types::inspection::{
     JobSummary, RunDefaults, RunnerRequirement, SourceText, StepSummary, StepSummaryKind, Strategy,
     WorkflowSummary,
@@ -12,6 +12,9 @@ use wsr_types::inspection::{
 
 /// Hosted labels the initial D-020 preflight recognizes; matched exactly as a scalar.
 const LINUX_LABELS: [&str; 3] = ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"];
+
+/// GitHub-hosted arm64 Linux labels accepted only with an explicit `--linux-arch arm64`.
+const ARM64_LABELS: [&str; 2] = ["ubuntu-24.04-arm", "ubuntu-22.04-arm"];
 
 const LITERAL_RULE: &str = "--literal-plan accepts only unconfigured push and workflow_dispatch triggers (a scalar, a nonempty list without repeats or a nonempty mapping to null or {}) with ubuntu-24.04 jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names, optional empty workflow and job permissions ({}, which grants nothing) and no other fields";
 
@@ -205,9 +208,20 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
         };
         if args.check_linux {
             for job in &summary.jobs {
-                if let Some(reason) = linux_refusal(job) {
+                if let Some(reason) = linux_refusal(job, args.linux_arch) {
+                    let (flag, labels) = match args.linux_arch {
+                        None => ("", "ubuntu-latest, ubuntu-24.04 or ubuntu-22.04"),
+                        Some(LinuxArch::X64) => (
+                            " --linux-arch x64",
+                            "ubuntu-latest, ubuntu-24.04 or ubuntu-22.04",
+                        ),
+                        Some(LinuxArch::Arm64) => (
+                            " --linux-arch arm64",
+                            "ubuntu-24.04-arm or ubuntu-22.04-arm",
+                        ),
+                    };
                     return Err(fail(anyhow::anyhow!(
-                        "job '{}' {reason}; --check-linux recognizes only runs-on: ubuntu-latest, ubuntu-24.04 or ubuntu-22.04",
+                        "job '{}' {reason}; --check-linux{flag} recognizes only runs-on: {labels}",
                         job.id
                     )));
                 }
@@ -318,14 +332,23 @@ fn shell_refusal(job: &JobSummary, workflow: Option<&RunDefaults>) -> Option<Str
     })
 }
 
-/// Why the job's runner is not a recognized static Linux label. Never echoes source text.
-fn linux_refusal(job: &JobSummary) -> Option<&'static str> {
+/// Why the job's runner is not a recognized static Linux label for the declared
+/// architecture (x64 labels when none is given). Never echoes source text.
+fn linux_refusal(job: &JobSummary, arch: Option<LinuxArch>) -> Option<&'static str> {
     let dynamic = |text: &SourceText| matches!(text, SourceText::Unevaluated(_));
     Some(match &job.runner {
         None => "is a reusable workflow call",
         Some(RunnerRequirement::Label(SourceText::Literal(label))) => {
-            if LINUX_LABELS.contains(&label.as_str()) {
-                return None;
+            let (x64, arm64) = (
+                LINUX_LABELS.contains(&label.as_str()),
+                ARM64_LABELS.contains(&label.as_str()),
+            );
+            match arch {
+                None | Some(LinuxArch::X64) if x64 => return None,
+                Some(LinuxArch::Arm64) if arm64 => return None,
+                Some(LinuxArch::X64) if arm64 => return Some("requests arm64 Linux"),
+                Some(LinuxArch::Arm64) if x64 => return Some("requests x64 Linux"),
+                _ => {}
             }
             let lower = label.to_ascii_lowercase();
             if lower.starts_with("macos-") {
@@ -460,8 +483,11 @@ fn preview(
     if args.source_sha256.is_some() {
         out.push_str("Source pin: workflow file bytes match the SHA-256 pin before parsing; referenced actions, calls and images are not covered; not proof of authorship, review or trust\n");
     }
-    if args.check_linux {
-        out.push_str("Linux runner check: static labels only (ubuntu-latest, ubuntu-24.04, ubuntu-22.04); no CPU, image, VM or execution guarantee\n");
+    match (args.check_linux, args.linux_arch) {
+        (false, _) => {}
+        (true, None) => out.push_str("Linux runner check: static labels only (ubuntu-latest, ubuntu-24.04, ubuntu-22.04); no CPU, image, VM or execution guarantee\n"),
+        (true, Some(LinuxArch::X64)) => out.push_str("Linux runner check: static x64 labels only (ubuntu-latest, ubuntu-24.04, ubuntu-22.04); target architecture declared by --linux-arch, not detected; no CPU, image, VM, emulation or execution guarantee\n"),
+        (true, Some(LinuxArch::Arm64)) => out.push_str("Linux runner check: static arm64 labels only (ubuntu-24.04-arm, ubuntu-22.04-arm); target architecture declared by --linux-arch, not detected; no CPU, image, VM, emulation or execution guarantee\n"),
     }
     if args.check_action_pins {
         out.push_str("Action pin check: direct remote step and call refs use 40-hex commit SHAs; local ./ and docker:// refs skipped; nothing fetched, resolved or trusted\n");

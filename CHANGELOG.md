@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Declare the Linux guest architecture for the runner check
+
+- Add `--linux-arch x64|arm64` to `wsr run FILE --dry-run --check-linux`. With `arm64`, each
+  previewed job must ask for `ubuntu-24.04-arm` or `ubuntu-22.04-arm`; with `x64`, one of the
+  existing three labels. A label for the other architecture fails. The architecture is what you
+  declare: WSR does not detect it, emulate it or check a VM, and nothing runs.
+
 ### Count plan jobs per dependency layer
 
 - Add `--layers` to `wsr verify-plan` to print how many jobs of a valid plan are in each dependency
