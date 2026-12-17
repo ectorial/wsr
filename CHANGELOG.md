@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Pin the exact bytes of a checked plan
+
+- Add `--plan-sha256 HEX` to `wsr run FILE --dry-run --literal-plan --check-plan` to require that
+  the stdin plan's exact bytes match a SHA-256 pin before decoding. The plan must still equal the
+  preview. It checks bytes only, not the plan's origin.
+
 ### Limit declared job timeouts in the literal plan
 
 - Add `--max-job-minutes N` to `wsr run FILE --dry-run --literal-plan` to require every selected

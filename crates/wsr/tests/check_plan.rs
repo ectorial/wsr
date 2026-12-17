@@ -289,3 +289,101 @@ fn max_job_minutes_needs_a_positive_u32_literal_plan_and_dry_run() {
         assert!(stderr.contains("--max-job-minutes <N>"), "{stderr}");
     }
 }
+
+const PIN: &str = "--plan-sha256";
+const PINNED: &str = "Plan pin: stdin bytes match the SHA-256 pin before decoding; exact bytes only, not proof of origin, review or trust\n";
+
+fn sha256(input: &str) -> String {
+    use sha2::{Digest as _, Sha256};
+    format!("{:x}", Sha256::digest(input))
+}
+
+#[test]
+fn plan_sha256_pins_exact_bytes_and_still_compares_the_plan() {
+    let input = plan(&[BUILD, LINT, TEST]);
+    let pin = sha256(&input);
+    let pinned = run(&[&CHECK, &SELECT[..], &[PIN, &pin]].concat(), &input);
+    assert_eq!(pinned.status.code(), Some(0), "{pinned:?}");
+    assert!(pinned.stderr.is_empty(), "{pinned:?}");
+    let stdout = String::from_utf8(pinned.stdout).unwrap();
+    assert_eq!(stdout.matches(PINNED).count(), 1, "{stdout}");
+    // Otherwise identical to the unpinned check.
+    let unpinned = run(&[&CHECK, &SELECT[..]].concat(), &input);
+    assert_eq!(stdout.replace(PINNED, "").as_bytes(), unpinned.stdout);
+    let refused = "SHA-256 of stdin does not match --plan-sha256";
+    // A semantically equal plan with other bytes, then invalid JSON, both fail on the digest.
+    assert_refused(
+        &[&SELECT[..], &[PIN, &pin]].concat(),
+        &format!("{input} "),
+        refused,
+    );
+    assert_refused(&[&SELECT[..], &[PIN, &pin]].concat(), "secret", refused);
+    // The size bound precedes hashing; a matching digest still needs semantic equality.
+    let large = input.clone() + &" ".repeat(1024 * 1024);
+    let pin_large = [PIN, &sha256(&large)];
+    assert_refused(
+        &[&SELECT[..], &pin_large].concat(),
+        &large,
+        "input exceeds 1048576 bytes",
+    );
+    let other = plan(&[BUILD, TEST]);
+    let pin_other = [PIN, &sha256(&other)];
+    assert_refused(&[&SELECT[..], &pin_other].concat(), &other, MISMATCH);
+}
+
+#[test]
+fn plan_sha256_combines_with_the_source_pin() {
+    let input = plan(&[BUILD, LINT, TEST]);
+    let pin = sha256(&input);
+    let args = [&CHECK, &SELECT[..], &[PIN, &pin]].concat();
+    let source = sha256(FLOW);
+    let both = run(&[&args[..], &["--source-sha256", &source]].concat(), &input);
+    assert_eq!(both.status.code(), Some(0), "{both:?}");
+    let stdout = String::from_utf8(both.stdout).unwrap();
+    assert!(
+        stdout.contains(PINNED) && stdout.contains("Source pin: "),
+        "{stdout}"
+    );
+    // A wrong source pin fails first, before stdin is read.
+    let wrong = run(
+        &[&args[..], &["--source-sha256", &"0".repeat(64)]].concat(),
+        &input,
+    );
+    assert_eq!(wrong.status.code(), Some(1), "{wrong:?}");
+    let stderr = String::from_utf8_lossy(&wrong.stderr);
+    assert!(
+        stderr.contains("does not match --source-sha256"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn plan_sha256_must_be_lowercase_hex_and_needs_check_plan() {
+    let input = plan(&[BUILD, LINT, TEST]);
+    let upper = sha256(&input).to_uppercase();
+    for pin in [
+        upper.as_str(),
+        &"a".repeat(63),
+        &"a".repeat(65),
+        &"g".repeat(64),
+        "",
+    ] {
+        let output = run(&[&CHECK, &SELECT[..], &[PIN, pin]].concat(), &input);
+        assert_eq!(output.status.code(), Some(1), "{pin}: {output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let expected =
+            "error: wsr run: --plan-sha256 must be 64 lowercase hexadecimal characters\n";
+        assert_eq!(String::from_utf8_lossy(&output.stderr), expected, "{pin}");
+    }
+    let pin = sha256(&input);
+    for args in [&CHECK[..2], &CHECK[..1], &[][..]] {
+        let output = run(&[args, &[PIN, &pin]].concat(), &input);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("required arguments were not provided"),
+            "{stderr}"
+        );
+    }
+}

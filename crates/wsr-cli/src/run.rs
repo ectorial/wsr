@@ -73,6 +73,10 @@ pub struct RunArgs {
     #[arg(long, requires_all = ["literal_plan", "dry_run"])]
     pub check_plan: bool,
 
+    /// With --check-plan, fail before decoding unless stdin's exact bytes match this SHA-256 (64 lowercase hex)
+    #[arg(long, value_name = "HEX", requires_all = ["check_plan", "literal_plan", "dry_run"])]
+    pub plan_sha256: Option<String>,
+
     /// Fail unless every selected job declares timeout-minutes of at most N (1 to 4294967295); declarations only, nothing is enforced
     #[arg(long, value_name = "N", requires_all = ["literal_plan", "dry_run"])]
     pub max_job_minutes: Option<std::num::NonZeroU32>,

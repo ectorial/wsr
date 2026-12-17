@@ -18,19 +18,29 @@ type TimedJob = (String, Vec<String>, Vec<String>, Option<NonZeroU32>);
 /// Validates untrusted compiler output into its schema and plan. Errors never echo the input or
 /// parser details; input without a recognized schema is reported as an invalid [`UNTIMED`] plan.
 pub(super) fn verify(reader: impl Read) -> anyhow::Result<(&'static str, ShellPlan)> {
+    decode(&read(reader)?)
+}
+
+/// Reads at most [`MAX_BYTES`] of untrusted input, failing on a longer one.
+pub(super) fn read(reader: impl Read) -> anyhow::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     // One byte past the limit distinguishes an exact fit from a longer input.
     let read = reader.take(MAX_BYTES + 1).read_to_end(&mut bytes);
     read.map_err(|error| anyhow::anyhow!("read: {error}"))?;
     let fits = bytes.len() as u64 <= MAX_BYTES;
     anyhow::ensure!(fits, "input exceeds {MAX_BYTES} bytes");
-    let timed = serde_json::from_slice::<(String, IgnoredAny)>(&bytes)
+    Ok(bytes)
+}
+
+/// [`verify`] for bytes already read within the limit.
+pub(super) fn decode(bytes: &[u8]) -> anyhow::Result<(&'static str, ShellPlan)> {
+    let timed = serde_json::from_slice::<(String, IgnoredAny)>(bytes)
         .is_ok_and(|(schema, _)| schema == TIMED);
     let (schema, jobs) = if timed {
-        let plan = serde_json::from_slice::<(String, Vec<TimedJob>)>(&bytes);
+        let plan = serde_json::from_slice::<(String, Vec<TimedJob>)>(bytes);
         (TIMED, plan.ok().map(|(_, jobs)| jobs))
     } else {
-        let plan = serde_json::from_slice::<(String, Vec<UntimedJob>)>(&bytes).ok();
+        let plan = serde_json::from_slice::<(String, Vec<UntimedJob>)>(bytes).ok();
         let jobs = plan.and_then(|(schema, jobs)| (schema == UNTIMED).then_some(jobs));
         let untimed = |(id, needs, scripts)| (id, needs, scripts, None);
         (
