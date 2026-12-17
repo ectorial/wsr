@@ -13,11 +13,16 @@ flowchart LR
 
 ## Current scaffold
 
-[wsr-sandbox](../../crates/wsr-sandbox/src/lib.rs),
-[wsr-wasix](../../crates/wsr-wasix/src/lib.rs), and
-[wsr-shell](../../crates/wsr-shell/src/lib.rs) contain documentation only.
+[wsr-sandbox](../../crates/wsr-sandbox/src/lib.rs) and
+[wsr-wasix](../../crates/wsr-wasix/src/lib.rs) contain documentation only.
 There is no implemented component runtime or isolated shell executor. The legacy tier names do
 not choose Wasmtime, Wasmer, WASIX, a WASI version, or a measured startup time.
+
+[wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
+Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over
+1 MiB before allocation and bad, truncated, unreadable or trailing input with fixed errors. Logs stay
+separate raw bytes, never rendered. Reads block, so a transport must impose a deadline. Nothing
+launches a guest, VM or command; there is no CLI.
 
 ## Accepted design — planned
 
