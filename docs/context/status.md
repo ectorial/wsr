@@ -239,6 +239,10 @@ for delivery gates.
   exact, changed, missing and extra `@0.2.0` timeouts, `@0.1.0` refusal of declared timeouts, invalid
   input, usage, no echo and no execution. No provider is loaded and plan origin is not checked;
   Gate 1b remains unmet.
+- [x] Opt-in `--plan-sha256 HEX` with `--check-plan` compares the SHA-256 of the exact bounded stdin
+  bytes before decoding, then still requires plan equality. CLI tests cover a matching pin, changed
+  whitespace, invalid JSON, size-limit precedence, a matching digest of an unequal plan, the source
+  pin combination, malformed pins and usage. Exact bytes only; origin is not checked.
 - [x] Opt-in `run --dry-run --literal-plan --max-job-minutes N` reuses the `verify-plan` timeout
   check on the selected closure. CLI tests cover limit boundaries, longer and missing own and
   prerequisite timeouts, ignored unrelated jobs, failure before `--check-plan` reads stdin, usage

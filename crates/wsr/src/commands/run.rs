@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 
 mod order;
 
-use super::verify_plan::{UNTIMED, verify, within};
+use super::verify_plan::{UNTIMED, decode, read, within};
 use wsr_cli::{OutputFormat, RunArgs};
 use wsr_types::inspection::{
     JobSummary, RunDefaults, RunnerRequirement, SourceText, StepSummary, StepSummaryKind, Strategy,
@@ -144,10 +144,12 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
             && matches!(args.format, OutputFormat::Human),
         "wsr run: --dry-run does not support --event, --verbose, --yes or --format gha"
     );
-    if let Some(pin) = &args.source_sha256 {
+    let hex =
+        |pin: &str| pin.len() == 64 && pin.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    for (pin, flag) in [(&args.source_sha256, "source"), (&args.plan_sha256, "plan")] {
         anyhow::ensure!(
-            pin.len() == 64 && pin.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
-            "wsr run: --source-sha256 must be 64 lowercase hexadecimal characters"
+            pin.as_deref().is_none_or(hex),
+            "wsr run: --{flag}-sha256 must be 64 lowercase hexadecimal characters"
         );
     }
     let redact = args.check_action_pins || args.check_docker_pins || args.check_shells;
@@ -267,8 +269,8 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
             let (plan, _) = literal
                 .as_ref()
                 .ok_or_else(|| fail(anyhow::anyhow!("{LITERAL_RULE}")))?;
-            let schema =
-                check_plan(plan).map_err(|error| fail(anyhow::anyhow!("--check-plan: {error}")))?;
+            let schema = check_plan(plan, args.plan_sha256.as_deref())
+                .map_err(|error| fail(anyhow::anyhow!("--check-plan: {error}")))?;
             checked = Some(schema);
         }
         preview(summary, &args, order, literal, checked)
@@ -276,9 +278,17 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
 }
 
 /// Compares untrusted compiler output on stdin to the previewed plan and returns its schema.
-/// Never echoes either.
-fn check_plan(plan: &wsr_engine::ShellPlan) -> anyhow::Result<&'static str> {
-    let (schema, input) = verify(std::io::stdin().lock())?;
+/// A pin covers the exact bounded bytes before decoding. Never echoes input or digests.
+fn check_plan(plan: &wsr_engine::ShellPlan, pin: Option<&str>) -> anyhow::Result<&'static str> {
+    let bytes = read(std::io::stdin().lock())?;
+    if let Some(pin) = pin {
+        use sha2::{Digest as _, Sha256};
+        anyhow::ensure!(
+            format!("{:x}", Sha256::digest(&bytes)) == pin,
+            "SHA-256 of stdin does not match --plan-sha256"
+        );
+    }
+    let (schema, input) = decode(&bytes)?;
     anyhow::ensure!(
         schema != UNTIMED || plan.timeouts().all(|(_, timeout)| timeout.is_none()),
         "{schema} cannot represent a selected job's timeout-minutes"
@@ -499,6 +509,9 @@ fn preview(
             }
         }
         None => {}
+    }
+    if checked.is_some() && args.plan_sha256.is_some() {
+        out.push_str("Plan pin: stdin bytes match the SHA-256 pin before decoding; exact bytes only, not proof of origin, review or trust\n");
     }
     if let Some(schema) = checked {
         let timeouts = if schema == UNTIMED {

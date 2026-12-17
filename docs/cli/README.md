@@ -151,7 +151,7 @@ Help and root version reporting exit with code 0 and write to stdout. Invalid sy
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.
 
-`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--check-static-graph`, `--source-sha256`, `--literal-plan`, `--check-plan`, `--max-job-minutes`, `--verbose`, `--yes`, and `--format`.
+`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--check-static-graph`, `--source-sha256`, `--literal-plan`, `--check-plan`, `--plan-sha256`, `--max-job-minutes`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
@@ -291,6 +291,14 @@ job's `timeout-minutes`, or `null` when undeclared. The `wsr:plan/sh@0.1.0` form
 so it is refused when a previewed job declares one. Any refusal exits 1 with empty stdout and without
 echoing scripts or input. Success adds one scope line. A match does not prove who produced the
 plan or that its scripts are valid or safe; nothing is executed or granted.
+
+With `--check-plan`, add `--plan-sha256 HEX` to also pin the exact stdin bytes. A malformed pin
+(not 64 lowercase hexadecimal characters) exits 1 before the workflow or stdin is read. After the
+size limit and before JSON decoding, the SHA-256 of the bytes read must equal the pin; otherwise
+the run exits 1 with empty stdout and one fixed message, echoing neither input nor digest. A
+matching digest does not replace the comparison: the plan must still equal the preview. Success
+adds a `Plan pin:` line. The pin covers exact bytes only, so reformatted JSON is refused, and it is
+not proof of origin, review or trust.
 
 With `--dry-run --literal-plan`, add `--max-job-minutes N` (1 to 4294967295) to apply the
 `verify-plan` limit to the previewed jobs, including prerequisites added by `--job`: each must
