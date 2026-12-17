@@ -124,6 +124,9 @@ for delivery gates.
 - [x] `verify-plan --max-job-minutes N` requires every job of a valid plan to declare a timeout of at
   most N minutes. CLI tests cover the boundary, later jobs, `null` and `@0.1.0` refusal, usage, plan
   errors first and no echo. It checks declarations only; no timeout is enforced.
+- [x] `verify-plan --layers` counts a valid plan's jobs per dependency layer, without IDs or scripts.
+  CLI tests cover both schemas, later roots, out-of-layer-order jobs, repeated prerequisites, the
+  timeout policy and refusals without stdout. It describes declared depth, not runtime concurrency.
 - [x] `verify-provider --compiler-abi --max-bytes N --compiler-pin FILE` reads the digest from an
   explicit experimental JSON pin instead of `--sha256`. CLI tests cover strict fields, versions,
   file type and size limits, digest and shape mismatches, usage and no echo. Provider and version

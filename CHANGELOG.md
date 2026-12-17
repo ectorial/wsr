@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Count plan jobs per dependency layer
+
+- Add `--layers` to `wsr verify-plan` to print how many jobs of a valid plan are in each dependency
+  layer, without job IDs or scripts. It describes declared depth, not runtime concurrency.
+
 ### Pin the exact bytes of a checked plan
 
 - Add `--plan-sha256 HEX` to `wsr run FILE --dry-run --literal-plan --check-plan` to require that

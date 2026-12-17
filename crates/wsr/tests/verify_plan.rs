@@ -295,3 +295,83 @@ fn max_job_minutes_needs_one_positive_u32() {
     let help = String::from_utf8(output.stdout).unwrap();
     assert!(help.contains("--max-job-minutes <N>") && help.contains("does not enforce"));
 }
+
+const SCOPE: &str = "scope: structure only; nothing was executed or granted, no provider was loaded, \
+                     and the plan's origin, script syntax and safety are not checked\n";
+
+/// Roots `a` and the later `c` share layer 1; `d` repeats a prerequisite and follows `b`.
+const LAYERED: &str = r#"["a",[],["true"]],["b",["a"],["true"]],["c",[],["true"]],
+    ["d",["b","a","a"],["true","true"]],["e",["c"],["true"]]"#;
+const LAYER_COUNTS: &str = "layer 1 jobs: 2\nlayer 2 jobs: 2\nlayer 3 jobs: 1\n";
+
+fn assert_layers(args: &[&str], input: &str, expected: &str) {
+    let output = verify_with(args, input.as_bytes());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+}
+
+#[test]
+fn layers_count_jobs_by_earliest_dependency_layer_in_both_schemas() {
+    let expected =
+        format!("plan: valid experimental sh plan\njobs: 5\nsteps: 6\n{LAYER_COUNTS}{SCOPE}");
+    assert_layers(&["--layers"], &plan(LAYERED), &expected);
+    let timed_jobs = r#"["a",[],["true"],null],["b",["a"],["true"],5],["c",[],["true"],null],
+        ["d",["b","a","a"],["true","true"],1],["e",["c"],["true"],null]"#;
+    assert_layers(&["--layers"], &timed(timed_jobs), &expected);
+    let single = "plan: valid experimental sh plan\njobs: 1\nsteps: 1\nlayer 1 jobs: 1\n";
+    assert_layers(
+        &["--layers"],
+        &plan(r#"["secret",[],["true"]]"#),
+        &format!("{single}{SCOPE}"),
+    );
+}
+
+#[test]
+fn layers_combine_with_max_job_minutes_after_the_timeout_check() {
+    let jobs = r#"["a",[],["true"],5],["b",["a","a"],["true"],4],["c",[],["true"],1]"#;
+    let expected = "plan: valid experimental sh plan\njobs: 3\nsteps: 3\n\
+                    layer 1 jobs: 2\nlayer 2 jobs: 1\n\
+                    timeout policy: every job declares at most 5 minutes; not enforced\n";
+    let args = ["--layers", "--max-job-minutes", "5"];
+    assert_layers(&args, &timed(jobs), &format!("{expected}{SCOPE}"));
+    let over = timed(r#"["a",[],["true"],5],["secret",["a"],["true"],6]"#);
+    assert_error_with(&args, over, OVER_LIMIT);
+    assert_error_with(&args, plan(r#"["secret",[],["true"]]"#), OVER_LIMIT);
+}
+
+#[test]
+fn layers_refuse_invalid_plans_without_partial_output_or_echo() {
+    let rule = "jobs need unique IDs, earlier prerequisites and nonblank scripts without NUL";
+    let cases = [
+        (plan(r#"["b",["secret"],["true"]]"#), rule),
+        (plan(r#"["b",["a"],["true"]],["a",[],["true"]]"#), rule),
+        (plan(r#"["a",[],["true"]],["a",[],["true"]]"#), rule),
+        (
+            plan(r#"["a b",[],["true"]]"#),
+            "a job ID is not a safe ASCII identifier",
+        ),
+        (
+            plan(r#"["a",[],["${{ secret }}"]]"#),
+            "a script contains an expression",
+        ),
+        (
+            timed(r#"["secret",[],["true"],0]"#),
+            "input is not a valid wsr:plan/sh@0.2.0 plan",
+        ),
+        (" ".repeat(1024 * 1024 + 1), "input exceeds 1048576 bytes"),
+    ];
+    for (input, message) in cases {
+        assert_error_with(&["--layers"], input, message);
+    }
+    let output = wsr(&["--layers", "--layers"], Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let output = wsr(&["--help"], Stdio::null()).output().unwrap();
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("--layers")
+    );
+}
