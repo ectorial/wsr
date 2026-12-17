@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 
 mod order;
 
-use super::verify_plan::{UNTIMED, verify};
+use super::verify_plan::{UNTIMED, verify, within};
 use wsr_cli::{OutputFormat, RunArgs};
 use wsr_types::inspection::{
     JobSummary, RunDefaults, RunnerRequirement, SourceText, StepSummary, StepSummaryKind, Strategy,
@@ -253,6 +253,14 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
                 }
             }
         }
+        if let (Some(limit), Some((plan, _))) = (args.max_job_minutes, &literal) {
+            anyhow::ensure!(
+                within(plan, limit),
+                fail(anyhow::anyhow!(
+                    "every selected job must declare a timeout within --max-job-minutes"
+                ))
+            );
+        }
         // Last, so stdin is read only once the workflow itself is accepted.
         let mut checked = None;
         if args.check_plan {
@@ -501,6 +509,12 @@ fn preview(
         writeln!(
             out,
             "Plan check: stdin plan equals the previewed literal plan (job order, IDs, prerequisites, scripts, {timeouts}); plan origin, script syntax and safety not checked; nothing executed or granted"
+        )?;
+    }
+    if let Some(limit) = args.max_job_minutes {
+        writeln!(
+            out,
+            "Timeout policy: every selected job declares at most {limit} minutes; declarations only, not enforced"
         )?;
     }
     if args.timeouts {

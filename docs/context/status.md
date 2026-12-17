@@ -239,6 +239,10 @@ for delivery gates.
   exact, changed, missing and extra `@0.2.0` timeouts, `@0.1.0` refusal of declared timeouts, invalid
   input, usage, no echo and no execution. No provider is loaded and plan origin is not checked;
   Gate 1b remains unmet.
+- [x] Opt-in `run --dry-run --literal-plan --max-job-minutes N` reuses the `verify-plan` timeout
+  check on the selected closure. CLI tests cover limit boundaries, longer and missing own and
+  prerequisite timeouts, ignored unrelated jobs, failure before `--check-plan` reads stdin, usage
+  and an unchanged default preview. Declarations only; no timeout is enforced.
 - [x] `wsr list` prints sorted direct regular `.yml`/`.yaml` files in `.github/workflows`
   without reading or following symlinks. CLI tests cover filtering, missing/empty directories,
   symlinked directories, a non-directory, escaped names and (Linux-only) non-UTF-8 names. No validation.

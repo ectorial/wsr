@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Limit declared job timeouts in the literal plan
+
+- Add `--max-job-minutes N` to `wsr run FILE --dry-run --literal-plan` to require every selected
+  job, including prerequisites, to declare `timeout-minutes` of at most N. It checks declarations
+  only; WSR does not enforce timeouts.
+
 ### Accept empty permissions in the literal plan
 
 - `wsr run FILE --dry-run --literal-plan` now accepts `permissions: {}` on the workflow and jobs.
