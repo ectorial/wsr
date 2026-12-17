@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::num::NonZeroU32;
 use std::time::Duration;
@@ -77,9 +78,30 @@ pub(super) fn within(plan: &ShellPlan, limit: NonZeroU32) -> bool {
         .all(|(_, timeout)| timeout.is_some_and(|timeout| timeout <= max))
 }
 
+/// Jobs per dependency layer, from layer 1. A validated plan lists prerequisites before their
+/// dependents, so one pass suffices: roots are layer 1, others follow their deepest prerequisite.
+fn layer_counts(plan: &ShellPlan) -> Vec<usize> {
+    let mut layers = HashMap::new();
+    let mut counts = Vec::new();
+    for (id, needs, _) in plan.jobs() {
+        let layer = needs
+            .iter()
+            .map(|need| layers[need.as_str()])
+            .max()
+            .unwrap_or(0)
+            + 1;
+        layers.insert(id, layer);
+        if counts.len() < layer {
+            counts.push(0);
+        }
+        counts[layer - 1] += 1;
+    }
+    counts
+}
+
 /// With a limit, also requires every job of the valid plan to declare a timeout within it. This
-/// checks declarations only; nothing enforces them.
-pub fn run(max_job_minutes: Option<NonZeroU32>) -> anyhow::Result<()> {
+/// checks declarations only; nothing enforces them. With `layers`, also counts jobs per layer.
+pub fn run(max_job_minutes: Option<NonZeroU32>, layers: bool) -> anyhow::Result<()> {
     let fail = |error| anyhow::anyhow!("wsr verify-plan: {error}");
     let (_, plan) = verify(std::io::stdin().lock()).map_err(fail)?;
     let mut policy = String::new();
@@ -94,8 +116,14 @@ pub fn run(max_job_minutes: Option<NonZeroU32>) -> anyhow::Result<()> {
     let (jobs, steps) = plan.jobs().fold((0, 0), |(jobs, steps), (.., scripts)| {
         (jobs + 1, steps + scripts.len())
     });
+    let mut counts = String::new();
+    if layers {
+        for (layer, jobs) in layer_counts(&plan).into_iter().enumerate() {
+            counts += &format!("layer {} jobs: {jobs}\n", layer + 1);
+        }
+    }
     let report = format!(
-        "plan: valid experimental sh plan\njobs: {jobs}\nsteps: {steps}\n{policy}\
+        "plan: valid experimental sh plan\njobs: {jobs}\nsteps: {steps}\n{counts}{policy}\
          scope: structure only; nothing was executed or granted, no provider was loaded, \
          and the plan's origin, script syntax and safety are not checked\n"
     );

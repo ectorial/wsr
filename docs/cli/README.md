@@ -147,6 +147,12 @@ that format cannot declare timeouts. Success adds a `timeout policy:` line. This
 plan declares; WSR does not enforce the timeouts or limit how long a job runs. Without the flag,
 output is unchanged. `wsr run --literal-plan` accepts the same limit for its selected jobs.
 
+Add `--layers` to also print `layer N jobs: COUNT` lines for a valid plan, in ascending layer order.
+Layer 1 counts jobs without prerequisites, including later ones; every other job counts one layer
+after its deepest prerequisite, and repeated prerequisites change nothing. No job ID or script is
+printed. Counts follow validation and any `--max-job-minutes` check, so a refusal prints nothing to
+stdout. Layers describe declared dependency depth, not runtime concurrency; nothing is executed.
+
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.

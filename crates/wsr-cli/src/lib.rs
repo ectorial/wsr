@@ -85,12 +85,15 @@ pub enum Cmd {
 
     /// Check the structure of an experimental compiler plan on stdin without executing it
     #[command(
-        after_help = "Accepts up to 1 MiB of JSON such as [\"wsr:plan/sh@0.1.0\", [[\"build\", [], [\"echo ok\"]]]], where each job is its ID, its prerequisites and its ordered sh scripts. In wsr:plan/sh@0.2.0 each job also needs a fourth value: null or its timeout in whole minutes from 1 to 4294967295, which is never enforced. Reports job and step counts and validation limits. With --max-job-minutes N, a valid plan is rejected unless every job declares a timeout of at most N minutes, so null and every wsr:plan/sh@0.1.0 plan are rejected; this checks the declarations and does not enforce any timeout. Scripts are never executed, no permission is granted and no provider is loaded. The plan's origin, script syntax and safety are not checked. The format is experimental and may change."
+        after_help = "Accepts up to 1 MiB of JSON such as [\"wsr:plan/sh@0.1.0\", [[\"build\", [], [\"echo ok\"]]]], where each job is its ID, its prerequisites and its ordered sh scripts. In wsr:plan/sh@0.2.0 each job also needs a fourth value: null or its timeout in whole minutes from 1 to 4294967295, which is never enforced. Reports job and step counts and validation limits. With --max-job-minutes N, a valid plan is rejected unless every job declares a timeout of at most N minutes, so null and every wsr:plan/sh@0.1.0 plan are rejected; this checks the declarations and does not enforce any timeout. With --layers, a valid plan also reports how many jobs are in each numbered dependency layer, without job IDs; layers do not describe runtime concurrency. Scripts are never executed, no permission is granted and no provider is loaded. The plan's origin, script syntax and safety are not checked. The format is experimental and may change."
     )]
     VerifyPlan {
         /// Require every job to declare a timeout of at most N minutes (positive 32-bit integer); nothing enforces it
         #[arg(long, value_name = "N")]
         max_job_minutes: Option<std::num::NonZeroU32>,
+        /// Also count jobs per dependency layer: layer 1 has no prerequisites, others follow their deepest one
+        #[arg(long)]
+        layers: bool,
     },
 
     /// Check a provider artifact on stdin against a SHA-256 pin and optionally validate its Component binary
