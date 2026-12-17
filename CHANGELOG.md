@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Decode one guest step result
+
+- Add an experimental `wsr-shell` decoder for one Linux guest step result (exit code, separate raw
+  stdout and stderr, at most 1 MiB combined). Nothing launches a guest or VM; the CLI is unchanged.
+
 ### Declare the Linux guest architecture for the runner check
 
 - Add `--linux-arch x64|arm64` to `wsr run FILE --dry-run --check-linux`. With `arm64`, each

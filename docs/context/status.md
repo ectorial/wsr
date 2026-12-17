@@ -263,6 +263,11 @@ for delivery gates.
 - [x] Typed CLI argument definitions, help/version, command dispatch, and consistent placeholder diagnostics/exit codes.
 - [x] CLI parser/executable contract tests and smoke coverage of all eleven operational command paths.
 - [x] Early serializable types, legacy provider trait, and errors.
+- [x] Experimental `wsr-shell` decoder for one guest step result (D-035; see
+  [execution backends](../sandbox/README.md#current-scaffold)). Unit tests cover zero, nonzero and
+  binary results, bad magic/version, every truncation, trailing bytes after one probe, the 1 MiB
+  bound with overflowing lengths and no payload read, and fixed read-failure errors. No CLI,
+  transport, guest launch, VM or isolation evidence.
 - [x] CI/release workflow definitions (their existence is not runtime feature coverage).
 - [x] Documentation distinguishes current scaffold, preserved prototype, accepted design, and proposals.
 

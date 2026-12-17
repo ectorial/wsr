@@ -6,8 +6,8 @@ flowchart LR
     D --> T[Future behavior and tests]
 ```
 
-These are existing crates, not approved boundaries for the redesign. Four library entry files
-contain Rust declarations; the other twelve contain documentation only. Dependencies in manifests
+These are existing crates, not approved boundaries for the redesign. Five library entry files
+contain Rust declarations; the other eleven contain documentation only. Dependencies in manifests
 do not establish working subsystems. See [architecture](../docs/context/architecture.md) and [decisions](../docs/context/decisions.md).
 
 | Crate | Current contents |
@@ -24,7 +24,7 @@ do not establish working subsystems. See [architecture](../docs/context/architec
 | [wsr-git](wsr-git/src/lib.rs) | hook integration placeholder |
 | [wsr-resolver](wsr-resolver/src/lib.rs) | action/artifact resolution placeholder |
 | [wsr-sandbox](wsr-sandbox/src/lib.rs) | component execution placeholder |
-| [wsr-shell](wsr-shell/src/lib.rs) | system command execution placeholder |
+| [wsr-shell](wsr-shell/src/lib.rs) | experimental decoder for one guest step result; no command launch or isolation |
 | [wsr-tracing](wsr-tracing/src/lib.rs) | logging/reporting placeholder |
 | [wsr-types](wsr-types/src/lib.rs) | early serializable types, legacy provider trait, and errors |
 | [wsr-wasix](wsr-wasix/src/lib.rs) | legacy compatibility-backend placeholder; WASIX is not selected |
