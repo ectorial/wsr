@@ -230,7 +230,9 @@ for delivery gates.
   null, quoted, zero, fractional, overflowing (including unselected) and expression values and
   step timeouts. Optional literal workflow, job and step `name`s are validated and dropped; CLI and
   unit tests cover unchanged previews and plan comparison and refusal of null, blank, NUL, non-string
-  and dynamic names, including a later step or unselected job, and of `run-name`. Planning only: no execution, isolation or public plan schema evidence.
+  and dynamic names, including a later step or unselected job, and of `run-name`. Optional workflow and job
+  `permissions: {}` is validated and dropped; CLI and unit tests cover unchanged previews and refusal of null,
+  list, scalar, scoped (including an unselected job) and step declarations. Nothing is granted or enforced. Planning only: no execution, isolation or public plan schema evidence.
 - [x] Opt-in `run --dry-run --literal-plan --check-plan` compares experimental `wsr:plan/sh@0.1.0`
   or `@0.2.0` JSON on stdin, after `verify-plan` validation, with the previewed plan. CLI
   tests cover `--job` closure, equal-length script, edge and order changes, missing and extra jobs,

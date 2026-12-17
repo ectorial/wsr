@@ -265,6 +265,10 @@ inherited from either. WSR rejects nulls, other shells and extra fields even whe
 `sh` overrides the declaration. The workflow, jobs and steps may each have a literal display `name`:
 a nonblank string without `${{` or NUL. Null, non-string and dynamic names are refused, as is
 `run-name`. Accepted names are dropped: they are never printed and do not affect `--check-plan`.
+The workflow and jobs may also declare exactly `permissions: {}`. It is dropped: it grants and
+enforces nothing, changes neither the preview nor `--check-plan`, and is not checked against any token.
+Null, lists, scalars such as `read-all`, any scope and step `permissions` are refused, including in
+an unselected job.
 `--check-shells` remains optional. The previewed jobs'
 scripts then move into
 an opaque provider-neutral engine plan holding job IDs, dependencies and owned `sh` scripts in

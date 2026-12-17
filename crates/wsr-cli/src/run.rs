@@ -65,7 +65,7 @@ pub struct RunArgs {
     #[arg(long, value_name = "HEX", requires = "dry_run")]
     pub source_sha256: Option<String>,
 
-    /// Decode a private literal-step plan (unconfigured push and workflow_dispatch triggers as a scalar, list or mapping, ubuntu-24.04 jobs of literal run steps with shell sh by step or exact defaults.run.shell, optional needs, integer job timeout-minutes and literal names, which are ignored); nothing runs
+    /// Decode a private literal-step plan (unconfigured push and workflow_dispatch triggers as a scalar, list or mapping, ubuntu-24.04 jobs of literal run steps with shell sh by step or exact defaults.run.shell, optional needs, integer job timeout-minutes, literal names and empty workflow or job permissions {}, which are ignored and grant nothing); nothing runs
     #[arg(long, requires = "dry_run")]
     pub literal_plan: bool,
 
