@@ -60,6 +60,13 @@ fn is_safe_id(id: &str) -> bool {
     id.chars().all(safe) && id.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
 }
 
+/// Whether every job declares a timeout of at most `limit` minutes. Checks declarations only.
+pub(super) fn within(plan: &ShellPlan, limit: NonZeroU32) -> bool {
+    let max = Duration::from_secs(u64::from(limit.get()) * 60);
+    plan.timeouts()
+        .all(|(_, timeout)| timeout.is_some_and(|timeout| timeout <= max))
+}
+
 /// With a limit, also requires every job of the valid plan to declare a timeout within it. This
 /// checks declarations only; nothing enforces them.
 pub fn run(max_job_minutes: Option<NonZeroU32>) -> anyhow::Result<()> {
@@ -67,12 +74,8 @@ pub fn run(max_job_minutes: Option<NonZeroU32>) -> anyhow::Result<()> {
     let (_, plan) = verify(std::io::stdin().lock()).map_err(fail)?;
     let mut policy = String::new();
     if let Some(limit) = max_job_minutes {
-        let max = Duration::from_secs(u64::from(limit.get()) * 60);
-        let within = plan
-            .timeouts()
-            .all(|(_, timeout)| timeout.is_some_and(|timeout| timeout <= max));
         anyhow::ensure!(
-            within,
+            within(&plan, limit),
             "wsr verify-plan: every job must declare a timeout within --max-job-minutes"
         );
         policy =

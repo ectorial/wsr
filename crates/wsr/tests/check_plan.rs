@@ -25,10 +25,14 @@ fn plan(jobs: &[&str]) -> String {
     format!(r#"["wsr:plan/sh@0.1.0",[{}]]"#, jobs.join(","))
 }
 
-/// Runs against a fresh copy of FLOW and proves that no script created a file.
 fn run(args: &[&str], input: &str) -> Output {
+    run_flow(FLOW, args, input)
+}
+
+/// Runs against a fresh copy of `flow` and proves that no script created a file.
+fn run_flow(flow: &str, args: &[&str], input: &str) -> Output {
     let directory = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
-    std::fs::write(directory.path().join("flow.yml"), FLOW).unwrap();
+    std::fs::write(directory.path().join("flow.yml"), flow).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_wsr"));
     command.args(["run", "flow.yml"]).args(args);
     command.current_dir(&directory).stdin(Stdio::piped());
@@ -185,5 +189,103 @@ fn timed_plan_with_any_other_timeout_is_refused() {
     let malformed = "input is not a valid wsr:plan/sh@0.2.0 plan";
     for minutes in ["0", "\"5\"", "5,null"] {
         assert_refused(&slow, &timed(&[(SLOW, minutes)]), malformed);
+    }
+}
+
+// `test` needs `build` (5); `bare` declares no timeout; `long` (9) is unrelated to both.
+const TIMED: &str = "\
+on: push
+defaults: {run: {shell: sh}}
+jobs:
+  build: {runs-on: ubuntu-24.04, timeout-minutes: 5, steps: [{run: touch build}]}
+  test: {runs-on: ubuntu-24.04, needs: [build], timeout-minutes: 3, steps: [{run: touch test}]}
+  after: {runs-on: ubuntu-24.04, needs: bare, timeout-minutes: 1, steps: [{run: touch after}]}
+  bare: {runs-on: ubuntu-24.04, needs: [build], steps: [{run: touch bare}]}
+  long: {runs-on: ubuntu-24.04, timeout-minutes: 9, steps: [{run: touch long}]}
+";
+const LIMIT: &str = "--max-job-minutes";
+const OVER: &str = "error: wsr run: flow.yml: every selected job must declare a timeout within --max-job-minutes\n";
+
+#[test]
+fn max_job_minutes_accepts_a_selection_within_the_limit_and_says_it_is_not_enforced() {
+    for (select, limit) in [("test", "5"), ("test", "4294967295"), ("long", "9")] {
+        let args = [&CHECK[..2], &["--job", select]].concat();
+        let output = run_flow(TIMED, &[&args[..], &[LIMIT, limit]].concat(), "");
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let line = format!(
+            "Timeout policy: every selected job declares at most {limit} minutes; declarations only, not enforced\n"
+        );
+        assert_eq!(stdout.matches(&line).count(), 1, "{stdout}");
+        // Otherwise identical to the default preview, which has no policy line.
+        let normal = run_flow(TIMED, &args, "");
+        assert_eq!(stdout.replace(&line, "").as_bytes(), normal.stdout);
+        assert!(!String::from_utf8_lossy(&normal.stdout).contains("Timeout policy"));
+    }
+}
+
+#[test]
+fn max_job_minutes_refuses_a_longer_or_absent_timeout_in_the_selected_closure() {
+    // Its own timeout, a longer prerequisite, an absent own timeout, and the whole workflow.
+    let cases: [(&[&str], &str); 6] = [
+        (&["--job", "after"], "9"),
+        (&["--job", "long"], "8"),
+        (&["--job", "test"], "4"),
+        (&["--job", "bare"], "9"),
+        (&["--job", "test", "--job", "long"], "5"),
+        (&[], "4294967295"),
+    ];
+    for (select, limit) in cases {
+        let args = [&CHECK[..2], select, &[LIMIT, limit]].concat();
+        let output = run_flow(TIMED, &args, "");
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), OVER, "{args:?}");
+    }
+}
+
+#[test]
+fn max_job_minutes_fails_before_check_plan_reads_stdin() {
+    let select = ["--job", "test"];
+    let refused = run_flow(
+        TIMED,
+        &[&CHECK, &select[..], &[LIMIT, "4"]].concat(),
+        "secret",
+    );
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(refused.stdout.is_empty(), "{refused:?}");
+    assert_eq!(String::from_utf8_lossy(&refused.stderr), OVER);
+    let build = r#"["build",[],["touch build"],5]"#;
+    let input = format!(r#"["wsr:plan/sh@0.2.0",[{build},["test",["build"],["touch test"],3]]]"#);
+    let accepted = run_flow(
+        TIMED,
+        &[&CHECK, &select[..], &[LIMIT, "5"]].concat(),
+        &input,
+    );
+    assert_eq!(accepted.status.code(), Some(0), "{accepted:?}");
+    let stdout = String::from_utf8(accepted.stdout).unwrap();
+    assert!(stdout.contains("Plan check: ") && stdout.contains("Timeout policy: "));
+}
+
+#[test]
+fn max_job_minutes_needs_a_positive_u32_literal_plan_and_dry_run() {
+    let values = ["", "0", "-1", "1.5", "4294967296"].map(|n| format!("{LIMIT}={n}"));
+    let mut cases: Vec<Vec<&str>> = vec![
+        vec!["--dry-run", LIMIT, "5"],
+        vec!["--literal-plan", LIMIT, "5"],
+        vec![LIMIT, "5"],
+    ];
+    cases.extend(values.iter().map(|value| vec![value.as_str()]));
+    cases.extend([vec![LIMIT], vec![LIMIT, "5", LIMIT, "5"]]);
+    for args in &mut cases[3..] {
+        args.splice(0..0, CHECK[..2].iter().copied());
+    }
+    for args in &cases {
+        let output = run_flow(TIMED, args, "");
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("--max-job-minutes <N>"), "{stderr}");
     }
 }

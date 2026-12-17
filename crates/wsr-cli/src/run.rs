@@ -73,6 +73,10 @@ pub struct RunArgs {
     #[arg(long, requires_all = ["literal_plan", "dry_run"])]
     pub check_plan: bool,
 
+    /// Fail unless every selected job declares timeout-minutes of at most N (1 to 4294967295); declarations only, nothing is enforced
+    #[arg(long, value_name = "N", requires_all = ["literal_plan", "dry_run"])]
+    pub max_job_minutes: Option<std::num::NonZeroU32>,
+
     /// Request detailed diagnostics (not implemented yet)
     #[arg(long)]
     pub verbose: bool,
