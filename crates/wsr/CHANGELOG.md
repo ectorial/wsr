@@ -7,7 +7,7 @@ with `wsr run .github/workflows/example-shell.yml --dry-run`. Workflow execution
 enforcement remain unavailable. The developer VM smoke still needs a Docker Desktop kernel.
 
 **Breaking changes:** Rust callers matching `wsr_cli::Cmd` exhaustively must handle new variants.
-Callers constructing `RunArgs` must account for new fields. Review scripts that relied on stub
+`RunArgs` adds fields and changes `file` from `Option<String>` to `Option<PathBuf>`. Review scripts relying on stub
 commands, as implemented commands now return meaningful results and errors.
 
 ### Run the guest smoke's fixed child without privileges
