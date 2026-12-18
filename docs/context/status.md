@@ -266,7 +266,9 @@ for delivery gates.
 - [x] Experimental `wsr-shell` decoder for one guest step result (D-035; see
   [execution backends](../sandbox/README.md#current-scaffold)). Unit tests cover zero, nonzero and
   binary results, bad magic/version, every truncation, trailing bytes after one probe, the 1 MiB
-  bound with overflowing lengths and no payload read, and fixed read-failure errors. No CLI,
+  bound with overflowing lengths and no payload read, and fixed read-failure errors. A Unix-only
+  deadline API reads an owned `UnixStream`; socketpair tests cover a distant deadline, an expired
+  one, stalls before and after a complete result (missing EOF) and a slow drip. No CLI, guest
   transport, guest launch, VM or isolation evidence.
 - [x] CI/release workflow definitions (their existence is not runtime feature coverage).
 - [x] Documentation distinguishes current scaffold, preserved prototype, accepted design, and proposals.

@@ -21,7 +21,9 @@ not choose Wasmtime, Wasmer, WASIX, a WASI version, or a measured startup time.
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over
 1 MiB before allocation and bad, truncated, unreadable or trailing input with fixed errors. Logs stay
-separate raw bytes, never rendered. Reads block, so a transport must impose a deadline. Nothing
+separate raw bytes, never rendered. Its plain reads block; on Unix, a second API reads an owned
+socket against an absolute deadline, rechecked before every read including end of stream, so stalled
+or slowly dripping peers are refused. OS timer granularity can delay refusal slightly. Nothing
 launches a guest, VM or command; there is no CLI.
 
 ## Accepted design — planned
