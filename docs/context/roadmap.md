@@ -67,8 +67,9 @@ execution; workflow edits cannot grant permissions to themselves. Native macOS/W
 WSR must reproduce supported Linux jobs locally on both macOS and Linux without Docker.
 Verify the same pinned success and failure cases on hosts without Docker Engine, Docker Desktop
 or assets supplied by either. Check exit status and expected logs on both hosts. The current
-[guest smoke](../sandbox/README.md#current-scaffold) uses a kernel from Docker Desktop and
-therefore cannot satisfy this requirement.
+[guest smoke](../sandbox/README.md#current-scaffold) boots one fixed synthetic guest without Docker,
+on ARM64 macOS only; it runs no workflow, and Docker-free workflow execution on macOS and Linux
+remains unproven.
 
 Combine compilation, validation, verified tool provisioning, qualified execution paths, job supervision, and results for a small tested
 workflow. Expand dependencies, expressions, outputs, matrices, and actions only through named fixtures.

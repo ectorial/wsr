@@ -35,9 +35,16 @@ already have been sent on any error. Nothing calls either yet, and neither prove
 
 The opt-in [guest smoke](../../tools/guest-smoke/run.sh) boots one fixed synthetic Linux guest on
 ARM64 macOS (Virtualization.framework, ad hoc signed helper with only the virtualization entitlement)
-from the local Docker Desktop kernel, SHA-256 checked before boot and never redistributed. That kernel
-lacks initramfs support, so the root is a disposable read-only ISO of static `init`, `child` and empty
-`dev`. PID 1 forks and execs the fixed `child` fixture once, with stdin `/dev/null` and separate
+from a Docker-free kernel. `run.sh prepare` explicitly downloads Kata Containers 4.4.0's ARM64
+`kata-static-substrate` release asset, checks its pinned SHA-256 (also verified with
+`gh release verify-asset` against GitHub's immutable release attestation) and stores only its pinned
+`vmlinux-6.18.62-211` under `target/`. Boots never download or fall back to Docker; they reuse that
+copy offline and refuse it unless its pinned SHA-256 matches. Nothing is redistributed. The kernel has
+no ISO9660, so the root is a disposable root-owned initramfs of static `init`, `child` and empty `dev`;
+PID 1 mounts devtmpfs and remounts the root read-only, then must fail with `EROFS` to create `/probe`
+on every boot before it reports its start, hangs or runs a child; otherwise it powers off unreported.
+`prepare` writes only its fixed cache path and refuses `WSR_GUEST_SMOKE_KERNEL` before any download.
+PID 1 forks and execs the fixed `child` fixture once, with stdin `/dev/null` and separate
 memfd stdout and stderr (4 KiB each; `RLIMIT_FSIZE` stops either past 4097 bytes). Before exec the
 child clears supplementary groups, sets real, effective and saved gid and uid to 65534 and sets
 `no_new_privs`; PID 1 stays root to report and power off. PID 1 waits for its
@@ -45,13 +52,15 @@ normal exit and encodes code and raw logs as one frame on a dedicated virtio con
 `wsr verify-guest-result`, with `--expect-exit` set to the fixture's code (0, 1 or 37); overflow
 passes no code and must still be refused as malformed. Privilege drop or exec failure, abnormal exit,
 capture or console setup errors and overflow send no frame, which the host refuses. No network,
-share, writable disk, input or host workload; a 20 s watchdog, output bounds and a teardown check
-apply. `test.sh` covers ok, failing, hanging, mixed, credentials and overflow guests; mixed compares
-the exact frame (exit 37, distinct binary stdout and stderr) with independent expected bytes; overflow checks that an
+share, disk, input or host workload; a 20 s watchdog, output bounds and a teardown check
+apply. `test.sh` covers ok, failing, hanging, mixed, credentials and overflow guests, a corrupted
+kernel copy refused before boot and a refused `prepare` override. Mixed compares the exact frame
+(exit 37, distinct binary stdout and stderr) with independent expected bytes. Overflow checks that an
 8 KiB write is cut at 4097 bytes and refused without a frame; credentials has the child itself check
 every id, empty groups, `no_new_privs` and `EPERM` for regaining uid or gid 0, and must exit 0 with
 an exact marker frame. Evidence of one fixed child, not of isolation.
-It needs `zig` and a prior `cargo build --locked -p wsr`; scratch and caches stay in `target/`.
+It needs `zig`, a prior `cargo build --locked -p wsr` and, for preparation only, `curl` and `zstd`;
+scratch, caches and the kernel stay in `target/`.
 
 ## Accepted design — planned
 

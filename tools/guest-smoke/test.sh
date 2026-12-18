@@ -52,4 +52,37 @@ expect hang 124 "kernel sha256: verified
 vm state: watchdog stopped the guest
 console: kernel ran /init and it started
 $gone"
+# Scratch for the checks below: unique per run and removed on exit. Setup errors fail the test.
+smoke=$(cd "$here/../.." && pwd)/target/guest-smoke
+scratch=$(mktemp -d "$smoke/test.XXXXXX") || { echo "FAIL: setup: scratch directory"; exit 1; }
+trap 'rm -rf "$scratch"' EXIT
+trap 'exit 130' INT TERM
+setup() { "$@" || { echo "FAIL: setup: $*"; exit 1; }; }
+# Preparation writes only its fixed cache: an override is refused before curl, which here only records.
+setup mkdir "$scratch/bin"
+{ printf 'sentinel\n' > "$scratch/sentinel" &&
+    printf '#!/bin/sh\ntouch "%s/curl-ran"\nexit 1\n' "$scratch" > "$scratch/bin/curl"; } ||
+    { echo "FAIL: setup: sentinel and curl recorder"; exit 1; }
+setup chmod +x "$scratch/bin/curl"
+out=$(PATH="$scratch/bin:$PATH" WSR_GUEST_SMOKE_KERNEL=$scratch/sentinel "$here/run.sh" prepare 2>&1)
+code=$?
+if [ "$code" = 2 ] && [ "$out" = "prepare: WSR_GUEST_SMOKE_KERNEL is not accepted" ] &&
+    [ "$(cat "$scratch/sentinel")" = sentinel ] && [ ! -e "$scratch/curl-ran" ]; then
+    echo "ok: prepare refuses kernel override"
+else
+    printf 'FAIL: prepare override exit %s\n%s\n' "$code" "$out"
+    status=1
+fi
+# A corrupted copy of the prepared kernel must be refused before anything is built or booted.
+bad=$scratch/corrupt-kernel
+setup cp "$smoke/cache/kata-4.4.0-vmlinux-6.18.62-211" "$bad"
+setup dd if=/dev/zero of="$bad" bs=1 count=1 seek=4096 conv=notrunc 2>/dev/null
+out=$(WSR_GUEST_SMOKE_KERNEL=$bad "$here/run.sh" ok 2>&1)
+code=$?
+if [ "$code" = 2 ] && [ "$out" = "kernel sha256: mismatch; refusing to boot" ]; then
+    echo "ok: corrupt kernel"
+else
+    printf 'FAIL: corrupt kernel exit %s\n%s\n' "$code" "$out"
+    status=1
+fi
 exit $status

@@ -1,10 +1,10 @@
-// Boots the fixed synthetic guest once from a read-only ISO: no network, shares or writable disks.
-// Usage: vm KERNEL ROOT_ISO OUT_DIR MODE. Exit 0 stopped, 124 watchdog, 3 output bound, 1 error.
+// Boots the fixed synthetic guest once from an initramfs: no network, shares or disks.
+// Usage: vm KERNEL INITRAMFS OUT_DIR MODE. Exit 0 stopped, 124 watchdog, 3 output bound, 1 error.
 import Foundation
 import Virtualization
 let args = CommandLine.arguments
 func fail(_ message: String) -> Never { fputs("vm: \(message)\n", stderr); exit(1) }
-guard args.count == 5 else { fail("usage: vm KERNEL ROOT_ISO OUT_DIR MODE") }
+guard args.count == 5 else { fail("usage: vm KERNEL INITRAMFS OUT_DIR MODE") }
 
 // Collects one serial port into memory on the main queue, dropping and flagging bytes past `limit`.
 final class Capture {
@@ -52,17 +52,14 @@ final class Capture {
 let console = Capture(limit: 256 * 1024)  // hvc0: kernel log.
 let result = Capture(limit: 13 + (1 << 20))  // hvc1: one WSR v1 frame.
 let boot = VZLinuxBootLoader(kernelURL: URL(fileURLWithPath: args[1]))
-boot.commandLine = "console=hvc0 root=/dev/vda rootfstype=iso9660 ro init=/init panic=-1 -- \(args[4])"
+boot.initialRamdiskURL = URL(fileURLWithPath: args[2])
+boot.commandLine = "console=hvc0 rdinit=/init panic=-1 -- \(args[4])"
 let config = VZVirtualMachineConfiguration()
 config.bootLoader = boot
 config.cpuCount = 1
 config.memorySize = 256 * 1024 * 1024
 config.serialPorts = [console.port, result.port]
-do {
-    let root = try VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: args[2]), readOnly: true)
-    config.storageDevices = [VZVirtioBlockDeviceConfiguration(attachment: root)]
-    try config.validate()
-} catch { fail("invalid configuration: \(error)") }
+do { try config.validate() } catch { fail("invalid configuration: \(error)") }
 
 func finish(_ vm: VZVirtualMachine, status: Int32, state: String) {
     guard vm.state == .stopped || vm.state == .error else {

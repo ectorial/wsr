@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Boot the guest smoke without Docker
+
+- `tools/guest-smoke/run.sh prepare` downloads the Kata Containers 4.4.0 ARM64 guest kernel and checks
+  pinned SHA-256 digests of the archive and kernel. Boots reuse it offline, recheck it each time and
+  never use Docker Desktop. The guest root is now an initramfs that PID 1 remounts read-only.
+  This is a developer smoke, not isolation or workflow execution.
+
 ## [0.0.4] - 2026-12-18
 
 ### Alpha release
