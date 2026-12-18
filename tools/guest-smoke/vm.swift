@@ -1,0 +1,97 @@
+// Boots the fixed synthetic guest once from a read-only ISO: no network, shares or writable disks.
+// Usage: vm KERNEL ROOT_ISO OUT_DIR MODE. Exit 0 stopped, 124 watchdog, 3 output bound, 1 error.
+import Foundation
+import Virtualization
+let args = CommandLine.arguments
+func fail(_ message: String) -> Never { fputs("vm: \(message)\n", stderr); exit(1) }
+guard args.count == 5 else { fail("usage: vm KERNEL ROOT_ISO OUT_DIR MODE") }
+
+// Collects one serial port into memory on the main queue, dropping and flagging bytes past `limit`.
+final class Capture {
+    let pipe = Pipe()
+    let limit: Int
+    let source: DispatchSourceRead
+    var data = Data()
+    var overflow = false
+    init(limit: Int) {
+        self.limit = limit
+        let fd = pipe.fileHandleForReading.fileDescriptor
+        let flags = fcntl(fd, F_GETFL)
+        guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else { fail("fcntl failed") }
+        source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
+        source.setEventHandler { [unowned self] in drain() }
+        source.resume()
+    }
+    // Reads everything available now; EAGAIN means the pipe is empty.
+    func drain() {
+        var buffer = [UInt8](repeating: 0, count: 65536)
+        while true {
+            let count = read(pipe.fileHandleForReading.fileDescriptor, &buffer, buffer.count)
+            if count > 0 {
+                overflow = overflow || data.count + count > limit
+                if !overflow { data.append(contentsOf: buffer[0..<count]) }
+            } else if count == 0 || errno == EAGAIN {
+                return  // Empty: our Pipe keeps the write end open, so EOF does not occur.
+            } else if errno != EINTR {
+                fail("serial read failed: errno \(errno)")
+            }
+        }
+    }
+    func finish(to url: URL) {
+        source.cancel()
+        drain()
+        do { try data.write(to: url) } catch { fail("cannot write \(url.path): \(error)") }
+    }
+    var port: VZVirtioConsoleDeviceSerialPortConfiguration {
+        let port = VZVirtioConsoleDeviceSerialPortConfiguration()
+        port.attachment = VZFileHandleSerialPortAttachment(
+            fileHandleForReading: nil, fileHandleForWriting: pipe.fileHandleForWriting)
+        return port
+    }
+}
+let console = Capture(limit: 256 * 1024)  // hvc0: kernel log.
+let result = Capture(limit: 13 + (1 << 20))  // hvc1: one WSR v1 frame.
+let boot = VZLinuxBootLoader(kernelURL: URL(fileURLWithPath: args[1]))
+boot.commandLine = "console=hvc0 root=/dev/vda rootfstype=iso9660 ro init=/init panic=-1 -- \(args[4])"
+let config = VZVirtualMachineConfiguration()
+config.bootLoader = boot
+config.cpuCount = 1
+config.memorySize = 256 * 1024 * 1024
+config.serialPorts = [console.port, result.port]
+do {
+    let root = try VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: args[2]), readOnly: true)
+    config.storageDevices = [VZVirtioBlockDeviceConfiguration(attachment: root)]
+    try config.validate()
+} catch { fail("invalid configuration: \(error)") }
+
+func finish(_ vm: VZVirtualMachine, status: Int32, state: String) {
+    guard vm.state == .stopped || vm.state == .error else {
+        fail("unexpected state \(vm.state.rawValue) at teardown")
+    }
+    let out = URL(fileURLWithPath: args[3])
+    console.finish(to: out.appendingPathComponent("console.log"))
+    result.finish(to: out.appendingPathComponent("result.bin"))
+    if console.overflow || result.overflow {
+        fputs("vm: guest output exceeded its bound\n", stderr)
+        exit(3)
+    }
+    print("vm state: \(state)")
+    exit(status)
+}
+
+final class Stopper: NSObject, VZVirtualMachineDelegate {
+    func guestDidStop(_ vm: VZVirtualMachine) { finish(vm, status: 0, state: "stopped") }
+    func virtualMachine(_ vm: VZVirtualMachine, didStopWithError error: Error) {
+        finish(vm, status: 1, state: "stopped with error: \(error)")
+    }
+}
+
+// The VM's delegate and completions also run on the main queue, so no read interleaves a finish.
+let vm = VZVirtualMachine(configuration: config)
+let stopper = Stopper()
+vm.delegate = stopper
+vm.start { if case .failure(let error) = $0 { fail("start failed: \(error)") } }
+DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
+    vm.stop { _ in finish(vm, status: 124, state: "watchdog stopped the guest") }
+}
+dispatchMain()
