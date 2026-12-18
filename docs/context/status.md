@@ -268,8 +268,12 @@ for delivery gates.
   binary results, bad magic/version, every truncation, trailing bytes after one probe, the 1 MiB
   bound with overflowing lengths and no payload read, and fixed read-failure errors. A Unix-only
   deadline API reads an owned `UnixStream`; socketpair tests cover a distant deadline, an expired
-  one, stalls before and after a complete result (missing EOF) and a slow drip. No CLI, guest
+  one, stalls before and after a complete result (missing EOF) and a slow drip. No guest
   transport, guest launch, VM or isolation evidence.
+- [x] `verify-guest-result` decodes one captured guest result frame from finite stdin with that
+  decoder and prints only the exit code and stdout/stderr byte counts. CLI tests cover exit 137,
+  binary logs, the exact limit, malformed, truncated, trailing and oversized frames without echo,
+  and usage errors. Stdin has no deadline; the frame is not authenticated and nothing runs.
 - [x] CI/release workflow definitions (their existence is not runtime feature coverage).
 - [x] Documentation distinguishes current scaffold, preserved prototype, accepted design, and proposals.
 

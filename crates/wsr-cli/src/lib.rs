@@ -83,6 +83,12 @@ pub enum Cmd {
     /// Count .github/workflows candidates and check wsr.toml presence without reading them
     Status,
 
+    /// Decode one captured guest step result on stdin and report its exit code and log sizes
+    #[command(
+        after_help = "Reads one experimental binary guest step result frame from stdin: WSR, version 1, the exit code, big-endian u32 stdout and stderr lengths, the raw logs, then end of stream. Stdin is read until end of stream with no deadline, so pass a finite file or pipe. Combined logs over 1 MiB, unknown formats, truncated frames and trailing bytes fail with a fixed message that never echoes input. A valid frame exits 0 whatever exit code it declares. Only the exit code and the stdout and stderr byte counts are printed; logs are never shown. The frame is untrusted and unauthenticated: nothing is executed, no guest is launched and the sender is not checked. The format is experimental and may change."
+    )]
+    VerifyGuestResult,
+
     /// Check the structure of an experimental compiler plan on stdin without executing it
     #[command(
         after_help = "Accepts up to 1 MiB of JSON such as [\"wsr:plan/sh@0.1.0\", [[\"build\", [], [\"echo ok\"]]]], where each job is its ID, its prerequisites and its ordered sh scripts. In wsr:plan/sh@0.2.0 each job also needs a fourth value: null or its timeout in whole minutes from 1 to 4294967295, which is never enforced. Reports job and step counts and validation limits. With --max-job-minutes N, a valid plan is rejected unless every job declares a timeout of at most N minutes, so null and every wsr:plan/sh@0.1.0 plan are rejected; this checks the declarations and does not enforce any timeout. With --layers, a valid plan also reports how many jobs are in each numbered dependency layer, without job IDs; layers do not describe runtime concurrency. Scripts are never executed, no permission is granted and no provider is loaded. The plan's origin, script syntax and safety are not checked. The format is experimental and may change."

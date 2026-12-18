@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Check a captured guest step result
+
+- Add `wsr verify-guest-result` to decode one captured guest result frame from stdin and print only
+  its declared exit code and stdout and stderr byte counts; logs are never shown. A valid frame
+  exits 0 even when it declares a failure such as 137; invalid frames exit 1 with a fixed message.
+  Stdin is read to end of stream with no deadline. The frame is not authenticated; nothing runs.
+
 ### Decode one guest step result
 
 - Add an experimental `wsr-shell` decoder for one Linux guest step result (exit code, separate raw
