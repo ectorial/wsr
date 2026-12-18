@@ -12,8 +12,8 @@ flowchart LR
 ## Current scaffold
 
 [Typed argument definitions](../../crates/wsr-cli/src/lib.rs) use clap;
-[dispatch](../../crates/wsr/src/commands/mod.rs) selects ten handlers: `init`, `run`, `daemon`,
-`list`, `inspect`, `cache`, `hook`, `status`, `verify-plan`, and `verify-provider`. These cover thirteen operational leaf paths,
+[dispatch](../../crates/wsr/src/commands/mod.rs) selects eleven handlers: `init`, `run`, `daemon`,
+`list`, `inspect`, `cache`, `hook`, `status`, `verify-plan`, `verify-guest-result`, and `verify-provider`. These cover fourteen operational leaf paths,
 including `cache list/verify/purge` and `hook install/remove`.
 
 Plain `run` and seven other placeholder leaves write `error: wsr <command>: not implemented yet` followed by a newline
@@ -152,6 +152,15 @@ Layer 1 counts jobs without prerequisites, including later ones; every other job
 after its deepest prerequisite, and repeated prerequisites change nothing. No job ID or script is
 printed. Counts follow validation and any `--max-job-minutes` check, so a refusal prints nothing to
 stdout. Layers describe declared dependency depth, not runtime concurrency; nothing is executed.
+
+`wsr verify-guest-result < result.bin` decodes one captured, experimental binary guest step result
+offline with the [wsr-shell](../../crates/wsr-shell/src/lib.rs) decoder (format in its rustdoc).
+Stdin is read until end of stream with no deadline, so pass a finite file or pipe. Combined logs may
+total at most 1 MiB (1048576 bytes). A valid frame exits 0 whatever exit code it declares, including
+137, and prints only that code, separate stdout and stderr byte counts, the limits and a scope line;
+logs are never shown. Unknown formats, truncation, trailing bytes and oversized logs exit 1 with a
+fixed message that never echoes input and empty stdout; arguments are usage errors (exit 2). The
+frame is untrusted and unauthenticated: nothing is executed and no guest is launched.
 
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap

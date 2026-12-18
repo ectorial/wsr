@@ -30,8 +30,9 @@ do not establish working subsystems. See [architecture](../docs/context/architec
 | [wsr-wasix](wsr-wasix/src/lib.rs) | legacy compatibility-backend placeholder; WASIX is not selected |
 
 The binary forwards OS-string arguments to `wsr::main`, which parses the `wsr-cli` schema and
-dispatches to ten handlers covering thirteen operational leaf paths. Inspection, dry runs, listing,
-status, provider verification and plan validation work offline. Eight paths retain placeholder errors.
+dispatches to eleven handlers covering fourteen operational leaf paths. Inspection, dry runs, listing,
+status, provider verification, plan validation and guest result decoding work offline.
+Eight paths retain placeholder errors.
 See [the inspection contract](../docs/cli/README.md#static-workflow-inspection).
 `wsr-types` exposes early/legacy models, not a complete stable workflow or plugin contract.
 

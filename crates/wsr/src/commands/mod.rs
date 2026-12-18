@@ -8,6 +8,7 @@ pub mod inspect;
 pub mod list;
 pub mod run;
 pub mod status;
+mod verify_guest_result;
 mod verify_plan;
 mod verify_provider;
 
@@ -25,6 +26,7 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
         Cmd::Cache { action } => cache::run(action),
         Cmd::Hook { action } => hook::run(action),
         Cmd::Status => status::run(),
+        Cmd::VerifyGuestResult => verify_guest_result::run(),
         Cmd::VerifyPlan {
             max_job_minutes,
             layers,

@@ -77,6 +77,7 @@ fn help_and_version_succeed_without_operational_output() {
     }
     assert!(help.contains("verify-provider"));
     assert!(help.contains("verify-plan"));
+    assert!(help.contains("verify-guest-result"));
 
     let mut paths: Vec<Vec<&str>> = LEAVES
         .iter()

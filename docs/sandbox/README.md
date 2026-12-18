@@ -24,7 +24,8 @@ Linux guest step result from a dedicated finite stream (format in its rustdoc). 
 separate raw bytes, never rendered. Its plain reads block; on Unix, a second API reads an owned
 socket against an absolute deadline, rechecked before every read including end of stream, so stalled
 or slowly dripping peers are refused. OS timer granularity can delay refusal slightly. Nothing
-launches a guest, VM or command; there is no CLI.
+launches a guest, VM or command. `wsr verify-guest-result` decodes one captured frame from finite
+stdin for offline diagnosis, without a deadline, and prints only its exit code and log byte counts.
 
 ## Accepted design — planned
 
