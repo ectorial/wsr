@@ -64,6 +64,12 @@ execution; workflow edits cannot grant permissions to themselves. Native macOS/W
 
 ## 4. Deliver useful local CI
 
+WSR must reproduce supported Linux jobs locally on both macOS and Linux without Docker.
+Verify the same pinned success and failure cases on hosts without Docker Engine, Docker Desktop
+or assets supplied by either. Check exit status and expected logs on both hosts. The current
+[guest smoke](../sandbox/README.md#current-scaffold) uses a kernel from Docker Desktop and
+therefore cannot satisfy this requirement.
+
 Combine compilation, validation, verified tool provisioning, qualified execution paths, job supervision, and results for a small tested
 workflow. Expand dependencies, expressions, outputs, matrices, and actions only through named fixtures.
 Keep immutable content separate from secrets, mutable run state, and unredacted logs.
@@ -92,6 +98,29 @@ reuse of WSR inside GitHub Actions with its own wrapper/outer-boundary contract.
 
 **Gate:** reporting outages preserve completed local results, duplicate retries do not re-execute
 jobs, and receiver verification is explicit. Attestations alone do not satisfy required checks.
+
+## Optional runner comparisons
+
+[Arbitre](https://github.com/jdx/arbitre) and [act](https://github.com/nektos/act) are optional
+references for compatibility, isolation and performance. GitHub Actions defines the workflow
+semantics WSR targets. No milestone requires installing either runner, matching its features
+or speed, or running a comparison. Agreement alone cannot establish WSR support.
+
+Compare runners only on the same pinned fixtures, for example a simple Linux shell job and the
+[Java Maven case](../implementation/java-e2e.md). Record the following for each run.
+
+- the runner name and exact version, and the WSR revision
+- the host OS and architecture, and the guest OS and architecture where they differ
+- the execution mode, such as native host, container or virtual machine
+- cold and warm wall-clock timings, with what each cache state contained
+- which steps and jobs were skipped or rejected, kept separate from steps that actually ran
+- step and job exit status, and redacted log evidence
+
+A skipped, rejected or unsupported step is never counted as a pass. Never require an unsafe host
+run to obtain a comparison. When a peer runner would execute repository commands directly on the
+host, use a disposable isolated machine or record the comparison as not run. Report only observed
+results, and keep timings tied to their recorded environment. Performance claims still follow
+working WSR execution, as stated below.
 
 ## Later possibilities
 
