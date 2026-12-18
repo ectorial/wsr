@@ -7,6 +7,10 @@
 
 use std::fmt;
 use std::io::{self, Read};
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
+#[cfg(unix)]
+use std::time::{Duration, Instant};
 
 /// Largest combined stdout and stderr size accepted from one step result: 1 MiB.
 pub const MAX_GUEST_LOG_BYTES: u64 = 1 << 20;
@@ -47,6 +51,7 @@ pub enum GuestResultError {
     Truncated,
     TooLarge,
     TrailingBytes,
+    TimedOut,
 }
 
 impl fmt::Display for GuestResultError {
@@ -57,6 +62,7 @@ impl fmt::Display for GuestResultError {
             Self::Truncated => "guest result is truncated",
             Self::TooLarge => "guest result logs exceed the size limit",
             Self::TrailingBytes => "guest result has trailing bytes",
+            Self::TimedOut => "guest result was not complete by the deadline",
         })
     }
 }
@@ -70,7 +76,8 @@ impl std::error::Error for GuestResultError {}
 /// against [`MAX_GUEST_LOG_BYTES`] before allocation. One extra byte is probed to refuse
 /// trailing data; nothing beyond it is read.
 ///
-/// Reads block. The caller's transport must impose a deadline; this function has none.
+/// Reads block. The caller's transport must impose a deadline; this function has none. On Unix,
+/// `read_guest_step_result_until` reads a socket with one.
 pub fn read_guest_step_result<R: Read>(mut reader: R) -> Result<GuestStepResult, GuestResultError> {
     let mut header = [0u8; 13];
     read_exact(&mut reader, &mut header)?;
@@ -93,7 +100,7 @@ pub fn read_guest_step_result<R: Read>(mut reader: R) -> Result<GuestStepResult,
             Ok(0) => break,
             Ok(_) => return Err(GuestResultError::TrailingBytes),
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-            Err(_) => return Err(GuestResultError::Read),
+            Err(e) => return Err(map_io(&e)),
         }
     }
     let exit_code = header[4];
@@ -104,11 +111,100 @@ pub fn read_guest_step_result<R: Read>(mut reader: R) -> Result<GuestStepResult,
     })
 }
 
+/// Decodes one guest step result like [`read_guest_step_result`], but refuses with
+/// [`GuestResultError::TimedOut`] unless the whole result, including end of stream, arrives by
+/// the absolute `deadline`.
+///
+/// The stream is owned, dedicated to one result and switched to blocking mode. Before every
+/// read, including the end-of-stream probe, the remaining time is recomputed from
+/// [`Instant::now`] and set as the socket read timeout, so a peer that stalls or drips bytes
+/// slowly cannot extend the wait. An already expired deadline is refused before reading. Each
+/// wait is capped at one minute and then rechecked, so a distant deadline neither overflows nor
+/// panics. If the system refuses the timeout, as macOS does once the peer has closed, the read
+/// does not wait and a read that would block is refused.
+/// A result decoded after the deadline, such as end of stream seen by a late wake or by that
+/// non-waiting read, is still refused.
+///
+/// Limits: the OS may wake a read late by its timer and scheduling granularity, so refusal can
+/// come somewhat after the deadline. [`Instant`] follows the platform monotonic clock, which may
+/// not advance while the host is suspended. This bounds only the wait for bytes; it does not
+/// authenticate the peer, launch a guest or enforce isolation.
+#[cfg(unix)]
+pub fn read_guest_step_result_until(
+    stream: UnixStream,
+    deadline: Instant,
+) -> Result<GuestStepResult, GuestResultError> {
+    stream
+        .set_nonblocking(false)
+        .map_err(|_| GuestResultError::Read)?;
+    accept_by(
+        read_guest_step_result(Deadline { stream, deadline }),
+        deadline,
+    )
+}
+
+/// Refuses a decoded result if the deadline passed while the last read was in flight.
+#[cfg(unix)]
+fn accept_by(
+    result: Result<GuestStepResult, GuestResultError>,
+    deadline: Instant,
+) -> Result<GuestStepResult, GuestResultError> {
+    match result {
+        Ok(_) if Instant::now() >= deadline => Err(GuestResultError::TimedOut),
+        result => result,
+    }
+}
+
+/// Longest single socket wait; longer deadlines are rechecked after each wait.
+#[cfg(unix)]
+const MAX_WAIT: Duration = Duration::from_secs(60);
+
+#[cfg(unix)]
+struct Deadline {
+    stream: UnixStream,
+    deadline: Instant,
+}
+
+#[cfg(unix)]
+impl Read for Deadline {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            let remaining = self.deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            let wait = Some(remaining.min(MAX_WAIT));
+            if self.stream.set_read_timeout(wait).is_err() {
+                // Some systems (macOS) refuse a timeout once the peer has closed. Read without
+                // waiting instead; a read that would still block is refused, never waited on.
+                self.stream.set_nonblocking(true)?;
+                return self.stream.read(buf);
+            }
+            match self.stream.read(buf) {
+                // A timed-out wait reports `WouldBlock` on Unix; recheck the deadline.
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) => {}
+                result => return result,
+            }
+        }
+    }
+}
+
 fn read_exact<R: Read>(reader: &mut R, buf: &mut [u8]) -> Result<(), GuestResultError> {
     reader.read_exact(buf).map_err(|e| match e.kind() {
         io::ErrorKind::UnexpectedEof => GuestResultError::Truncated,
-        _ => GuestResultError::Read,
+        _ => map_io(&e),
     })
+}
+
+fn map_io(e: &io::Error) -> GuestResultError {
+    match e.kind() {
+        io::ErrorKind::TimedOut => GuestResultError::TimedOut,
+        _ => GuestResultError::Read,
+    }
 }
 
 #[cfg(test)]
@@ -206,6 +302,84 @@ mod tests {
             let error = err((&valid[..len]).chain(Broken)).unwrap();
             assert_eq!(error, GuestResultError::Read);
             assert!(!error.to_string().contains("secret"));
+        }
+    }
+
+    #[cfg(unix)]
+    mod deadline {
+        use super::*;
+        use std::io::Write;
+        use std::thread;
+
+        const MS: Duration = Duration::from_millis(1);
+        /// A peer that never finishes is closed after this, so a broken deadline fails, not hangs.
+        const GUARD: Duration = Duration::from_secs(3);
+
+        /// Writes `chunks` with `gap` before each, then keeps the socket open until `GUARD`.
+        fn peer(chunks: Vec<Vec<u8>>, gap: Duration) -> UnixStream {
+            let (ours, mut theirs) = UnixStream::pair().unwrap();
+            thread::spawn(move || {
+                let start = Instant::now();
+                for chunk in chunks {
+                    thread::sleep(gap);
+                    if theirs.write_all(&chunk).is_err() {
+                        return;
+                    }
+                }
+                thread::sleep(GUARD.saturating_sub(start.elapsed()));
+            });
+            ours
+        }
+
+        fn timed(stream: UnixStream, wait: Duration) -> (Option<GuestResultError>, Duration) {
+            let start = Instant::now();
+            let result = read_guest_step_result_until(stream, start + wait);
+            (result.err(), start.elapsed())
+        }
+
+        #[test]
+        fn decodes_a_closed_stream_before_a_distant_deadline() {
+            let (ours, mut theirs) = UnixStream::pair().unwrap();
+            theirs.write_all(&encode(3, 2, 0, b"ok")).unwrap();
+            drop(theirs);
+            let far = Instant::now() + Duration::from_secs(u64::from(u32::MAX));
+            let result = read_guest_step_result_until(ours, far).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!((result.exit_code(), result.stdout()), (3, &b"ok"[..]));
+        }
+
+        #[test]
+        fn refuses_an_expired_deadline_without_waiting() {
+            let (ours, mut theirs) = UnixStream::pair().unwrap();
+            theirs.write_all(&encode(0, 0, 0, b"")).unwrap();
+            drop(theirs);
+            let past = Instant::now() - 10 * MS;
+            let error = read_guest_step_result_until(ours, past).err();
+            assert_eq!(error, Some(GuestResultError::TimedOut));
+        }
+
+        #[test]
+        fn refuses_a_decoded_result_that_completed_after_the_deadline() {
+            let late = read_guest_step_result(&encode(0, 0, 0, b"")[..]);
+            let error = accept_by(late, Instant::now() - MS).err();
+            assert_eq!(error, Some(GuestResultError::TimedOut));
+        }
+
+        #[test]
+        fn refuses_stalled_streams_including_a_missing_eof() {
+            let complete = encode(0, 0, 0, b"");
+            for sent in [vec![], complete[..6].to_vec(), complete] {
+                let (error, elapsed) = timed(peer(vec![sent], MS), 100 * MS);
+                assert_eq!(error, Some(GuestResultError::TimedOut));
+                assert!(elapsed >= 100 * MS && elapsed < GUARD, "{elapsed:?}");
+            }
+        }
+
+        #[test]
+        fn refuses_a_slow_drip_that_overruns_the_whole_deadline() {
+            let drip = encode(0, 4, 0, b"slow").into_iter().map(|b| vec![b]);
+            let (error, elapsed) = timed(peer(drip.collect(), 20 * MS), 100 * MS);
+            assert_eq!(error, Some(GuestResultError::TimedOut));
+            assert!(elapsed < 17 * 20 * MS, "{elapsed:?}");
         }
     }
 }

@@ -4,6 +4,9 @@
 
 - Add an experimental `wsr-shell` decoder for one Linux guest step result (exit code, separate raw
   stdout and stderr, at most 1 MiB combined). Nothing launches a guest or VM; the CLI is unchanged.
+- On Unix, add a variant that reads the result from an owned socket and refuses it unless it is
+  complete, including end of stream, by an absolute deadline. Stalled or slowly dripping peers are
+  refused; refusal can lag the deadline by OS timer granularity.
 
 ### Declare the Linux guest architecture for the runner check
 
