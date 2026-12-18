@@ -1,0 +1,202 @@
+# Manual recovery build for the published wsr-v0.0.4 tag. Release run 50334955242 lost its
+# macOS job because dist 0.33.0 defaulted to the retired macos-14 runner. This rebuilds the
+# exact tagged tree with the release.yml dist commands on supported runners. It publishes
+# nothing: a maintainer verifies the uploaded artifacts and creates the GitHub release by hand.
+name: Release recovery wsr-v0.0.4
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_SHA: e43d2222e34e6ac536a1ed88a6fb1ec9ab071898
+  RELEASE_TAG: wsr-v0.0.4
+
+jobs:
+  plan:
+    runs-on: "ubuntu-22.04"
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+          submodules: recursive
+      - name: Verify exact tagged commit
+        run: test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+      - name: Install dist
+        shell: bash
+        run: "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/axodotdev/cargo-dist/releases/download/v0.33.0/cargo-dist-installer.sh | sh"
+      - name: Cache dist
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: cargo-dist-cache
+          path: ~/.cargo/bin/dist
+      - name: Plan
+        run: |
+          dist plan --tag="$RELEASE_TAG" --output-format=json > plan-dist-manifest.json
+          cat plan-dist-manifest.json
+          # The static build matrix below must cover exactly the tagged plan's targets.
+          test "$(jq -c '[.ci.github.artifacts_matrix.include[].targets[]] | sort' plan-dist-manifest.json)" = \
+            '["aarch64-apple-darwin","aarch64-unknown-linux-gnu","x86_64-pc-windows-msvc","x86_64-unknown-linux-gnu"]'
+          jq -r '.announcement_title' plan-dist-manifest.json > release-title.txt
+          jq -r '.announcement_github_body' plan-dist-manifest.json > release-notes.md
+      - name: "Upload dist-manifest.json"
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: artifacts-plan-dist-manifest
+          path: plan-dist-manifest.json
+      - name: Upload curated release notes
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-notes
+          path: |
+            release-title.txt
+            release-notes.md
+
+  build-local-artifacts:
+    name: build-local-artifacts (${{ matrix.target }})
+    needs:
+      - plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            install_dist: "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/axodotdev/cargo-dist/releases/download/v0.33.0/cargo-dist-installer.sh | sh"
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            install_dist: "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/axodotdev/cargo-dist/releases/download/v0.33.0/cargo-dist-installer.sh | sh"
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            install_dist: "irm https://github.com/axodotdev/cargo-dist/releases/download/v0.33.0/cargo-dist-installer.ps1 | iex"
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            install_dist: "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/axodotdev/cargo-dist/releases/download/v0.33.0/cargo-dist-installer.sh | sh"
+    runs-on: ${{ matrix.runner }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      BUILD_MANIFEST_NAME: target/distrib/${{ matrix.target }}-dist-manifest.json
+    steps:
+      - name: enable windows longpaths
+        run: |
+          git config --global core.longpaths true
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+          submodules: recursive
+      - name: Verify exact tagged commit
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+      - name: Install dist
+        run: ${{ matrix.install_dist }}
+      - name: Fetch local artifacts
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: artifacts-*
+          path: target/distrib/
+          merge-multiple: true
+      - name: Build artifacts
+        shell: bash
+        run: |
+          dist build --tag="$RELEASE_TAG" --print=linkage --output-format=json --artifacts=local --target=${{ matrix.target }} > dist-manifest.json
+          echo "dist ran successfully"
+      - id: cargo-dist
+        name: Post-build
+        shell: bash
+        run: |
+          echo "paths<<EOF" >> "$GITHUB_OUTPUT"
+          dist print-upload-files-from-manifest --manifest dist-manifest.json >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+          cp dist-manifest.json "$BUILD_MANIFEST_NAME"
+      - name: "Upload artifacts"
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: artifacts-build-local-${{ matrix.target }}
+          path: |
+            ${{ steps.cargo-dist.outputs.paths }}
+            ${{ env.BUILD_MANIFEST_NAME }}
+
+  build-global-artifacts:
+    needs:
+      - plan
+      - build-local-artifacts
+    runs-on: "ubuntu-22.04"
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      BUILD_MANIFEST_NAME: target/distrib/global-dist-manifest.json
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+          submodules: recursive
+      - name: Verify exact tagged commit
+        run: test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+      - name: Install cached dist
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: cargo-dist-cache
+          path: ~/.cargo/bin/
+      - run: chmod +x ~/.cargo/bin/dist
+      - name: Fetch local artifacts
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: artifacts-*
+          path: target/distrib/
+          merge-multiple: true
+      - id: cargo-dist
+        shell: bash
+        run: |
+          dist build --tag="$RELEASE_TAG" --output-format=json "--artifacts=global" > dist-manifest.json
+          echo "dist ran successfully"
+
+          echo "paths<<EOF" >> "$GITHUB_OUTPUT"
+          jq --raw-output ".upload_files[]" dist-manifest.json >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+          cp dist-manifest.json "$BUILD_MANIFEST_NAME"
+          dist manifest --tag="$RELEASE_TAG" --artifacts=all --output-format=json --no-local-paths > target/distrib/dist-manifest.json
+      - name: "Upload artifacts"
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: artifacts-build-global
+          path: |
+            ${{ steps.cargo-dist.outputs.paths }}
+            ${{ env.BUILD_MANIFEST_NAME }}
+            target/distrib/dist-manifest.json
+
+  # Collect the release assets only after plan, every local build and the global build succeed.
+  release-assets:
+    needs:
+      - plan
+      - build-local-artifacts
+      - build-global-artifacts
+    runs-on: "ubuntu-22.04"
+    steps:
+      - name: Download GitHub Artifacts
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: artifacts-*
+          path: artifacts
+          merge-multiple: true
+      - name: Cleanup
+        run: |
+          # Remove the granular manifests, as release.yml does before creating the release
+          rm -f artifacts/*-dist-manifest.json
+          cd artifacts
+          jq -r '.artifacts | keys[]' dist-manifest.json | sort > ../expected
+          find . -type f ! -name dist-manifest.json -printf '%P\n' | sort > ../actual
+          diff -u ../expected ../actual
+          sha256sum --check sha256.sum
+      - name: Upload release assets
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-assets-wsr-v0.0.4
+          path: artifacts/*
+          if-no-files-found: error

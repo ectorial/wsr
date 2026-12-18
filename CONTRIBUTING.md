@@ -178,6 +178,16 @@ the binary distribution workflow. Do not delete/recreate existing remote tags to
 The root changelog hook generates and stages files only in execute mode (`DRY_RUN=false`);
 preparation previews preserve file contents and the index.
 
+### Recover binaries for a published tag
+
+If a tag-triggered release run fails on a runner problem, do not move or recreate the tag. Add a
+manual `workflow_dispatch` workflow that pins the tag's commit and rebuilds it with the
+release workflow's dist commands, as `.github/workflows/release-recover-0.0.4.yml` does for
+`wsr-v0.0.4`. Dispatch it only after the recovery PR merges. When plan, every local build and
+the global build succeed, download `release-assets-*` and `release-notes`, verify the checksums
+and the curated notes, then create the GitHub release from those files. The dist-workspace
+`github-custom-runners` entry keeps future Apple silicon builds on a supported macOS runner.
+
 New crates use `cargo xtask add <semantic-name>` and capabilities use `cargo xtask init`.
 Generated `TEST_OBLIGATION` examples intentionally fail; replace them with meaningful
 behavioral assertions before completing implementation. See [AGENTS.md](AGENTS.md).

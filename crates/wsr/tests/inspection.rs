@@ -2224,7 +2224,7 @@ fn inspect_repository_workflows_from_temporary_copies() {
     let directory = tempfile::tempdir().unwrap();
     let marker = directory.path().join("executed");
     let call = "\nTrigger: workflow_call (not evaluated)\n";
-    let cases: [(&str, Result<&str, &str>); 7] = [
+    let cases: [(&str, Result<&str, &str>); 8] = [
         ("check-docs.yml", Ok(call)),
         ("check-fmt.yml", Ok(call)),
         ("check-lint.yml", Ok(call)),
@@ -2257,6 +2257,12 @@ Job: preview
             "ci.yml",
             Ok(
                 "\nJob: check-fmt (format)\n  Calls workflow: ./.github/workflows/check-fmt.yml (not loaded; not resolved)\n",
+            ),
+        ),
+        (
+            "release-recover-0.0.4.yml",
+            Ok(
+                "Trigger: workflow_dispatch (not evaluated)\nPermissions (requested; not granted):\n  contents: read\n",
             ),
         ),
         (
