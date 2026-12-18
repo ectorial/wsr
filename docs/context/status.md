@@ -285,13 +285,18 @@ for delivery gates.
   validation; tests cover 0, 37, 255, mismatches, malformed precedence and invalid or repeated
   values. Stdin has no deadline; the frame is not authenticated and nothing runs.
 - [x] Opt-in ARM64 macOS [guest smoke](../sandbox/README.md#current-scaffold) boots a fixed synthetic
-  guest on the local Docker Desktop kernel. Its PID 1 forks and execs one fixed static `child`
-  fixture and encodes its real exit code and memfd-captured logs. `tools/guest-smoke/test.sh`
-  (December 18, 2026) checks decoded exits 0, 1 and 37, the exact mixed frame with distinct binary
-  stdout and stderr, an 8 KiB write cut to 4097 bytes by `RLIMIT_FSIZE` and refused without a frame,
-  `/init` start even on a 20 s watchdog hang and no helper or VM service left. Every child runs as
-  uid and gid 65534 with no supplementary groups and `no_new_privs`; a credentials fixture checks
-  these in the guest, gets `EPERM` regaining uid or gid 0 and must send an exact exit-0 marker frame
+  guest without Docker: an explicitly prepared, SHA-256-pinned Kata Containers 4.4.0 ARM64 kernel,
+  rechecked each boot, with a root-owned initramfs that PID 1 remounts read-only and probes each boot
+  (`/probe` creation must fail with `EROFS` before start, hang or child). Its PID 1 forks
+  and execs one fixed static `child` fixture and encodes its real exit code and memfd-captured logs.
+  `tools/guest-smoke/test.sh` (December 18, 2026) checks decoded exits 0, 1 and 37, the exact mixed
+  frame with distinct binary stdout and stderr, an 8 KiB write cut to 4097 bytes by `RLIMIT_FSIZE`
+  and refused without a frame, `/init` start even on a 20 s watchdog hang, refusal of a corrupted
+  kernel copy before boot, `prepare` refusing a kernel override before download and no helper or VM
+  service left. With the remount disabled, both `ok` and `hang` failed before the start marker.
+  Every child runs as uid and gid 65534
+  with no supplementary groups and `no_new_privs`; a credentials fixture checks these in the guest,
+  gets `EPERM` regaining uid or gid 0 and must send an exact exit-0 marker frame
   (red as root, green after the drop). A local fault injection with an invalid
   `PR_SET_NO_NEW_PRIVS` value confirmed child failure, an empty frame file, CLI refusal and clean
   shutdown. Other setup, exec and capture failures remain untested. Developer evidence only: no CI,

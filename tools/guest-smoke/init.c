@@ -9,6 +9,7 @@
 #include <signal.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
 #include <sys/prctl.h>
 #include <sys/reboot.h>
 #include <sys/resource.h>
@@ -64,18 +65,31 @@ static long run(const char *mode) {
     return m < 0 ? -1 : 13 + n + m;
 }
 
+// No automatic /dev on an initramfs: mounts it, then remounts the root read-only. True only if
+// root PID 1 then fails to create a new file with EROFS.
+static int read_only_root(void) {
+    if (mount("devtmpfs", "/dev", "devtmpfs", MS_NOSUID | MS_NOEXEC, NULL) != 0 ||
+        mount(NULL, "/", NULL, MS_REMOUNT | MS_RDONLY, NULL) != 0)
+        return 0;
+    int probe = open("/probe", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (probe >= 0) return close(probe), 0;
+    return errno == EROFS;
+}
+
 int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "ok";
-    // Proves /init ran, even in hang mode. Close-on-exec keeps the console from the child.
+    int ready = read_only_root();
+    // Proves /init ran on a read-only root, even in hang mode. Close-on-exec keeps it from the child.
     int con = open("/dev/hvc0", O_WRONLY | O_NOCTTY | O_CLOEXEC);
-    if (con >= 0) write(con, "wsr guest smoke: init started\n", 30);
-    if (strcmp(mode, "hang") == 0) {
+    if (con >= 0 && ready) write(con, "wsr guest smoke: init started\n", 30);
+    if (ready && strcmp(mode, "hang") == 0) {
         for (;;) pause();
     }
-    long len = run(mode);
-    const char *why = over ? "wsr guest smoke: output over bound\n" : "wsr guest smoke: child failed\n";
+    long len = ready ? run(mode) : -1;  // Otherwise no start report, no hang and no frame.
+    const char *why = !ready ? "wsr guest smoke: root not read-only\n"
+                      : over ? "wsr guest smoke: output over bound\n"
+                             : "wsr guest smoke: child failed\n";
     if (len < 0 && con >= 0) write(con, why, strlen(why));
-    // The kernel's DEVTMPFS_MOUNT provides /dev on the read-only root.
     int fd = len < 0 ? -1 : open("/dev/hvc1", O_WRONLY | O_NOCTTY);
     struct termios raw;
     if (fd >= 0 && tcgetattr(fd, &raw) == 0) {
