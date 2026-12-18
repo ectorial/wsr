@@ -161,7 +161,8 @@ jobs:
           echo "EOF" >> "$GITHUB_OUTPUT"
 
           cp dist-manifest.json "$BUILD_MANIFEST_NAME"
-          dist manifest --tag="$RELEASE_TAG" --artifacts=all --output-format=json --no-local-paths > target/distrib/dist-manifest.json
+          dist manifest --tag="$RELEASE_TAG" --artifacts=all --output-format=json --no-local-paths > dist-manifest.json
+          mv dist-manifest.json target/distrib/
       - name: "Upload artifacts"
         uses: actions/upload-artifact@v7.0.2
         with:
