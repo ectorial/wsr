@@ -283,9 +283,13 @@ for delivery gates.
   binary logs, the exact limit, malformed, truncated, trailing and oversized frames without echo,
   and usage errors. Stdin has no deadline; the frame is not authenticated and nothing runs.
 - [x] Opt-in ARM64 macOS [guest smoke](../sandbox/README.md#current-scaffold) boots a fixed synthetic
-  guest on the local Docker Desktop kernel. `tools/guest-smoke/test.sh` (December 18, 2026) checks
-  decoded exits 0 and 1, log sizes (not payloads), `/init` start even on a 20 s watchdog hang and no
-  helper or VM service left. Developer evidence only: no CI, workload, execution or isolation evidence.
+  guest on the local Docker Desktop kernel. Its PID 1 forks and execs one fixed static `child`
+  fixture and encodes its real exit code and memfd-captured logs. `tools/guest-smoke/test.sh`
+  (December 18, 2026) checks decoded exits 0, 1 and 37, the exact mixed frame with distinct binary
+  stdout and stderr, an 8 KiB write cut to 4097 bytes by `RLIMIT_FSIZE` and refused without a frame,
+  `/init` start even on a 20 s watchdog hang and no helper or VM service left. The fail-closed exec
+  and other capture-error paths are not exercised. Developer evidence only: no CI,
+  arbitrary workload, workflow execution, grant enforcement or isolation evidence.
 - [x] CI/release workflow definitions (their existence is not runtime feature coverage).
 - [x] Documentation distinguishes current scaffold, preserved prototype, accepted design, and proposals.
 

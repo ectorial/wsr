@@ -1,5 +1,5 @@
 #!/bin/sh
-# Opt-in ARM64 macOS developer smoke: boots a fixed synthetic Linux guest. MODE is ok, fail or hang.
+# Opt-in ARM64 macOS developer smoke: boots a fixed synthetic Linux guest. MODE: ok|fail|mixed|overflow|hang.
 # Uses the locally installed Docker Desktop kernel (not redistributed); see docs/sandbox/README.md.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -8,7 +8,7 @@ mode=${1:-ok}
 kernel_src=/Applications/Docker.app/Contents/Resources/linuxkit/kernel
 kernel_sha=d6c74ff0bba899bc61041a8e9e000d1afec947bead096085a0af673051725d6c
 vm_service=com.apple.Virtualization.VirtualMachine
-case $mode in ok | fail | hang) ;; *) echo "usage: run.sh [ok|fail|hang]" >&2; exit 2 ;; esac
+case $mode in ok | fail | mixed | overflow | hang) ;; *) echo "usage: run.sh [ok|fail|mixed|overflow|hang]" >&2; exit 2 ;; esac
 cache=$root/target/guest-smoke/cache
 mkdir -p "$cache"
 run=$(mktemp -d "$root/target/guest-smoke/run.XXXXXX")  # Only this run's directory is removed.
@@ -23,7 +23,9 @@ cp "$kernel_src" "$run/kernel"
     exit 2
 }
 echo "kernel sha256: verified"
-zig cc -target aarch64-linux-musl -static -Os -o "$run/iso/init" "$here/init.c"
+for c in init child; do
+    zig cc -target aarch64-linux-musl -static -Os -o "$run/iso/$c" "$here/$c.c"
+done
 hdiutil makehybrid -quiet -iso -o "$run/root.iso" "$run/iso"
 swiftc -swift-version 5 -O -module-cache-path "$cache/swift" -o "$run/vm" "$here/vm.swift"
 codesign --force --sign - --entitlements "$here/vm.entitlements" "$run/vm" 2>/dev/null
@@ -40,8 +42,30 @@ if [ "$status" = 0 ] || [ "$status" = 124 ]; then
         status=1
     fi
 fi
+if [ "$status" = 0 ] && [ "$mode" = overflow ]; then
+    # PID 1 must see the bounded capture exceed its limit and send no frame.
+    if grep -q 'wsr guest smoke: output over bound' "$run/console.log" && [ ! -s "$run/result.bin" ]; then
+        echo "console: guest refused output over bound; no frame"
+    else
+        echo "console: output-over-bound refusal not observed" >&2
+        status=1
+    fi
+fi
 if [ "$status" = 0 ]; then
-    "$root/target/debug/wsr" verify-guest-result < "$run/result.bin" || status=$?
+    "$root/target/debug/wsr" verify-guest-result < "$run/result.bin" || {
+        status=$?
+        echo "guest result: refused"
+    }
+fi
+if [ "$status" = 0 ] && [ "$mode" = mixed ]; then
+    # Independent expected frame: header, binary stdout, then distinct binary stderr.
+    if printf 'WSR\001\045\000\000\000\007\000\000\000\007\000\377out\n\200\376\000err\r\n' |
+        cmp -s - "$run/result.bin"; then
+        echo "frame: exact expected bytes"
+    else
+        echo "frame: differs from the expected bytes" >&2
+        status=1
+    fi
 fi
 sleep 1
 if pgrep -f "$run/vm" > /dev/null || [ "$(pgrep -f "$vm_service" | wc -l)" -gt "$services_before" ]; then

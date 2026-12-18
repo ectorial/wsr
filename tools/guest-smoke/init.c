@@ -1,36 +1,83 @@
-// Fixed synthetic PID 1 for the guest smoke: reports one WSR v1 frame on /dev/hvc1, powers off.
-// MODE (after "--" on the kernel command line): ok, fail, or hang (never reports).
+// Fixed synthetic PID 1 for the guest smoke: runs the fixed /child once, reports its result as one
+// WSR v1 frame on /dev/hvc1, powers off. MODE (after "--" on the kernel command line): ok, fail,
+// mixed, overflow or hang (never reports). Any exec, capture or bound error fails closed: no frame is sent.
+#define _GNU_SOURCE
+#include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/reboot.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
 
+enum { LOG_MAX = 4096 };  // Per-stream bound; more captured output fails closed.
+// Magic, version, exit code, then big-endian stdout and stderr lengths and the logs themselves.
+static unsigned char frame[13 + 2 * LOG_MAX] = {'W', 'S', 'R', 1};
+static int over;  // Set when a captured stream exceeds LOG_MAX.
+
+// Copies one captured stream to frame + at and its length to the big-endian field at len_at.
+static long take(int fd, int len_at, long at) {
+    struct stat st;
+    if (fstat(fd, &st) != 0 || st.st_size < 0) return -1;
+    if (st.st_size > LOG_MAX) return over = 1, -1;
+    long n = st.st_size;
+    if (pread(fd, frame + at, n, 0) != n) return -1;
+    frame[len_at + 2] = n >> 8;  // n <= LOG_MAX, so the two high bytes stay zero.
+    frame[len_at + 3] = n & 0xff;
+    return n;
+}
+
+// Runs /child MODE with stdin /dev/null and separate memfd stdout and stderr. Returns the frame
+// length, or -1 on any error.
+static long run(const char *mode) {
+    int out = memfd_create("stdout", MFD_CLOEXEC), err = memfd_create("stderr", MFD_CLOEXEC);
+    int in = open("/dev/null", O_RDONLY | O_CLOEXEC);
+    if (out < 3 || err < 3 || in < 3) return -1;  // Below 3 would collide with the dup2 targets.
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        char *argv[] = {"child", (char *)mode, NULL};
+        // Caps each memfd at LOG_MAX + 1 bytes, enough for the size check below to see overflow.
+        struct rlimit fsize = {LOG_MAX + 1, LOG_MAX + 1};
+        if (setrlimit(RLIMIT_FSIZE, &fsize) == 0 && dup2(in, 0) == 0 && dup2(out, 1) == 1 &&
+            dup2(err, 2) == 2)
+            execv("/child", argv);
+        kill(getpid(), SIGKILL);  // Never a normal exit, so PID 1 refuses it instead of reporting.
+    }
+    int status;
+    while (waitpid(pid, &status, 0) != pid) {
+        if (errno != EINTR) return -1;
+    }
+    if (!WIFEXITED(status)) return -1;
+    frame[4] = WEXITSTATUS(status);
+    long n = take(out, 5, 13), m = n < 0 ? -1 : take(err, 9, 13 + n);
+    return m < 0 ? -1 : 13 + n + m;
+}
+
 int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "ok";
-    int con = open("/dev/hvc0", O_WRONLY | O_NOCTTY);  // Proves /init ran, even in hang mode.
-    if (con >= 0) { write(con, "wsr guest smoke: init started\n", 30); close(con); }
+    // Proves /init ran, even in hang mode. Close-on-exec keeps the console from the child.
+    int con = open("/dev/hvc0", O_WRONLY | O_NOCTTY | O_CLOEXEC);
+    if (con >= 0) write(con, "wsr guest smoke: init started\n", 30);
     if (strcmp(mode, "hang") == 0) {
         for (;;) pause();
     }
-    int fail = strcmp(mode, "ok") != 0;
-    const char *log = fail ? "wsr guest smoke: fail\n" : "wsr guest smoke: ok\n";
-    unsigned char len = strlen(log);
-    // Magic, version, exit code, then big-endian stdout and stderr lengths (both under 256).
-    unsigned char frame[64] = {'W', 'S', 'R', 1, fail, 0, 0, 0, fail ? 0 : len, 0, 0, 0, fail ? len : 0};
-    memcpy(frame + 13, log, len);
+    long len = run(mode);
+    const char *why = over ? "wsr guest smoke: output over bound\n" : "wsr guest smoke: child failed\n";
+    if (len < 0 && con >= 0) write(con, why, strlen(why));
     // The kernel's DEVTMPFS_MOUNT provides /dev on the read-only root.
-    int fd = open("/dev/hvc1", O_WRONLY | O_NOCTTY);
-    if (fd >= 0) {
-        struct termios raw;
-        if (tcgetattr(fd, &raw) == 0) {
-            cfmakeraw(&raw);  // No newline translation: the frame is binary.
-            tcsetattr(fd, TCSANOW, &raw);
-        }
-        write(fd, frame, 13 + len);  // A short write leaves a truncated frame the host refuses.
-        tcdrain(fd);
-        close(fd);
+    int fd = len < 0 ? -1 : open("/dev/hvc1", O_WRONLY | O_NOCTTY);
+    struct termios raw;
+    if (fd >= 0 && tcgetattr(fd, &raw) == 0) {
+        cfmakeraw(&raw);  // No newline translation: the frame is binary. Setup errors send nothing.
+        // A short write leaves a truncated frame the host refuses.
+        if (tcsetattr(fd, TCSANOW, &raw) == 0 && write(fd, frame, len) == len) tcdrain(fd);
     }
+    if (fd >= 0) close(fd);
     sync();
     reboot(RB_POWER_OFF);
     return 0;

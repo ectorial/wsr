@@ -5,6 +5,9 @@
 - Add `tools/guest-smoke`, an ARM64 macOS script that boots one synthetic Linux guest from the
   local Docker Desktop kernel and checks its result frame with `wsr verify-guest-result`. It runs
   no workload and is not a WSR execution backend.
+- The guest's PID 1 now runs one fixed static child fixture and reports its real exit code and
+  separately captured stdout and stderr, failing closed on exec, capture or overflow errors. A file
+  size limit bounds each captured stream, and the smoke now checks an overflowing child.
 
 ### Check a captured guest step result
 

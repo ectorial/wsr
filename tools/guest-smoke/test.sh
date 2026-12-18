@@ -30,6 +30,18 @@ exit code: 1
 stdout bytes: 0
 stderr bytes: 22
 $gone"
+expect mixed 0 "$boot
+exit code: 37
+stdout bytes: 7
+stderr bytes: 7
+frame: exact expected bytes
+$gone"
+expect overflow 1 "kernel sha256: verified
+vm state: stopped
+console: kernel ran /init and it started
+console: guest refused output over bound; no frame
+guest result: refused
+$gone"
 expect hang 124 "kernel sha256: verified
 vm state: watchdog stopped the guest
 console: kernel ran /init and it started
