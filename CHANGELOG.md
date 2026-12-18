@@ -12,6 +12,10 @@
 - Add an experimental `wsr-shell` writer for the guest step result frame the decoder reads. Logs
   over 1 MiB combined are refused before anything is written; write and flush failures give a fixed
   error, and a partially written frame must be discarded. Nothing in a guest calls it yet.
+- On Unix, add a variant that writes the frame to an owned socket and refuses with a timeout
+  unless it is fully sent, with its write side shut down for end of stream, by an absolute
+  deadline. A receiver that stops reading cannot hold the sender; on any error part or all of the
+  frame may already have been sent. Refusal can lag the deadline by OS timer granularity.
 
 ### Decode one guest step result
 

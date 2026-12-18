@@ -28,7 +28,10 @@ launches a guest, VM or command. `wsr verify-guest-result` decodes one captured 
 stdin for offline diagnosis, without a deadline, and prints only its exit code and log byte counts.
 A matching guest-side encoder writes one frame to any writer, refusing oversized logs before writing
 and mapping write or flush failures to a fixed error; a partial frame must be discarded. Its caller
-closes the dedicated stream for end of stream and owns any deadline. Nothing calls it yet.
+closes the dedicated stream for end of stream and owns any deadline. On Unix, a deadline variant
+writes an owned socket, rechecking an absolute deadline before every write, then shuts down its
+write side for end of stream; a stalled receiver is refused, and part or all of the frame may
+already have been sent on any error. Nothing calls either yet, and neither proves a guest or VM.
 
 ## Accepted design — planned
 
