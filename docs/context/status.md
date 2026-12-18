@@ -289,8 +289,12 @@ for delivery gates.
   fixture and encodes its real exit code and memfd-captured logs. `tools/guest-smoke/test.sh`
   (December 18, 2026) checks decoded exits 0, 1 and 37, the exact mixed frame with distinct binary
   stdout and stderr, an 8 KiB write cut to 4097 bytes by `RLIMIT_FSIZE` and refused without a frame,
-  `/init` start even on a 20 s watchdog hang and no helper or VM service left. The fail-closed exec
-  and other capture-error paths are not exercised. Developer evidence only: no CI,
+  `/init` start even on a 20 s watchdog hang and no helper or VM service left. Every child runs as
+  uid and gid 65534 with no supplementary groups and `no_new_privs`; a credentials fixture checks
+  these in the guest, gets `EPERM` regaining uid or gid 0 and must send an exact exit-0 marker frame
+  (red as root, green after the drop). A local fault injection with an invalid
+  `PR_SET_NO_NEW_PRIVS` value confirmed child failure, an empty frame file, CLI refusal and clean
+  shutdown. Other setup, exec and capture failures remain untested. Developer evidence only: no CI,
   arbitrary workload, workflow execution, grant enforcement or isolation evidence.
 - [x] CI/release workflow definitions (their existence is not runtime feature coverage).
 - [x] Documentation distinguishes current scaffold, preserved prototype, accepted design, and proposals.

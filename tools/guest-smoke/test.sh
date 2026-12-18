@@ -36,6 +36,12 @@ stdout bytes: 7
 stderr bytes: 7
 frame: exact expected bytes
 $gone"
+expect credentials 0 "$boot
+exit code: 0
+stdout bytes: 37
+stderr bytes: 0
+frame: exact expected bytes
+$gone"
 expect overflow 1 "kernel sha256: verified
 vm state: stopped
 console: kernel ran /init and it started

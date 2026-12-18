@@ -38,16 +38,19 @@ ARM64 macOS (Virtualization.framework, ad hoc signed helper with only the virtua
 from the local Docker Desktop kernel, SHA-256 checked before boot and never redistributed. That kernel
 lacks initramfs support, so the root is a disposable read-only ISO of static `init`, `child` and empty
 `dev`. PID 1 forks and execs the fixed `child` fixture once, with stdin `/dev/null` and separate
-memfd stdout and stderr (4 KiB each; `RLIMIT_FSIZE` stops either past 4097 bytes), waits for its
+memfd stdout and stderr (4 KiB each; `RLIMIT_FSIZE` stops either past 4097 bytes). Before exec the
+child clears supplementary groups, sets real, effective and saved gid and uid to 65534 and sets
+`no_new_privs`; PID 1 stays root to report and power off. PID 1 waits for its
 normal exit and encodes code and raw logs as one frame on a dedicated virtio console for
 `wsr verify-guest-result`, with `--expect-exit` set to the fixture's code (0, 1 or 37); overflow
-passes no code and must still be refused as malformed. Exec failure, abnormal exit,
+passes no code and must still be refused as malformed. Privilege drop or exec failure, abnormal exit,
 capture or console setup errors and overflow send no frame, which the host refuses. No network,
 share, writable disk, input or host workload; a 20 s watchdog, output bounds and a teardown check
-apply. `test.sh` covers ok, failing, hanging, mixed and overflow guests; mixed compares the exact frame
-(exit 37, distinct binary stdout and stderr) with independent expected bytes; overflow checks that an
-8 KiB write is cut at 4097 bytes and refused without a frame. Evidence of one fixed child, not of
-isolation.
+apply. `test.sh` covers ok, failing, hanging, mixed, credentials and overflow guests; mixed compares
+the exact frame (exit 37, distinct binary stdout and stderr) with independent expected bytes; overflow checks that an
+8 KiB write is cut at 4097 bytes and refused without a frame; credentials has the child itself check
+every id, empty groups, `no_new_privs` and `EPERM` for regaining uid or gid 0, and must exit 0 with
+an exact marker frame. Evidence of one fixed child, not of isolation.
 It needs `zig` and a prior `cargo build --locked -p wsr`; scratch and caches stay in `target/`.
 
 ## Accepted design — planned

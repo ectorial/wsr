@@ -1,5 +1,5 @@
 #!/bin/sh
-# Opt-in ARM64 macOS developer smoke: boots a fixed synthetic Linux guest. MODE: ok|fail|mixed|overflow|hang.
+# Opt-in ARM64 macOS developer smoke: boots a fixed synthetic Linux guest. MODE: ok|fail|mixed|credentials|overflow|hang.
 # Uses the locally installed Docker Desktop kernel (not redistributed); see docs/sandbox/README.md.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -8,7 +8,7 @@ mode=${1:-ok}
 kernel_src=/Applications/Docker.app/Contents/Resources/linuxkit/kernel
 kernel_sha=d6c74ff0bba899bc61041a8e9e000d1afec947bead096085a0af673051725d6c
 vm_service=com.apple.Virtualization.VirtualMachine
-case $mode in ok | fail | mixed | overflow | hang) ;; *) echo "usage: run.sh [ok|fail|mixed|overflow|hang]" >&2; exit 2 ;; esac
+case $mode in ok | fail | mixed | credentials | overflow | hang) ;; *) echo "usage: run.sh [ok|fail|mixed|credentials|overflow|hang]" >&2; exit 2 ;; esac
 cache=$root/target/guest-smoke/cache
 mkdir -p "$cache"
 run=$(mktemp -d "$root/target/guest-smoke/run.XXXXXX")  # Only this run's directory is removed.
@@ -26,6 +26,7 @@ echo "kernel sha256: verified"
 for c in init child; do
     zig cc -target aarch64-linux-musl -static -Os -o "$run/iso/$c" "$here/$c.c"
 done
+chmod 0555 "$run/iso/child"  # Readable and executable for the unprivileged uid PID 1 drops to.
 hdiutil makehybrid -quiet -iso -o "$run/root.iso" "$run/iso"
 swiftc -swift-version 5 -O -module-cache-path "$cache/swift" -o "$run/vm" "$here/vm.swift"
 codesign --force --sign - --entitlements "$here/vm.entitlements" "$run/vm" 2>/dev/null
@@ -54,7 +55,7 @@ fi
 if [ "$status" = 0 ]; then
     # Each fixture declares a fixed code; overflow sends no frame, so it must still be refused as malformed.
     case $mode in
-        ok) set -- --expect-exit 0 ;;
+        ok | credentials) set -- --expect-exit 0 ;;
         fail) set -- --expect-exit 1 ;;
         mixed) set -- --expect-exit 37 ;;
         *) set -- ;;
@@ -64,10 +65,16 @@ if [ "$status" = 0 ]; then
         echo "guest result: refused"
     }
 fi
-if [ "$status" = 0 ] && [ "$mode" = mixed ]; then
-    # Independent expected frame: header, binary stdout, then distinct binary stderr.
-    if printf 'WSR\001\045\000\000\000\007\000\000\000\007\000\377out\n\200\376\000err\r\n' |
-        cmp -s - "$run/result.bin"; then
+# Independent expected frames: header, stdout, then stderr. Mixed has distinct binary logs; credentials
+# has only the marker the child prints after verifying its dropped credentials.
+case $mode in
+    mixed) frame='WSR\001\045\000\000\000\007\000\000\000\007\000\377out\n\200\376\000err\r\n' ;;
+    credentials) frame='WSR\001\000\000\000\000\045\000\000\000\000wsr guest smoke: credentials dropped\n' ;;
+    *) frame= ;;
+esac
+if [ "$status" = 0 ] && [ -n "$frame" ]; then
+    # shellcheck disable=SC2059 # The fixed frame is the format: its escapes are the expected bytes.
+    if printf "$frame" | cmp -s - "$run/result.bin"; then
         echo "frame: exact expected bytes"
     else
         echo "frame: differs from the expected bytes" >&2
