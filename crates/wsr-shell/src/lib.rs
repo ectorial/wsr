@@ -78,7 +78,8 @@ impl std::error::Error for GuestResultError {}
 /// retrying short and interrupted writes, then the writer is flushed. Any write or flush failure
 /// is [`GuestResultError::Write`], which never echoes the logs; a partial frame may already have
 /// been sent, and the reader must discard it. The caller closes the dedicated stream afterwards so
-/// the reader sees end of stream, and owns any deadline; this function has none.
+/// the reader sees end of stream, and owns any deadline; this function has none. On Unix,
+/// `write_guest_step_result_until` writes a socket with one.
 pub fn write_guest_step_result<W: Write>(
     mut writer: W,
     exit_code: u8,
@@ -103,6 +104,85 @@ pub fn write_guest_step_result<W: Write>(
         writer.flush()
     };
     send().map_err(|_| GuestResultError::Write)
+}
+
+/// Encodes one guest step result like [`write_guest_step_result`] into an owned Unix socket,
+/// refusing with [`GuestResultError::TimedOut`] unless the whole frame is sent and the write side
+/// shut down by the absolute `deadline`.
+///
+/// Oversized logs are refused with [`GuestResultError::TooLarge`] before anything is written. The
+/// stream is dedicated to one result and switched to blocking mode. Before every write, including
+/// retries after short writes, the remaining time is recomputed from [`Instant::now`] and set as
+/// the send timeout, capped at one minute and rechecked, so a stalled receiver cannot hold the
+/// sender past the deadline and a distant deadline neither overflows nor panics. An expired
+/// deadline is refused before any byte is written. On success the write side is shut down, so the
+/// reader sees end of stream even if the socket was cloned. Success observed after the deadline is
+/// still refused. Other failures, such as a closed peer, are [`GuestResultError::Write`].
+///
+/// Limits: on any error, part or all of the frame may already have reached the peer, which must
+/// discard it. Refusal can lag the deadline by OS timer granularity, and [`Instant`] may not
+/// advance while the host is suspended. A closed peer is an error rather than a signal only while
+/// `SIGPIPE` is ignored, as Rust executables do by default. This bounds only the wait to send; it
+/// does not authenticate the peer, launch a guest, prove a VM or enforce isolation.
+#[cfg(unix)]
+pub fn write_guest_step_result_until(
+    stream: UnixStream,
+    deadline: Instant,
+    exit_code: u8,
+    stdout: &[u8],
+    stderr: &[u8],
+) -> Result<(), GuestResultError> {
+    stream
+        .set_nonblocking(false)
+        .map_err(|_| GuestResultError::Write)?;
+    let mut writer = DeadlineWriter {
+        stream,
+        deadline,
+        timed_out: false,
+    };
+    let result = write_guest_step_result(&mut writer, exit_code, stdout, stderr).and_then(|()| {
+        let shutdown = writer.stream.shutdown(std::net::Shutdown::Write);
+        shutdown.map_err(|_| GuestResultError::Write)
+    });
+    match result {
+        Err(GuestResultError::Write) if writer.timed_out => Err(GuestResultError::TimedOut),
+        result => accept_by(result, deadline),
+    }
+}
+
+#[cfg(unix)]
+struct DeadlineWriter {
+    stream: UnixStream,
+    deadline: Instant,
+    timed_out: bool,
+}
+
+#[cfg(unix)]
+impl Write for DeadlineWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        loop {
+            let remaining = self.deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                self.timed_out = true;
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            self.stream
+                .set_write_timeout(Some(remaining.min(MAX_WAIT)))?;
+            match self.stream.write(buf) {
+                // A timed-out wait reports `WouldBlock` on Unix; recheck the deadline.
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) => {}
+                result => return result,
+            }
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Decodes exactly one guest step result from a dedicated, finite stream.
@@ -179,12 +259,12 @@ pub fn read_guest_step_result_until(
     )
 }
 
-/// Refuses a decoded result if the deadline passed while the last read was in flight.
+/// Refuses a result if the deadline passed while the last read or write was in flight.
 #[cfg(unix)]
-fn accept_by(
-    result: Result<GuestStepResult, GuestResultError>,
+fn accept_by<T>(
+    result: Result<T, GuestResultError>,
     deadline: Instant,
-) -> Result<GuestStepResult, GuestResultError> {
+) -> Result<T, GuestResultError> {
     match result {
         Ok(_) if Instant::now() >= deadline => Err(GuestResultError::TimedOut),
         result => result,
@@ -452,6 +532,7 @@ mod tests {
         const MS: Duration = Duration::from_millis(1);
         /// A peer that never finishes is closed after this, so a broken deadline fails, not hangs.
         const GUARD: Duration = Duration::from_secs(3);
+        const CHUNK: usize = 4096;
 
         /// Writes `chunks` with `gap` before each, then keeps the socket open until `GUARD`.
         fn peer(chunks: Vec<Vec<u8>>, gap: Duration) -> UnixStream {
@@ -500,6 +581,8 @@ mod tests {
             let late = read_guest_step_result(&encode(0, 0, 0, b"")[..]);
             let error = accept_by(late, Instant::now() - MS).err();
             assert_eq!(error, Some(GuestResultError::TimedOut));
+            let late_write = accept_by(Ok(()), Instant::now() - MS);
+            assert_eq!(late_write, Err(GuestResultError::TimedOut));
         }
 
         #[test]
@@ -518,6 +601,93 @@ mod tests {
             let (error, elapsed) = timed(peer(drip.collect(), 20 * MS), 100 * MS);
             assert_eq!(error, Some(GuestResultError::TimedOut));
             assert!(elapsed < 17 * 20 * MS, "{elapsed:?}");
+        }
+
+        /// Writes with a deadline on a clone-held socket, so only a write shutdown gives EOF.
+        fn write_until(
+            deadline: Instant,
+            stdout: &[u8],
+        ) -> (Result<(), GuestResultError>, Vec<u8>) {
+            let (ours, mut theirs) = UnixStream::pair().unwrap();
+            let _clone = ours.try_clone().unwrap();
+            let result = write_guest_step_result_until(ours, deadline, 0, stdout, b"");
+            theirs.set_nonblocking(true).unwrap();
+            let mut got = vec![];
+            let _ = theirs.read_to_end(&mut got);
+            (result, got)
+        }
+
+        #[test]
+        fn writes_one_frame_that_the_deadline_reader_decodes_through_backpressure() {
+            let (ours, theirs) = UnixStream::pair().unwrap();
+            let _clone = ours.try_clone().unwrap();
+            let logs = vec![b'x'; MAX_GUEST_LOG_BYTES as usize];
+            let far = Instant::now() + Duration::from_secs(u64::from(u32::MAX));
+            let writer = thread::spawn(move || {
+                let (out, err) = logs.split_at(logs.len() / 2);
+                write_guest_step_result_until(ours, far, 9, out, err)
+            });
+            let result = read_guest_step_result_until(theirs, Instant::now() + GUARD);
+            let result = result.unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(writer.join().unwrap(), Ok(()));
+            let lens = (result.stdout().len(), result.stderr().len());
+            assert_eq!((result.exit_code(), lens), (9, (1 << 19, 1 << 19)));
+        }
+
+        #[test]
+        fn refuses_expired_or_oversized_results_before_any_byte() {
+            let past = Instant::now() - MS;
+            let (result, got) = write_until(past, b"out");
+            assert_eq!((result, got.len()), (Err(GuestResultError::TimedOut), 0));
+            let over = vec![0; MAX_GUEST_LOG_BYTES as usize + 1];
+            let (result, got) = write_until(Instant::now() + GUARD, &over);
+            assert_eq!((result, got.len()), (Err(GuestResultError::TooLarge), 0));
+        }
+
+        /// Fills the unread socket's send buffer in nonblocking mode until a chunk would block.
+        fn fill_send_buffer(stream: &mut UnixStream) {
+            stream.set_nonblocking(true).unwrap();
+            for _ in 0..(64 << 20) / CHUNK {
+                match stream.write(&[0; CHUNK]) {
+                    Ok(0) => panic!("socket accepted zero bytes while filling"),
+                    Ok(_) => {}
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => return,
+                    Err(e) => panic!("filling the send buffer failed: {e}"),
+                }
+            }
+            panic!("send buffer did not fill within 64 MiB");
+        }
+
+        #[test]
+        fn refuses_a_stalled_receiver_by_the_deadline() {
+            let (mut ours, theirs) = UnixStream::pair().unwrap();
+            fill_send_buffer(&mut ours);
+            let probe = ours.write(&[0; CHUNK]);
+            assert_eq!(
+                probe.map_err(|e| e.kind()).err(),
+                Some(io::ErrorKind::WouldBlock)
+            );
+            // The peer never reads; it closes after GUARD so a missing deadline fails, not hangs.
+            thread::spawn(move || {
+                thread::sleep(GUARD);
+                drop(theirs);
+            });
+            let logs = vec![0; MAX_GUEST_LOG_BYTES as usize];
+            let start = Instant::now();
+            let result = write_guest_step_result_until(ours, start + 100 * MS, 0, &logs, b"");
+            let elapsed = start.elapsed();
+            assert_eq!(result, Err(GuestResultError::TimedOut));
+            assert!(elapsed >= 100 * MS && elapsed < GUARD, "{elapsed:?}");
+        }
+
+        #[test]
+        fn maps_a_closed_receiver_to_a_fixed_write_error() {
+            let (ours, theirs) = UnixStream::pair().unwrap();
+            drop(theirs);
+            let far = Instant::now() + GUARD;
+            let result = write_guest_step_result_until(ours, far, 0, b"secret", b"");
+            assert_eq!(result, Err(GuestResultError::Write));
         }
     }
 }
