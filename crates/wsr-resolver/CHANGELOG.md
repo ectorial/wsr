@@ -1,3 +1,9 @@
+## [0.0.4] - 2026-12-18
+
+### 📚 Documentation
+
+- Clarify scaffold dispositions and paused implementation ([#19](https://github.com/ectorial/wsr/issues/19))
+
 ## [0.0.3] - 2026-10-07
 
 ### 🚜 Refactor

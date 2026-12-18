@@ -1,3 +1,13 @@
+## [0.0.4] - 2026-12-18
+
+### 🚀 Features
+
+- *(cli)* Add tested skeleton and sync template tooling
+
+### 📚 Documentation
+
+- Clarify scaffold dispositions and paused implementation ([#19](https://github.com/ectorial/wsr/issues/19))
+
 ## [0.0.3] - 2026-10-07
 
 ### 🚜 Refactor
