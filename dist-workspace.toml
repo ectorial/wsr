@@ -22,3 +22,7 @@ install-updater = true
 "actions/upload-artifact" = "v7.0.2"
 "actions/download-artifact" = "v8.0.2"
 "swatinem/rust-cache" = "v2.9.2"
+
+# GitHub retired the macos-14 default runner; build Apple silicon on macos-15.
+[dist.github-custom-runners]
+aarch64-apple-darwin = "macos-15"
