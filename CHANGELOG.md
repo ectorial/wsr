@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Boot a fixed guest in an opt-in developer smoke
+
+- Add `tools/guest-smoke`, an ARM64 macOS script that boots one synthetic Linux guest from the
+  local Docker Desktop kernel and checks its result frame with `wsr verify-guest-result`. It runs
+  no workload and is not a WSR execution backend.
+
 ### Check a captured guest step result
 
 - Add `wsr verify-guest-result` to decode one captured guest result frame from stdin and print only

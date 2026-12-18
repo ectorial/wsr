@@ -33,6 +33,15 @@ writes an owned socket, rechecking an absolute deadline before every write, then
 write side for end of stream; a stalled receiver is refused, and part or all of the frame may
 already have been sent on any error. Nothing calls either yet, and neither proves a guest or VM.
 
+The opt-in [guest smoke](../../tools/guest-smoke/run.sh) boots one fixed synthetic Linux guest on
+ARM64 macOS (Virtualization.framework, ad hoc signed helper with only the virtualization entitlement)
+from the local Docker Desktop kernel, SHA-256 checked before boot and never redistributed. That kernel
+lacks initramfs support, so the root is a disposable read-only ISO of a static `init` and empty `dev`.
+The guest's one frame on a dedicated virtio console goes to `wsr verify-guest-result`. No network,
+share, writable disk, input or workload; a 20 s watchdog, output bounds and a teardown check apply.
+`test.sh` covers ok, failing and hanging guests: evidence of boot and stop only, not of isolation.
+It needs `zig` and a prior `cargo build --locked -p wsr`; scratch and caches stay in `target/`.
+
 ## Accepted design — planned
 
 The Component Model is a core security boundary with typed, explicitly authorized host interfaces.

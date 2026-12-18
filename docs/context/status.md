@@ -282,6 +282,10 @@ for delivery gates.
   decoder and prints only the exit code and stdout/stderr byte counts. CLI tests cover exit 137,
   binary logs, the exact limit, malformed, truncated, trailing and oversized frames without echo,
   and usage errors. Stdin has no deadline; the frame is not authenticated and nothing runs.
+- [x] Opt-in ARM64 macOS [guest smoke](../sandbox/README.md#current-scaffold) boots a fixed synthetic
+  guest on the local Docker Desktop kernel. `tools/guest-smoke/test.sh` (December 18, 2026) checks
+  decoded exits 0 and 1, log sizes (not payloads), `/init` start even on a 20 s watchdog hang and no
+  helper or VM service left. Developer evidence only: no CI, workload, execution or isolation evidence.
 - [x] CI/release workflow definitions (their existence is not runtime feature coverage).
 - [x] Documentation distinguishes current scaffold, preserved prototype, accepted design, and proposals.
 
