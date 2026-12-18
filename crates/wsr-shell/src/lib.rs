@@ -1,12 +1,12 @@
-//! System command execution scaffold with an experimental guest result decoder.
+//! System command execution scaffold with an experimental guest result encoder and decoder.
 //!
 //! Current status: no command is launched and no isolation is implemented. This crate only
-//! decodes one step result from a byte stream that a future Linux guest (D-035) might send.
+//! encodes and decodes one step result in the byte format a future Linux guest (D-035) might send.
 //! Decoding establishes neither trust in its sender nor runtime, VM or security guarantees.
 //! Accepted design and open choices are recorded in the repository PLAN.md.
 
 use std::fmt;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 #[cfg(unix)]
@@ -52,6 +52,7 @@ pub enum GuestResultError {
     TooLarge,
     TrailingBytes,
     TimedOut,
+    Write,
 }
 
 impl fmt::Display for GuestResultError {
@@ -63,11 +64,46 @@ impl fmt::Display for GuestResultError {
             Self::TooLarge => "guest result logs exceed the size limit",
             Self::TrailingBytes => "guest result has trailing bytes",
             Self::TimedOut => "guest result was not complete by the deadline",
+            Self::Write => "guest result could not be written",
         })
     }
 }
 
 impl std::error::Error for GuestResultError {}
+
+/// Encodes one guest step result in the format [`read_guest_step_result`] decodes.
+///
+/// Logs over [`MAX_GUEST_LOG_BYTES`] combined are refused with [`GuestResultError::TooLarge`]
+/// before anything is written. The header and both logs are written straight from their slices,
+/// retrying short and interrupted writes, then the writer is flushed. Any write or flush failure
+/// is [`GuestResultError::Write`], which never echoes the logs; a partial frame may already have
+/// been sent, and the reader must discard it. The caller closes the dedicated stream afterwards so
+/// the reader sees end of stream, and owns any deadline; this function has none.
+pub fn write_guest_step_result<W: Write>(
+    mut writer: W,
+    exit_code: u8,
+    stdout: &[u8],
+    stderr: &[u8],
+) -> Result<(), GuestResultError> {
+    let total = stdout.len() as u64 + stderr.len() as u64;
+    if total > MAX_GUEST_LOG_BYTES {
+        return Err(GuestResultError::TooLarge);
+    }
+    // Both lengths fit in `u32` because their sum is within the 1 MiB bound.
+    let mut header = [0u8; 13];
+    header[..4].copy_from_slice(b"WSR\x01");
+    header[4] = exit_code;
+    header[5..9].copy_from_slice(&(stdout.len() as u32).to_be_bytes());
+    header[9..].copy_from_slice(&(stderr.len() as u32).to_be_bytes());
+    // `write_all` retries short and interrupted writes and refuses a zero-length write.
+    let mut send = || {
+        writer.write_all(&header)?;
+        writer.write_all(stdout)?;
+        writer.write_all(stderr)?;
+        writer.flush()
+    };
+    send().map_err(|_| GuestResultError::Write)
+}
 
 /// Decodes exactly one guest step result from a dedicated, finite stream.
 ///
@@ -302,6 +338,108 @@ mod tests {
             let error = err((&valid[..len]).chain(Broken)).unwrap();
             assert_eq!(error, GuestResultError::Read);
             assert!(!error.to_string().contains("secret"));
+        }
+    }
+
+    /// Accepts at most `chunk` bytes per write after one interruption; can fail writes or flush.
+    #[derive(Default)]
+    struct Sink {
+        out: Vec<u8>,
+        chunk: usize,
+        calls: usize,
+        flushed: bool,
+        fail_after: Option<usize>,
+        fail_flush: bool,
+    }
+
+    impl Write for Sink {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.calls += 1;
+            if self.calls == 1 {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            if self.fail_after.is_some_and(|n| self.out.len() >= n) {
+                return Err(io::Error::other("secret transport failure"));
+            }
+            let n = buf.len().min(self.chunk);
+            self.out.extend_from_slice(&buf[..n]);
+            Ok(n)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            if self.fail_flush {
+                return Err(io::Error::other("secret flush failure"));
+            }
+            self.flushed = true;
+            Ok(())
+        }
+    }
+
+    fn sink(chunk: usize) -> Sink {
+        Sink {
+            chunk,
+            ..Sink::default()
+        }
+    }
+
+    #[test]
+    fn writes_known_bytes_through_short_and_interrupted_writes_then_flushes() {
+        let mut out = sink(3);
+        write_guest_step_result(&mut out, 137, b"out", b"\x00\xff").unwrap();
+        assert_eq!(out.out, b"WSR\x01\x89\0\0\0\x03\0\0\0\x02out\x00\xff");
+        assert!(out.flushed);
+    }
+
+    #[test]
+    fn written_binary_results_round_trip_through_the_decoder() {
+        let (stdout, stderr) = (b"\x00\xff\x1b[2J".as_slice(), b"\xc3\x28\n".as_slice());
+        let mut out = sink(usize::MAX);
+        write_guest_step_result(&mut out, 1, stdout, stderr).unwrap();
+        assert_eq!(ok(&out.out), (1, stdout.to_vec(), stderr.to_vec()));
+        out.out.clear();
+        write_guest_step_result(&mut out, 0, b"", b"").unwrap();
+        assert_eq!(ok(&out.out), (0, vec![], vec![]));
+    }
+
+    #[test]
+    fn writes_the_exact_limit_and_refuses_more_before_any_write() {
+        let limit = vec![b'x'; MAX_GUEST_LOG_BYTES as usize];
+        let (out_half, err_half) = limit.split_at(limit.len() / 2);
+        let mut out = sink(usize::MAX);
+        write_guest_step_result(&mut out, 0, out_half, err_half).unwrap();
+        assert_eq!(out.out.len(), 13 + limit.len());
+        let over = vec![b'x'; limit.len() + 1];
+        for (stdout, stderr) in [(&over[..], &b""[..]), (out_half, &over[out_half.len()..])] {
+            let mut out = sink(usize::MAX);
+            let error = write_guest_step_result(&mut out, 0, stdout, stderr).err();
+            assert_eq!(error, Some(GuestResultError::TooLarge));
+            assert_eq!((out.calls, out.flushed), (0, false));
+        }
+    }
+
+    #[test]
+    fn maps_write_and_flush_failures_to_a_fixed_error() {
+        let failing = [
+            Sink {
+                fail_after: Some(0),
+                ..sink(4)
+            },
+            Sink {
+                fail_after: Some(13),
+                ..sink(4)
+            },
+            Sink {
+                fail_flush: true,
+                ..sink(4)
+            },
+            sink(0),
+        ];
+        for mut out in failing {
+            let error = write_guest_step_result(&mut out, 2, b"secret-out", b"secret-err");
+            let error = error.err().unwrap();
+            assert_eq!(error, GuestResultError::Write);
+            assert!(!error.to_string().contains("secret"));
+            assert!(!out.flushed);
         }
     }
 
