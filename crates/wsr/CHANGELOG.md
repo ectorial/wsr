@@ -6,9 +6,15 @@ Inspect a workflow with `wsr inspect .github/workflows/example-shell.yml` or pre
 with `wsr run .github/workflows/example-shell.yml --dry-run`. Workflow execution and permission
 enforcement remain unavailable. The developer VM smoke still needs a Docker Desktop kernel.
 
-**Breaking changes:** Rust callers matching `wsr_cli::Cmd` exhaustively must handle new variants.
-`RunArgs` adds fields and changes `file` from `Option<String>` to `Option<PathBuf>`. Review scripts relying on stub
-commands, as implemented commands now return meaningful results and errors.
+### Breaking changes
+
+- `wsr run --format` now accepts only `human` or `gha`. Review scripts relying on stub
+  commands, as implemented commands now return meaningful results and errors.
+- Rust callers matching `wsr_cli::Cmd` exhaustively must handle new variants.
+  `Cmd::Inspect.file` changes from `String` to `PathBuf`. `RunArgs` adds fields and changes
+  `file` from `Option<String>` to `Option<PathBuf>` and `format` from `String` to `OutputFormat`.
+- `RunArgs` and `DaemonArgs` now derive Clap's `Args` instead of `Parser`. Parse through
+  the top-level CLI or embed these arguments in your own parser.
 
 ### Run the guest smoke's fixed child without privileges
 
@@ -214,7 +220,7 @@ commands, as implemented commands now return meaningful results and errors.
 ### Inspect GitHub Actions workflows locally
 
 - Run `wsr inspect <file>` to check supported triggers, job dependencies, runner selectors,
-  matrix definitions and steps without running the workflow. See the [supported fields](docs/cli/README.md).
+  matrix definitions and steps without running the workflow. See the [supported fields](https://github.com/ectorial/wsr/blob/wsr-v0.0.4/docs/cli/README.md).
 - Diagnostics distinguish invalid input from valid syntax WSR cannot inspect yet.
   Inspection does not expand matrices, evaluate expressions or execute scripts.
 - Step scripts repeated through YAML aliases beyond twice the workflow's size are reported as

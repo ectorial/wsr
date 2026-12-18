@@ -1,5 +1,7 @@
 ## [0.0.4] - 2026-12-18
 
+See the [breaking changes](https://github.com/ectorial/wsr/blob/wsr-v0.0.4/CHANGELOG.md#breaking-changes) for Rust API and CLI migration details.
+
 ### 🚀 Features
 
 - *(cli)* Add tested skeleton and sync template tooling
