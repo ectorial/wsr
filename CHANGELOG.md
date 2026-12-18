@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Run the guest smoke's fixed child without privileges
+
+- The guest smoke's PID 1 now clears supplementary groups, sets every uid and gid to 65534 and sets
+  `no_new_privs` before executing its fixed child, sending no frame if any step fails. A new
+  credentials fixture verifies this inside the guest, including that regaining root fails. This is
+  one developer smoke step, not isolation or workflow execution.
+
 ### Require a declared guest exit code
 
 - Add `wsr verify-guest-result --expect-exit CODE`. After the whole frame is validated, a frame
