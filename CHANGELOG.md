@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Require a declared guest exit code
+
+- Add `wsr verify-guest-result --expect-exit CODE`. After the whole frame is validated, a frame
+  declaring another code exits 1 with a fixed message and empty stdout; a match prints the unchanged
+  report. The verifier checks an unauthenticated declaration and runs nothing. The guest smoke
+  now checks the expected codes for its fixed fixtures.
+
 ### Boot a fixed guest in an opt-in developer smoke
 
 - Add `tools/guest-smoke`, an ARM64 macOS script that boots one synthetic Linux guest from the

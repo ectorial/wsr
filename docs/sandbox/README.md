@@ -40,7 +40,8 @@ lacks initramfs support, so the root is a disposable read-only ISO of static `in
 `dev`. PID 1 forks and execs the fixed `child` fixture once, with stdin `/dev/null` and separate
 memfd stdout and stderr (4 KiB each; `RLIMIT_FSIZE` stops either past 4097 bytes), waits for its
 normal exit and encodes code and raw logs as one frame on a dedicated virtio console for
-`wsr verify-guest-result`. Exec failure, abnormal exit,
+`wsr verify-guest-result`, with `--expect-exit` set to the fixture's code (0, 1 or 37); overflow
+passes no code and must still be refused as malformed. Exec failure, abnormal exit,
 capture or console setup errors and overflow send no frame, which the host refuses. No network,
 share, writable disk, input or host workload; a 20 s watchdog, output bounds and a teardown check
 apply. `test.sh` covers ok, failing, hanging, mixed and overflow guests; mixed compares the exact frame

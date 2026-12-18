@@ -3,10 +3,16 @@ use std::io::{ErrorKind, Write};
 use wsr_shell::{MAX_GUEST_LOG_BYTES, read_guest_step_result};
 
 /// Decodes one captured guest step result from stdin and reports only its declared exit code and
-/// log sizes. The frame is untrusted; logs are never shown and nothing is executed.
-pub fn run() -> anyhow::Result<()> {
+/// log sizes. The frame is untrusted; logs are never shown and nothing is executed. With
+/// `expect_exit`, a fully validated frame declaring another code fails without a report.
+pub fn run(expect_exit: Option<u8>) -> anyhow::Result<()> {
     let result = read_guest_step_result(std::io::stdin().lock())
         .map_err(|error| anyhow::anyhow!("wsr verify-guest-result: {error}"))?;
+    if expect_exit.is_some_and(|code| code != result.exit_code()) {
+        anyhow::bail!(
+            "wsr verify-guest-result: guest result exit code does not match the expected code"
+        );
+    }
     let report = format!(
         "guest result: valid experimental frame\nexit code: {}\nstdout bytes: {}\n\
          stderr bytes: {}\nlimits: {MAX_GUEST_LOG_BYTES} combined log bytes; stdin is read to \

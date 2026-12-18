@@ -52,7 +52,14 @@ if [ "$status" = 0 ] && [ "$mode" = overflow ]; then
     fi
 fi
 if [ "$status" = 0 ]; then
-    "$root/target/debug/wsr" verify-guest-result < "$run/result.bin" || {
+    # Each fixture declares a fixed code; overflow sends no frame, so it must still be refused as malformed.
+    case $mode in
+        ok) set -- --expect-exit 0 ;;
+        fail) set -- --expect-exit 1 ;;
+        mixed) set -- --expect-exit 37 ;;
+        *) set -- ;;
+    esac
+    "$root/target/debug/wsr" verify-guest-result "$@" < "$run/result.bin" || {
         status=$?
         echo "guest result: refused"
     }

@@ -94,3 +94,72 @@ fn arguments_are_usage_errors() {
         assert!(output.stdout.is_empty(), "{output:?}");
     }
 }
+
+#[test]
+fn expect_exit_matches_report_unchanged() {
+    for exit in [0u8, 1, 37, 137, 255] {
+        let code = exit.to_string();
+        let output = verify_with(&["--expect-exit", &code], &frame(exit, b"out", b"e"));
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            expected(exit, 3, 1)
+        );
+    }
+}
+
+#[test]
+fn expect_exit_mismatch_fails_without_echo() {
+    for (declared, expect) in [(1u8, "0"), (0, "1"), (255, "254"), (37, "137")] {
+        let output = verify_with(&["--expect-exit", expect], &frame(declared, b"secret", b""));
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            "error: wsr verify-guest-result: guest result exit code does not match the expected \
+             code\n"
+        );
+    }
+}
+
+#[test]
+fn expect_exit_validates_the_whole_frame_first() {
+    let valid = frame(1, b"secret", b"");
+    let cases: [(&[u8], &str); 3] = [
+        (&valid[..valid.len() - 1], "guest result is truncated"),
+        (
+            &[valid.as_slice(), b"secret"].concat(),
+            "guest result has trailing bytes",
+        ),
+        (b"secret secret", "guest result has an unknown format"),
+    ];
+    for (input, message) in cases {
+        let output = verify_with(&["--expect-exit", "0"], input);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            stderr,
+            format!("error: wsr verify-guest-result: {message}\n")
+        );
+    }
+}
+
+#[test]
+fn expect_exit_usage_errors() {
+    let cases: [&[&str]; 7] = [
+        &["--expect-exit"],
+        &["--expect-exit", "256"],
+        &["--expect-exit", "-1"],
+        &["--expect-exit", "x"],
+        &["--expect-exit", ""],
+        &["--expect-exit", "1", "--expect-exit", "1"],
+        &["--expect-exit", "1", "secret"],
+    ];
+    for args in cases {
+        let output = verify_with(args, &frame(1, b"", b""));
+        assert_eq!(output.status.code(), Some(2), "{args:?} {output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+    }
+}

@@ -85,9 +85,13 @@ pub enum Cmd {
 
     /// Decode one captured guest step result on stdin and report its exit code and log sizes
     #[command(
-        after_help = "Reads one experimental binary guest step result frame from stdin: WSR, version 1, the exit code, big-endian u32 stdout and stderr lengths, the raw logs, then end of stream. Stdin is read until end of stream with no deadline, so pass a finite file or pipe. Combined logs over 1 MiB, unknown formats, truncated frames and trailing bytes fail with a fixed message that never echoes input. A valid frame exits 0 whatever exit code it declares. Only the exit code and the stdout and stderr byte counts are printed; logs are never shown. The frame is untrusted and unauthenticated: nothing is executed, no guest is launched and the sender is not checked. The format is experimental and may change."
+        after_help = "Reads one experimental binary guest step result frame from stdin: WSR, version 1, the exit code, big-endian u32 stdout and stderr lengths, the raw logs, then end of stream. Stdin is read until end of stream with no deadline, so pass a finite file or pipe. Combined logs over 1 MiB, unknown formats, truncated frames and trailing bytes fail with a fixed message that never echoes input. A valid frame exits 0 whatever exit code it declares unless --expect-exit CODE is given; then a valid frame declaring a different code exits 1 with a fixed message and no report, after the whole frame is validated. --expect-exit checks the declaration only; it does not run or authenticate anything. Only the exit code and the stdout and stderr byte counts are printed; logs are never shown. The frame is untrusted and unauthenticated: nothing is executed, no guest is launched and the sender is not checked. The format is experimental and may change."
     )]
-    VerifyGuestResult,
+    VerifyGuestResult {
+        /// Fail unless the valid frame declares exactly this exit code (0 to 255); nothing is executed
+        #[arg(long, value_name = "CODE")]
+        expect_exit: Option<u8>,
+    },
 
     /// Check the structure of an experimental compiler plan on stdin without executing it
     #[command(
