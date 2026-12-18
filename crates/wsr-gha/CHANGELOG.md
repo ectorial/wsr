@@ -54,7 +54,8 @@
 
 - Align TDD with manual workflow dogfooding ([#14](https://github.com/ectorial/wsr/issues/14))
 - Characterize the GHA inspection compiler in its owning crate ([#31](https://github.com/ectorial/wsr/issues/31))
-## [xtask-v0.0.1] - 2026-10-07
+
+## [0.0.3] - 2026-10-07
 
 ### 🚜 Refactor
 

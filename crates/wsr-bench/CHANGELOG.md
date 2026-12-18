@@ -7,7 +7,8 @@
 ### 📚 Documentation
 
 - Clarify scaffold dispositions and paused implementation ([#19](https://github.com/ectorial/wsr/issues/19))
-## [xtask-v0.0.1] - 2026-10-07
+
+## [0.0.3] - 2026-10-07
 
 ### 🚜 Refactor
 

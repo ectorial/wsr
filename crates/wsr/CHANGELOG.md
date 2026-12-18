@@ -1,87 +1,228 @@
 ## [0.0.4] - 2026-12-18
 
-### 🚀 Features
+### Alpha release
 
-- *(cli)* Add tested skeleton and sync template tooling
-- Inspect static workflow source through the CLI ([#21](https://github.com/ectorial/wsr/issues/21))
-- Inspect and validate static job dependencies ([#22](https://github.com/ectorial/wsr/issues/22))
-- Inspect explicit step identities ([#24](https://github.com/ectorial/wsr/issues/24))
-- Inspect literal runner label lists ([#25](https://github.com/ectorial/wsr/issues/25))
-- Inspect manual workflow input declarations ([#26](https://github.com/ectorial/wsr/issues/26))
-- Inspect unevaluated workflow run names ([#27](https://github.com/ectorial/wsr/issues/27))
-- Inspect requested workflow and job permissions (B-3) ([#33](https://github.com/ectorial/wsr/issues/33))
-- Inspect job timeout-minutes and step shell (B-4) ([#34](https://github.com/ectorial/wsr/issues/34))
-- Inspect step env, with and working-directory (B-5) ([#35](https://github.com/ectorial/wsr/issues/35))
-- Warn when a workflow exceeds GitHub's 500 KB limit (B-7) ([#37](https://github.com/ectorial/wsr/issues/37))
-- Escape Unicode format characters in inspection stderr (B-9) ([#39](https://github.com/ectorial/wsr/issues/39))
-- Inspect workflow and job env and defaults.run (B-11) ([#41](https://github.com/ectorial/wsr/issues/41))
-- Report job and step if as unevaluated conditions (B-12) ([#42](https://github.com/ectorial/wsr/issues/42))
-- Reject unknown shells and malformed action references (B-14) ([#44](https://github.com/ectorial/wsr/issues/44))
-- Report bare on: events in source order (B-15) ([#45](https://github.com/ectorial/wsr/issues/45))
-- Inspect workflow and job concurrency (B-16) ([#46](https://github.com/ectorial/wsr/issues/46))
-- Inspect continue-on-error and step timeout-minutes (B-17) ([#47](https://github.com/ectorial/wsr/issues/47))
-- Inspect job outputs (B-18) ([#48](https://github.com/ectorial/wsr/issues/48))
-- Inspect job environment (B-19) ([#49](https://github.com/ectorial/wsr/issues/49))
-- Reject job and dispatch input IDs repeated ignoring case (B-21) ([#51](https://github.com/ectorial/wsr/issues/51))
-- Inspect push and pull request event filters (B-22) ([#52](https://github.com/ectorial/wsr/issues/52))
-- Inspect reusable-workflow call jobs (B-23) ([#53](https://github.com/ectorial/wsr/issues/53))
-- Keep job/step name and runs-on expressions unevaluated (B-24) ([#54](https://github.com/ectorial/wsr/issues/54))
-- Require on in workflow inspection (B-25) ([#55](https://github.com/ectorial/wsr/issues/55))
-- Keep step run expressions unevaluated (B-28) ([#58](https://github.com/ectorial/wsr/issues/58))
-- Inspect job container as source text (B-29) ([#59](https://github.com/ectorial/wsr/issues/59))
-- Inspect job strategy without matrix expansion (B-30) ([#60](https://github.com/ectorial/wsr/issues/60))
-- Inspect literal matrices at any size; bound only alias amplification (B-32) ([#62](https://github.com/ectorial/wsr/issues/62))
-- Inspect workflow description as written (B-33) ([#63](https://github.com/ectorial/wsr/issues/63))
-- Inspect job cancel-timeout-minutes (B-34) ([#64](https://github.com/ectorial/wsr/issues/64))
-- Inspect runs-on group/labels selectors (B-35) ([#65](https://github.com/ectorial/wsr/issues/65))
-- Inspect pull request activity types (B-36) ([#66](https://github.com/ectorial/wsr/issues/66))
-- *(cli)* Preview static job dependencies with run --dry-run ([#74](https://github.com/ectorial/wsr/issues/74))
-- *(cli)* Preview a selected job and its transitive dependencies ([#75](https://github.com/ectorial/wsr/issues/75))
-- *(cli)* Group dry-run jobs by dependency depth ([#76](https://github.com/ectorial/wsr/issues/76))
-- *(cli)* Check static Linux runner labels during dry runs ([#77](https://github.com/ectorial/wsr/issues/77))
-- *(cli)* Preview multiple jobs with shared prerequisites ([#78](https://github.com/ectorial/wsr/issues/78))
-- *(cli)* Check remote action and workflow pins in dry runs ([#79](https://github.com/ectorial/wsr/issues/79))
-- *(cli)* Trace a longest dependency chain in dry runs ([#81](https://github.com/ectorial/wsr/issues/81))
-- *(cli)* Show step kinds in dry-run previews ([#83](https://github.com/ectorial/wsr/issues/83))
-- *(cli)* Check Docker step digests during dry runs ([#84](https://github.com/ectorial/wsr/issues/84))
-- *(cli)* List workflow files without reading their contents ([#86](https://github.com/ectorial/wsr/issues/86))
-- *(cli)* Show declared shells and their source in step previews ([#89](https://github.com/ectorial/wsr/issues/89))
-- *(cli)* Preview declared job and step timeouts in dry runs ([#92](https://github.com/ectorial/wsr/issues/92))
-- *(cli)* Check declared sh and bash steps in dry runs ([#97](https://github.com/ectorial/wsr/issues/97))
-- *(cli)* Preview dependency rounds with a parallel job limit ([#100](https://github.com/ectorial/wsr/issues/100))
-- *(cli)* Report workflow count and configuration presence ([#102](https://github.com/ectorial/wsr/issues/102))
-- *(cli)* Check a provider artifact against a SHA-256 pin offline ([#105](https://github.com/ectorial/wsr/issues/105))
-- *(cli)* Bound provider digest verification with --max-bytes ([#107](https://github.com/ectorial/wsr/issues/107))
-- *(cli)* Reject unresolved graph structure on request during dry runs ([#108](https://github.com/ectorial/wsr/issues/108))
-- *(cli)* Verify workflow bytes before dry-run parsing ([#109](https://github.com/ectorial/wsr/issues/109))
-- *(cli)* Validate a pinned WebAssembly Component without executing it ([#110](https://github.com/ectorial/wsr/issues/110))
+Inspect a workflow with `wsr inspect .github/workflows/example-shell.yml` or preview its jobs
+with `wsr run .github/workflows/example-shell.yml --dry-run`. Workflow execution and permission
+enforcement remain unavailable. The developer VM smoke still needs a Docker Desktop kernel.
 
-### 🐛 Bug Fixes
+**Breaking changes:** Rust callers matching `wsr_cli::Cmd` exhaustively must handle new variants.
+Callers constructing `RunArgs` must account for new fields. Review scripts that relied on stub
+commands, as implemented commands now return meaningful results and errors.
 
-- Harden inspect output boundaries and record architecture review ([#28](https://github.com/ectorial/wsr/issues/28))
-- Render one-based inspection routes and validate job IDs first ([#30](https://github.com/ectorial/wsr/issues/30))
-- Classify inspection expressions by schema context (architecture review run 2) ([#38](https://github.com/ectorial/wsr/issues/38))
-- Classify converted scalar values by schema (architecture review run 3) ([#43](https://github.com/ectorial/wsr/issues/43))
-- Diagnostic text matches category (architecture review run 4) ([#50](https://github.com/ectorial/wsr/issues/50))
-- Job ID length and reserved prefix; call-job scan fallback category (architecture review run 5) ([#57](https://github.com/ectorial/wsr/issues/57))
-- Matrix keys unique ignoring case; strategy docs and PATH traps (architecture review run 6) ([#61](https://github.com/ectorial/wsr/issues/61))
-- *(gha)* Bound repeated run scripts during YAML decoding ([#95](https://github.com/ectorial/wsr/issues/95))
+### Run the guest smoke's fixed child without privileges
 
-### 🚜 Refactor
+- The guest smoke's PID 1 now clears supplementary groups, sets every uid and gid to 65534 and sets
+  `no_new_privs` before executing its fixed child, sending no frame if any step fails. A new
+  credentials fixture verifies this inside the guest, including that regaining root fails. This is
+  one developer smoke step, not isolation or workflow execution.
 
-- *(cli)* Validate job ordering separately from dry-run output ([#82](https://github.com/ectorial/wsr/issues/82))
+### Require a declared guest exit code
 
-### 🧪 Testing
+- Add `wsr verify-guest-result --expect-exit CODE`. After the whole frame is validated, a frame
+  declaring another code exits 1 with a fixed message and empty stdout; a match prints the unchanged
+  report. The verifier checks an unauthenticated declaration and runs nothing. The guest smoke
+  now checks the expected codes for its fixed fixtures.
 
-- Establish offline validation corpus and native references ([#9](https://github.com/ectorial/wsr/issues/9))
-- Accept dogfood example workflows through static inspection (B-6) ([#36](https://github.com/ectorial/wsr/issues/36))
-- Guard the dogfood example workflow set (B-10) ([#40](https://github.com/ectorial/wsr/issues/40))
+### Boot a fixed guest in an opt-in developer smoke
 
-### ⚙️ Miscellaneous Tasks
+- Add `tools/guest-smoke`, an ARM64 macOS script that boots one synthetic Linux guest from the
+  local Docker Desktop kernel and checks its result frame with `wsr verify-guest-result`. It runs
+  no workload and is not a WSR execution backend.
+- The guest's PID 1 now runs one fixed static child fixture and reports its real exit code and
+  separately captured stdout and stderr, failing closed on exec, capture or overflow errors. A file
+  size limit bounds each captured stream, and the smoke now checks an overflowing child.
 
-- Build and verify a downloadable website preview on Linux ([#87](https://github.com/ectorial/wsr/issues/87))
-- *(site)* Stage Pages deployment behind a repository variable ([#106](https://github.com/ectorial/wsr/issues/106))
-## [xtask-v0.0.1] - 2026-10-07
+### Check a captured guest step result
+
+- Add `wsr verify-guest-result` to decode one captured guest result frame from stdin and print only
+  its declared exit code and stdout and stderr byte counts; logs are never shown. A valid frame
+  exits 0 even when it declares a failure such as 137; invalid frames exit 1 with a fixed message.
+  Stdin is read to end of stream with no deadline. The frame is not authenticated; nothing runs.
+
+### Encode one guest step result
+
+- Add an experimental `wsr-shell` writer for the guest step result frame the decoder reads. Logs
+  over 1 MiB combined are refused before anything is written; write and flush failures give a fixed
+  error, and a partially written frame must be discarded. Nothing in a guest calls it yet.
+- On Unix, add a variant that writes the frame to an owned socket and refuses with a timeout
+  unless it is fully sent, with its write side shut down for end of stream, by an absolute
+  deadline. A receiver that stops reading cannot hold the sender; on any error part or all of the
+  frame may already have been sent. Refusal can lag the deadline by OS timer granularity.
+
+### Decode one guest step result
+
+- Add an experimental `wsr-shell` decoder for one Linux guest step result (exit code, separate raw
+  stdout and stderr, at most 1 MiB combined). Nothing launches a guest or VM; the CLI is unchanged.
+- On Unix, add a variant that reads the result from an owned socket and refuses it unless it is
+  complete, including end of stream, by an absolute deadline. Stalled or slowly dripping peers are
+  refused; refusal can lag the deadline by OS timer granularity.
+
+### Declare the Linux guest architecture for the runner check
+
+- Add `--linux-arch x64|arm64` to `wsr run FILE --dry-run --check-linux`. With `arm64`, each
+  previewed job must ask for `ubuntu-24.04-arm` or `ubuntu-22.04-arm`; with `x64`, one of the
+  existing three labels. A label for the other architecture fails. The architecture is what you
+  declare: WSR does not detect it, emulate it or check a VM, and nothing runs.
+
+### Count plan jobs per dependency layer
+
+- Add `--layers` to `wsr verify-plan` to print how many jobs of a valid plan are in each dependency
+  layer, without job IDs or scripts. It describes declared depth, not runtime concurrency.
+
+### Pin the exact bytes of a checked plan
+
+- Add `--plan-sha256 HEX` to `wsr run FILE --dry-run --literal-plan --check-plan` to require that
+  the stdin plan's exact bytes match a SHA-256 pin before decoding. The plan must still equal the
+  preview. It checks bytes only, not the plan's origin.
+
+### Limit declared job timeouts in the literal plan
+
+- Add `--max-job-minutes N` to `wsr run FILE --dry-run --literal-plan` to require every selected
+  job, including prerequisites, to declare `timeout-minutes` of at most N. It checks declarations
+  only; WSR does not enforce timeouts.
+
+### Accept empty permissions in the literal plan
+
+- `wsr run FILE --dry-run --literal-plan` now accepts `permissions: {}` on the workflow and jobs.
+  It grants nothing, is not enforced and does not change the preview or `--check-plan`. Null,
+  `read-all`, `write-all`, any scope and step `permissions` are still refused.
+
+### Accept list and mapping triggers in the literal plan
+
+- `wsr run FILE --dry-run --literal-plan` now accepts `push`, `workflow_dispatch` or both as a list
+  or as a mapping with null or `{}` values, as well as a single event name. Inputs, filters and
+  other events are still refused, and no event is simulated.
+
+### Accept display names in the literal plan
+
+- `wsr run FILE --dry-run --literal-plan` now accepts a literal `name` on the workflow, jobs and
+  steps. Names are never printed and do not affect `--check-plan`. Null, blank and dynamic names
+  and `run-name` are still refused.
+
+### Check an experimental compiler plan
+
+- Run `wsr verify-plan < plan.json` to check the structure of an experimental compiler plan and
+  print its job and step counts. It runs no scripts and does not check who produced the plan.
+- Add `--check-plan` to `wsr run FILE --dry-run --literal-plan` to require that a compiler plan on
+  stdin exactly equals the previewed plan. Jobs with `timeout-minutes` need a `wsr:plan/sh@0.2.0`
+  plan because `wsr:plan/sh@0.1.0` cannot represent them. It runs nothing and does not check the plan's origin.
+- Accept experimental `wsr:plan/sh@0.2.0` plans in both commands. Each job has a required fourth
+  value: `null` or its timeout in whole minutes. Timeouts are compared but never enforced.
+- Add `--max-job-minutes N` to `wsr verify-plan` to reject a plan unless every job declares a timeout
+  of at most N minutes. Jobs without one fail, including every `wsr:plan/sh@0.1.0` job. It checks
+  the declared values only and does not enforce them.
+
+### Check a provider artifact digest
+
+- Add `--compiler-pin FILE` to `wsr verify-provider --compiler-abi` to read the digest from a small
+  experimental JSON pin instead of `--sha256`. The pin's provider and version are declarations
+  only: they are not authenticated or compared with the artifact.
+- Add `--compiler-abi` to `wsr verify-provider --max-bytes N --sha256 HEX` to check an artifact
+  against the experimental compiler provider shape with one flag. The shape may change and is not
+  a stable contract. It does not check the provider protocol, identity or trust, or run anything.
+- Add `--byte-signature` to `wsr verify-provider --require-function` to require that function to
+  be synchronous, take exactly one `list<u8>` and return `list<u8>`. It does not check what the
+  bytes mean, the provider protocol or trust, and does not run anything.
+- Add `--require-function NAME` to `wsr verify-provider --require-interface` to require that
+  instance to directly export a function named exactly NAME. It does not check the function's
+  signature or run anything.
+- Add `--require-interface NAME` to `wsr verify-provider --component` to require a top-level
+  Component instance export named exactly NAME. It does not check WIT signatures or run anything.
+- Add `--no-imports` to `wsr verify-provider --component` to reject a valid Component that
+  declares any top-level import. It does not inspect nested modules or run anything.
+- Add `--component` to `wsr verify-provider --max-bytes N --sha256 HEX` to also validate the
+  matching bytes as a WebAssembly Component binary. It never loads or runs the Component and
+  does not check its WIT interfaces or who published it.
+- Limit provider artifact hashing with `wsr verify-provider --max-bytes N --sha256 HEX`.
+  Oversized inputs fail even when their first N bytes match the pin.
+- Run `wsr verify-provider --sha256 HEX < artifact.wasm` to compare an artifact's SHA-256
+  digest with a 64-character lowercase hex pin. It works offline and never loads or runs
+  the artifact. A match proves only the digest, not who published the artifact or whether
+  it is a valid provider. Mismatches, empty input and malformed pins fail without echoing them.
+
+### Check repository status
+
+- Run `wsr status` to count the workflow files `wsr list` would print and see whether
+  `wsr.toml` exists. It reads neither, validates nothing, sets nothing up, and reports
+  that execution is unavailable. A symbolic link or non-regular `wsr.toml` is an error.
+
+### List workflow files
+
+- Run `wsr list` to print the `.yml` and `.yaml` files directly in `.github/workflows`, sorted.
+  It does not read, validate or run them, and does not follow symbolic links.
+
+### Preview job dependencies
+
+- Run `wsr run .github/workflows/example-shell.yml --dry-run` to list jobs after their
+  prerequisites. The preview reads only the specified workflow and never runs its steps.
+- Add `--steps` to see the order of commands and actions in each job without displaying
+  scripts, action references or inputs.
+  A `run` step with a declared shell also shows that shell and whether it comes from the step,
+  job defaults or workflow defaults. Shells other than bash, sh, pwsh, powershell, python and
+  cmd appear as `custom`.
+- Add `--timeouts` to a dry run to list declared job and step timeouts and job cancellation
+  timeouts. Missing values stay missing, expressions appear as
+  `unevaluated`, and no timeout is enforced.
+- Add `--layers` to a dry run to see which jobs have no dependencies on each other and
+  how many dependency stages lead to a selected job.
+- Add `--max-parallel N` with `--layers` to group jobs into rounds of at most N, assuming
+  equal job durations. Jobs keep their dependency order and move into a later round when the
+  current one is full. This is a static preview: it predicts no timing, and nothing runs.
+- Add `--longest-chain` to trace the longest sequence of prerequisites by job count.
+- Ordering, `--layers` and `--longest-chain` now come from one dependency order that
+  rejects duplicate job IDs, unknown needs and cycles. Output is unchanged, and nothing runs.
+- Add `--job ID` to preview only that job and the jobs it needs. Job IDs are case-sensitive,
+  and an unknown ID is an error. Repeat `--job` to preview multiple targets together,
+  listing shared prerequisites once.
+- Add `--check-linux` to a dry run to confirm each previewed job asks for `ubuntu-latest`,
+  `ubuntu-24.04` or `ubuntu-22.04`. Other runners fail with a message naming the job. This
+  checks labels only; it does not prove a matching CPU, image or VM, and nothing runs.
+- Add `--check-action-pins` to a dry run to require a full 40-character commit SHA on each
+  remote action and reusable workflow the previewed jobs use directly. Local and `docker://`
+  references are skipped. WSR does not download or verify the referenced code.
+- Add `--check-docker-pins` to a dry run to require `@sha256:` and 64 lowercase hexadecimal
+  digits on each `docker://` step in the previewed jobs. WSR does not pull, resolve or verify
+  images, and does not validate image names.
+- Add `--check-shells` to a dry run to require every step of the previewed jobs to be a `run`
+  step with a declared `sh` or `bash` shell from the step, job defaults or workflow defaults.
+  Other steps fail with a message naming the job and step. No default shell is assumed, the
+  shell's availability is not checked, and nothing runs.
+- Add `--check-static-graph` to a dry run to fail when a previewed job, or a job it needs, has
+  a job or step condition, a matrix, a dynamic strategy or a reusable workflow call. This
+  checks the dependency graph only; it does not validate expressions or scripts, does not mean
+  the workflow is ready to run, and nothing runs.
+- Add `--source-sha256 HEX` to a dry run to fail before parsing unless the workflow file's
+  bytes match the SHA-256 pin. Mismatches never echo the source or either digest. A match
+  does not cover referenced actions or images and does not mean the workflow is trusted.
+- Add `--literal-plan` to a dry run to decode a private plan for an `on: push` workflow of
+  `ubuntu-24.04` jobs, each of one or more literal `shell: sh` run steps with optional `needs`.
+  It reports the shell and each script's size, per job in dependency order for several jobs,
+  without printing scripts; any other shape, including one unsupported step in an unselected
+  job, fails with a fixed message and nothing runs.
+  The selected jobs' scripts move into an opaque engine plan that refuses empty jobs, invalid
+  scripts, duplicate IDs and prerequisites not planned earlier; output is unchanged.
+- `--literal-plan` accepts an optional job `timeout-minutes` given as a positive whole number.
+  The plan keeps it per job but applies no default and enforces nothing; `--timeouts` lists it.
+  Null, quoted, fractional, too-large or expression values and step timeouts are refused.
+- `--literal-plan` lets steps omit `shell` when workflow or job `defaults` are exactly
+  `{run: {shell: sh}}`. Any other shell or defaults value, even when overridden, and steps
+  with no `sh` declared or inherited are refused. Nothing runs.
+- `--literal-plan` accepts the exact scalar `on: workflow_dispatch` as well as `on: push`. Lists,
+  mappings, inputs and other triggers are refused. No event is simulated and nothing runs.
+
+### Inspect GitHub Actions workflows locally
+
+- Run `wsr inspect <file>` to check supported triggers, job dependencies, runner selectors,
+  matrix definitions and steps without running the workflow. See the [supported fields](docs/cli/README.md).
+- Diagnostics distinguish invalid input from valid syntax WSR cannot inspect yet.
+  Inspection does not expand matrices, evaluate expressions or execute scripts.
+- Step scripts repeated through YAML aliases beyond twice the workflow's size are reported as
+  unsupported without being printed; literal scripts of any size are still inspected.
+- Job `needs` lists repeated through YAML aliases beyond twice the workflow's size are reported
+  as unsupported without being printed; literal lists and small aliases still work.
+
+## [0.0.3] - 2026-10-07
 
 ### 🚜 Refactor
 

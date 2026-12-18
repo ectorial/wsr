@@ -15,7 +15,8 @@
 ### ⚙️ Miscellaneous Tasks
 
 - Sync latest rust-template tooling and test scaffolds
-## [xtask-v0.0.1] - 2026-10-07
+
+## [0.0.1] - 2026-10-07
 
 ### 🚜 Refactor
 

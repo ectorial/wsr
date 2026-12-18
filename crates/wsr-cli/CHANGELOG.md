@@ -27,7 +27,8 @@
 ### 🧪 Testing
 
 - Index behavioral coverage and protect run path parsing ([#16](https://github.com/ectorial/wsr/issues/16))
-## [xtask-v0.0.1] - 2026-10-07
+
+## [0.0.3] - 2026-10-07
 
 ### 🚜 Refactor
 

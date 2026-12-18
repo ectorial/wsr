@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-18
+
+### Alpha release
+
+Inspect a workflow with `wsr inspect .github/workflows/example-shell.yml` or preview its jobs
+with `wsr run .github/workflows/example-shell.yml --dry-run`. Workflow execution and permission
+enforcement remain unavailable. The developer VM smoke still needs a Docker Desktop kernel.
+
+**Breaking changes:** Rust callers matching `wsr_cli::Cmd` exhaustively must handle new variants.
+Callers constructing `RunArgs` must account for new fields. Review scripts that relied on stub
+commands, as implemented commands now return meaningful results and errors.
+
 ### Run the guest smoke's fixed child without privileges
 
 - The guest smoke's PID 1 now clears supplementary groups, sets every uid and gid to 65534 and sets
