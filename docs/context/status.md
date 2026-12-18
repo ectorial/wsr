@@ -270,6 +270,10 @@ for delivery gates.
   deadline API reads an owned `UnixStream`; socketpair tests cover a distant deadline, an expired
   one, stalls before and after a complete result (missing EOF) and a slow drip. No guest
   transport, guest launch, VM or isolation evidence.
+- [x] Experimental `wsr-shell` encoder writes one guest step result frame to a writer. Unit tests
+  cover independent known bytes through short and interrupted writes, binary and empty round trips
+  into the decoder, the exact 1 MiB limit, oversized logs refused with zero writes, and fixed errors
+  for write, zero-length write and flush failures. No guest calls it; no transport or deadline.
 - [x] `verify-guest-result` decodes one captured guest result frame from finite stdin with that
   decoder and prints only the exit code and stdout/stderr byte counts. CLI tests cover exit 137,
   binary logs, the exact limit, malformed, truncated, trailing and oversized frames without echo,

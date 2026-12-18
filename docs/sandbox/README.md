@@ -26,6 +26,9 @@ socket against an absolute deadline, rechecked before every read including end o
 or slowly dripping peers are refused. OS timer granularity can delay refusal slightly. Nothing
 launches a guest, VM or command. `wsr verify-guest-result` decodes one captured frame from finite
 stdin for offline diagnosis, without a deadline, and prints only its exit code and log byte counts.
+A matching guest-side encoder writes one frame to any writer, refusing oversized logs before writing
+and mapping write or flush failures to a fixed error; a partial frame must be discarded. Its caller
+closes the dedicated stream for end of stream and owns any deadline. Nothing calls it yet.
 
 ## Accepted design — planned
 

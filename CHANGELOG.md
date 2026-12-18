@@ -7,6 +7,12 @@
   exits 0 even when it declares a failure such as 137; invalid frames exit 1 with a fixed message.
   Stdin is read to end of stream with no deadline. The frame is not authenticated; nothing runs.
 
+### Encode one guest step result
+
+- Add an experimental `wsr-shell` writer for the guest step result frame the decoder reads. Logs
+  over 1 MiB combined are refused before anything is written; write and flush failures give a fixed
+  error, and a partially written frame must be discarded. Nothing in a guest calls it yet.
+
 ### Decode one guest step result
 
 - Add an experimental `wsr-shell` decoder for one Linux guest step result (exit code, separate raw
