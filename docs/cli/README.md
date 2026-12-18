@@ -156,10 +156,13 @@ stdout. Layers describe declared dependency depth, not runtime concurrency; noth
 `wsr verify-guest-result < result.bin` decodes one captured, experimental binary guest step result
 offline with the [wsr-shell](../../crates/wsr-shell/src/lib.rs) decoder (format in its rustdoc).
 Stdin is read until end of stream with no deadline, so pass a finite file or pipe. Combined logs may
-total at most 1 MiB (1048576 bytes). A valid frame exits 0 whatever exit code it declares, including
+total at most 1 MiB (1048576 bytes). By default, a valid frame exits 0 whatever exit code it declares, including
 137, and prints only that code, separate stdout and stderr byte counts, the limits and a scope line;
-logs are never shown. Unknown formats, truncation, trailing bytes and oversized logs exit 1 with a
-fixed message that never echoes input and empty stdout; arguments are usage errors (exit 2). The
+logs are never shown. With `--expect-exit CODE` (0 to 255), the whole frame is validated first; a
+valid frame declaring another code then exits 1 with a fixed message, no echo and empty stdout,
+while a match prints the unchanged report. This compares a declaration only. Unknown formats,
+truncation, trailing bytes and oversized logs exit 1 with a fixed message that never echoes input
+and empty stdout. Invalid arguments are usage errors (exit 2). The
 frame is untrusted and unauthenticated: nothing is executed and no guest is launched.
 
 Help and root version reporting exit with code 0 and write to stdout. Invalid syntax, omitted

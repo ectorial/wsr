@@ -26,7 +26,7 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
         Cmd::Cache { action } => cache::run(action),
         Cmd::Hook { action } => hook::run(action),
         Cmd::Status => status::run(),
-        Cmd::VerifyGuestResult => verify_guest_result::run(),
+        Cmd::VerifyGuestResult { expect_exit } => verify_guest_result::run(expect_exit),
         Cmd::VerifyPlan {
             max_job_minutes,
             layers,

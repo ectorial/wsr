@@ -281,7 +281,9 @@ for delivery gates.
 - [x] `verify-guest-result` decodes one captured guest result frame from finite stdin with that
   decoder and prints only the exit code and stdout/stderr byte counts. CLI tests cover exit 137,
   binary logs, the exact limit, malformed, truncated, trailing and oversized frames without echo,
-  and usage errors. Stdin has no deadline; the frame is not authenticated and nothing runs.
+  and usage errors. `--expect-exit CODE` refuses a valid frame declaring another code after full
+  validation; tests cover 0, 37, 255, mismatches, malformed precedence and invalid or repeated
+  values. Stdin has no deadline; the frame is not authenticated and nothing runs.
 - [x] Opt-in ARM64 macOS [guest smoke](../sandbox/README.md#current-scaffold) boots a fixed synthetic
   guest on the local Docker Desktop kernel. Its PID 1 forks and execs one fixed static `child`
   fixture and encodes its real exit code and memfd-captured logs. `tools/guest-smoke/test.sh`
