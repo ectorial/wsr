@@ -36,10 +36,17 @@ already have been sent on any error. Nothing calls either yet, and neither prove
 The opt-in [guest smoke](../../tools/guest-smoke/run.sh) boots one fixed synthetic Linux guest on
 ARM64 macOS (Virtualization.framework, ad hoc signed helper with only the virtualization entitlement)
 from the local Docker Desktop kernel, SHA-256 checked before boot and never redistributed. That kernel
-lacks initramfs support, so the root is a disposable read-only ISO of a static `init` and empty `dev`.
-The guest's one frame on a dedicated virtio console goes to `wsr verify-guest-result`. No network,
-share, writable disk, input or workload; a 20 s watchdog, output bounds and a teardown check apply.
-`test.sh` covers ok, failing and hanging guests: evidence of boot and stop only, not of isolation.
+lacks initramfs support, so the root is a disposable read-only ISO of static `init`, `child` and empty
+`dev`. PID 1 forks and execs the fixed `child` fixture once, with stdin `/dev/null` and separate
+memfd stdout and stderr (4 KiB each; `RLIMIT_FSIZE` stops either past 4097 bytes), waits for its
+normal exit and encodes code and raw logs as one frame on a dedicated virtio console for
+`wsr verify-guest-result`. Exec failure, abnormal exit,
+capture or console setup errors and overflow send no frame, which the host refuses. No network,
+share, writable disk, input or host workload; a 20 s watchdog, output bounds and a teardown check
+apply. `test.sh` covers ok, failing, hanging, mixed and overflow guests; mixed compares the exact frame
+(exit 37, distinct binary stdout and stderr) with independent expected bytes; overflow checks that an
+8 KiB write is cut at 4097 bytes and refused without a frame. Evidence of one fixed child, not of
+isolation.
 It needs `zig` and a prior `cargo build --locked -p wsr`; scratch and caches stay in `target/`.
 
 ## Accepted design — planned
