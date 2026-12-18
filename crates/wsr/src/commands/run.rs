@@ -16,7 +16,17 @@ const LINUX_LABELS: [&str; 3] = ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"
 /// GitHub-hosted arm64 Linux labels accepted only with an explicit `--linux-arch arm64`.
 const ARM64_LABELS: [&str; 2] = ["ubuntu-24.04-arm", "ubuntu-22.04-arm"];
 
-const LITERAL_RULE: &str = "--literal-plan accepts only unconfigured push and workflow_dispatch triggers (a scalar, a nonempty list without repeats or a nonempty mapping to null or {}) with ubuntu-24.04 jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names, optional empty workflow and job permissions ({}, which grants nothing) and no other fields";
+/// The fixed `--literal-plan` refusal; arm64 only with an explicit `--linux-arch arm64`.
+fn literal_rule(arm64: bool) -> String {
+    let runner = if arm64 {
+        "ubuntu-24.04-arm"
+    } else {
+        "ubuntu-24.04"
+    };
+    format!(
+        "--literal-plan accepts only unconfigured push and workflow_dispatch triggers (a scalar, a nonempty list without repeats or a nonempty mapping to null or {{}}) with {runner} jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names, optional empty workflow and job permissions ({{}}, which grants nothing) and no other fields"
+    )
+}
 
 /// Canonical built-in shell names; any other declared shell is redacted as custom.
 const KNOWN_SHELLS: [&str; 6] = ["bash", "sh", "pwsh", "powershell", "python", "cmd"];
@@ -147,6 +157,11 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
             && matches!(args.format, OutputFormat::Human),
         "wsr run: --dry-run does not support --event, --verbose, --yes or --format gha"
     );
+    let arm64 = args.linux_arch == Some(LinuxArch::Arm64);
+    anyhow::ensure!(
+        !(arm64 && args.check_plan),
+        "wsr run: --check-plan cannot verify --linux-arch arm64 because plan schemas record no target architecture"
+    );
     let hex =
         |pin: &str| pin.len() == 64 && pin.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
     for (pin, flag) in [(&args.source_sha256, "source"), (&args.plan_sha256, "plan")] {
@@ -165,11 +180,13 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
             )))
         };
         // After inspection of the same bytes; the decode error is never echoed.
+        let rule = || fail(anyhow::anyhow!("{}", literal_rule(arm64)));
+        let decode = match arm64 {
+            true => wsr_gha::literal_plan_arm64,
+            false => wsr_gha::literal_plan,
+        };
         let plan = match args.literal_plan {
-            true => Some(
-                wsr_gha::literal_plan(raw)
-                    .ok_or_else(|| fail(anyhow::anyhow!("{LITERAL_RULE}")))?,
-            ),
+            true => Some(decode(raw).ok_or_else(rule)?),
             false => None,
         };
         let whole = summary.jobs.len();
@@ -200,8 +217,7 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
                         plan.timeout(&job.id),
                     )
                 });
-                let plan = wsr_engine::ShellPlan::with_timeouts(jobs)
-                    .ok_or_else(|| fail(anyhow::anyhow!("{LITERAL_RULE}")))?;
+                let plan = wsr_engine::ShellPlan::with_timeouts(jobs).ok_or_else(rule)?;
                 Some((plan, whole == 1))
             }
             None => None,
@@ -280,9 +296,7 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
         // Last, so stdin is read only once the workflow itself is accepted.
         let mut checked = None;
         if args.check_plan {
-            let (plan, _) = literal
-                .as_ref()
-                .ok_or_else(|| fail(anyhow::anyhow!("{LITERAL_RULE}")))?;
+            let (plan, _) = literal.as_ref().ok_or_else(rule)?;
             let schema = check_plan(plan, args.plan_sha256.as_deref())
                 .map_err(|error| fail(anyhow::anyhow!("--check-plan: {error}")))?;
             checked = Some(schema);

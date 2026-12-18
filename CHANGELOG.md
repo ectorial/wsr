@@ -7,6 +7,13 @@
   never use Docker Desktop. The guest root is now an initramfs that PID 1 remounts read-only.
   This is a developer smoke, not isolation or workflow execution.
 
+### Plan literal steps for arm64 Linux runners
+
+- `wsr run FILE --dry-run --literal-plan --check-linux --linux-arch arm64` accepts jobs that all use
+  exactly `runs-on: ubuntu-24.04-arm`. Other runners, including in unselected jobs, are refused.
+  The default and x64 subset still require `ubuntu-24.04`. `--check-plan` is refused with
+  `--linux-arch arm64` because plan schemas record no architecture. Nothing runs.
+
 ## [0.0.4] - 2026-12-18
 
 ### Alpha release

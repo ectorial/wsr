@@ -284,7 +284,7 @@ unconfigured `push` and `workflow_dispatch` triggers, one or both in either orde
 nonempty list without repeats or a nonempty mapping whose values are null or `{}`. Inputs, filters
 and other events are refused, the accepted form does not change the output, no event is simulated
 and dry runs still reject `--event`. It also requires
-jobs with `runs-on: ubuntu-24.04`, optional `needs` (one ID or a list, already validated by
+jobs with `runs-on: ubuntu-24.04` by default, optional `needs` (one ID or a list, already validated by
 inspection), optional job `timeout-minutes` as a positive integer that fits in u32 (not null,
 quoted, fractional or an expression; step timeouts stay refused) and one or more steps, each with
 an optional `shell: sh` and a literal `run` script (no `${{`, blank text or NUL). Workflow and job
@@ -309,6 +309,13 @@ FIFO dependency order as the preview, limited to the `--job` closure when given.
 printed and nothing runs. Every job is decoded before selection, so an unsupported step or field
 in any job, selected or not, rejects the whole plan before output: exit 1, empty stdout and one
 fixed message. The plan has no public schema.
+
+With `--check-linux --linux-arch arm64`, `--literal-plan` instead requires exact scalar
+`runs-on: ubuntu-24.04-arm` on every job, selected or not; `ubuntu-24.04`, `ubuntu-22.04-arm`,
+lists and expressions are refused with the same fixed message naming the arm64 label. Without
+`--linux-arch` or with `x64`, the strict `ubuntu-24.04` subset is unchanged. The architecture is
+declared, not detected or emulated, and nothing runs. `--check-plan` is refused with
+`--linux-arch arm64` before stdin is read, because the plan schemas record no target architecture.
 
 Add `--check-plan` to compare untrusted compiler output with that plan:
 `wsr run FILE --dry-run --literal-plan --check-plan < plan.json`. It requires both other flags and

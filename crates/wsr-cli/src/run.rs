@@ -69,11 +69,11 @@ pub struct RunArgs {
     #[arg(long, value_name = "HEX", requires = "dry_run")]
     pub source_sha256: Option<String>,
 
-    /// Decode a private literal-step plan (unconfigured push and workflow_dispatch triggers as a scalar, list or mapping, ubuntu-24.04 jobs of literal run steps with shell sh by step or exact defaults.run.shell, optional needs, integer job timeout-minutes, literal names and empty workflow or job permissions {}, which are ignored and grant nothing); nothing runs
+    /// Decode a private literal-step plan (unconfigured push and workflow_dispatch triggers as a scalar, list or mapping, ubuntu-24.04 jobs (exactly ubuntu-24.04-arm on every job with --check-linux --linux-arch arm64) of literal run steps with shell sh by step or exact defaults.run.shell, optional needs, integer job timeout-minutes, literal names and empty workflow or job permissions {}, which are ignored and grant nothing); nothing runs
     #[arg(long, requires = "dry_run")]
     pub literal_plan: bool,
 
-    /// Fail unless an experimental compiler plan on stdin equals the previewed literal plan; job timeouts need wsr:plan/sh@0.2.0 and nothing runs
+    /// Fail unless an experimental compiler plan on stdin equals the previewed literal plan; job timeouts need wsr:plan/sh@0.2.0, --linux-arch arm64 is refused (schemas record no architecture) and nothing runs
     #[arg(long, requires_all = ["literal_plan", "dry_run"])]
     pub check_plan: bool,
 
