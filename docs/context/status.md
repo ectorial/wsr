@@ -308,7 +308,11 @@ for delivery gates.
   descriptors fixture plants a non-CLOEXEC stdout copy at descriptor 1000; the child must see
   `EBADF` for 3–1023 and empty stdin and send an exact frame with stdout and stderr markers
   (December 18, 2026: red before `close_range`, its frame refused for a non-zero exit; green
-  after). A local fault injection with an invalid
+  after). A `shell` mode runs one committed script as `/bin/sh -e /script` through the same path, using
+  BusyBox from a SHA-256-pinned Alpine 3.25.1 aarch64 minirootfs that `prepare` caches. Its exact
+  frame shows a real shell on `Linux aarch64` as 65534 and `-e` stopping at exit 43 (December 18,
+  2026: red while PID 1 still ran `child`, green after). A corrupted or missing userland is refused
+  before boot. It is not connected to `wsr run`. A local fault injection with an invalid
   `PR_SET_NO_NEW_PRIVS` value confirmed child failure, an empty frame file, CLI refusal and clean
   shutdown. Other setup, exec and capture failures remain untested. Developer evidence only: no CI,
   arbitrary workload, workflow execution, grant enforcement or isolation evidence.
