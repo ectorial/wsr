@@ -18,6 +18,9 @@
 - A new `shell` mode runs a small fixed script with a real Linux `/bin/sh -e` in the guest and checks
   its exact output and exit code. `prepare` now also downloads a pinned Alpine userland for it, and
   skips files it already has. `wsr run` still executes nothing.
+- A new `workflow` mode runs one fixed step of one committed workflow in the guest, using the script
+  `wsr run --print-script` extracts, and checks its exact output and exit code. It accepts no other
+  workflow, job or step, and runs no whole job. `wsr run` still executes nothing.
 
 ### Plan literal steps for arm64 Linux runners
 
