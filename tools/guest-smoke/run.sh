@@ -1,9 +1,10 @@
 #!/bin/sh
-# Opt-in ARM64 macOS developer smoke: boots a fixed synthetic Linux guest. MODE: ok|fail|mixed|credentials|descriptors|shell|workflow|overflow|hang.
-# Workflow mode runs only step smoke:2 of the fixed workflow.yml, as extracted by "wsr run --print-script";
-# it accepts no other workflow, job or step.
+# Opt-in ARM64 macOS developer smoke: boots a fixed synthetic Linux guest. MODE: ok|fail|mixed|credentials|descriptors|shell|workflow|job|job-pass|job-overflow|overflow|hang.
+# Workflow mode runs only step smoke:2 of the fixed workflow.yml, as extracted by "wsr run --print-script".
+# The job modes run every step of its fixed job smoke, passing or overflow in one boot, until one fails.
+# No other workflow, job or step is accepted.
 # "run.sh prepare" fetches the pinned Kata Containers guest kernel and the pinned Alpine userland that
-# only shell and workflow modes use, once each; boots reuse them offline and recheck their SHA-256 each time. Never redistributed; see docs/sandbox/README.md.
+# only shell, workflow and job modes use, once each; boots reuse them offline and recheck their SHA-256 each time. Never redistributed; see docs/sandbox/README.md.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -23,9 +24,22 @@ userland_cache=$cache/$alpine
 userland_src=${WSR_GUEST_SMOKE_USERLAND:-$userland_cache}  # Boots only; the pin still applies.
 vm_service=com.apple.Virtualization.VirtualMachine
 sha() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
-case $mode in ok | fail | mixed | credentials | descriptors | shell | workflow | overflow | hang | prepare) ;; *) echo "usage: run.sh [prepare|ok|fail|mixed|credentials|descriptors|shell|workflow|overflow|hang]" >&2; exit 2 ;; esac
+case $mode in ok | fail | mixed | credentials | descriptors | shell | workflow | job | job-pass | job-overflow | overflow | hang | prepare) ;; *) echo "usage: run.sh [prepare|ok|fail|mixed|credentials|descriptors|shell|workflow|job|job-pass|job-overflow|overflow|hang]" >&2; exit 2 ;; esac
 guest=$mode  # What PID 1 is told; workflow mode differs from shell mode only in where /script comes from.
-[ "$mode" != workflow ] || guest=shell
+job=  # The job modes' job in workflow.yml; PID 1 is also told how many steps it has.
+case $mode in
+    workflow) guest=shell ;;
+    job) job=smoke ;;
+    job-pass) job=passing ;;
+    job-overflow) job=overflow ;;
+esac
+steps_max=8  # Same bound as init.c.
+# extract JOB:STEP FILE: writes that step's script and returns wsr's status. Callers refuse an empty FILE.
+extract() {
+    "$root/target/debug/wsr" run "$here/workflow.yml" --dry-run --literal-plan --check-linux \
+        --linux-arch arm64 --print-script "$1" > "$2"
+}
+not_extracted() { echo "script: not extracted; refusing to boot" >&2; exit 2; }
 mkdir -p "$cache"
 if [ "$mode" = prepare ]; then
     # Preparation writes only the fixed cache paths: refuse an override before any network access.
@@ -53,7 +67,7 @@ if [ "$mode" = prepare ]; then
     exit 0
 fi
 [ -f "$kernel_src" ] || { echo "kernel: missing; run tools/guest-smoke/run.sh prepare first" >&2; exit 2; }
-if [ "$guest" = shell ] && [ ! -f "$userland_src" ]; then
+if { [ "$guest" = shell ] || [ -n "$job" ]; } && [ ! -f "$userland_src" ]; then
     echo "userland: missing; run tools/guest-smoke/run.sh prepare first" >&2
     exit 2
 fi
@@ -69,7 +83,7 @@ cp "$kernel_src" "$run/kernel"
     exit 2
 }
 echo "kernel sha256: verified"
-if [ "$guest" = shell ]; then
+if [ "$guest" = shell ] || [ -n "$job" ]; then
     cp "$userland_src" "$run/userland"
     [ "$(sha "$run/userland")" = "$alpine_sha" ] || {
         echo "userland sha256: mismatch; refusing to boot" >&2
@@ -80,14 +94,30 @@ if [ "$guest" = shell ]; then
     tar -xzf "$run/userland" -C "$run/root" ./bin/busybox ./bin/sh ./lib/ld-musl-aarch64.so.1
     if [ "$mode" = shell ]; then
         cp "$here/script.sh" "$run/root/script"
-    elif "$root/target/debug/wsr" run "$here/workflow.yml" --dry-run --literal-plan --check-linux \
-        --linux-arch arm64 --print-script smoke:2 > "$run/root/script" && [ -s "$run/root/script" ]; then
+    elif [ "$mode" = workflow ]; then
+        extract smoke:2 "$run/root/script" && [ -s "$run/root/script" ] || not_extracted
         echo "script: extracted step smoke:2 of workflow.yml"
     else
-        echo "script: not extracted; refusing to boot" >&2
-        exit 2
+        # Extracts until WSR reports, with exactly this error, that the job has no such step.
+        end="error: wsr run: $here/workflow.yml: --print-script names a step beyond the job's last step"
+        steps=0
+        while :; do
+            script=$run/root/script.$((steps + 1)) code=0
+            extract "$job:$((steps + 1))" "$script" 2> "$run/stderr" || code=$?
+            if [ "$code" = 1 ] && [ "$steps" -gt 0 ] && [ ! -s "$script" ] &&
+                [ "$(cat "$run/stderr")" = "$end" ]; then
+                rm "$script"
+                break
+            fi
+            cat "$run/stderr" >&2
+            [ "$code" = 0 ] && [ -s "$script" ] || not_extracted
+            [ "$steps" -lt "$steps_max" ] || { echo "job: more than $steps_max steps" >&2; not_extracted; }
+            steps=$((steps + 1))
+        done
+        echo "script: extracted all $steps steps of job $job of workflow.yml"
+        guest="job $steps"
     fi
-    chmod 0444 "$run/root/script"
+    chmod 0444 "$run/root/script"*
 fi
 for c in init child; do
     zig cc -target aarch64-linux-musl -static -Os -o "$run/root/$c" "$here/$c.c"
@@ -109,8 +139,8 @@ if [ "$status" = 0 ] || [ "$status" = 124 ]; then
         status=1
     fi
 fi
-if [ "$status" = 0 ] && [ "$mode" = overflow ]; then
-    # PID 1 must see the bounded capture exceed its limit and send no frame.
+if [ "$status" = 0 ] && { [ "$mode" = overflow ] || [ "$mode" = job-overflow ]; }; then
+    # PID 1 must see the bounded capture exceed its limit and send no frame, not even for earlier steps.
     if grep -q 'wsr guest smoke: output over bound' "$run/console.log" && [ ! -s "$run/result.bin" ]; then
         echo "console: guest refused output over bound; no frame"
     else
@@ -118,8 +148,28 @@ if [ "$status" = 0 ] && [ "$mode" = overflow ]; then
         status=1
     fi
 fi
+# verify_job CODE...: splits the untrusted stream by each frame's length fields and has WSR check each
+# frame alone. There must be exactly one frame per expected exit code.
+verify_job() {
+    size=$(($(wc -c < "$run/result.bin"))) at=0 frames=0
+    for want in "$@"; do
+        frames=$((frames + 1)) len=
+        # shellcheck disable=SC2046 # Splits the header's decimal bytes.
+        set -- $(tail -c "+$((at + 1))" "$run/result.bin" | head -c 13 | od -An -v -tu1)
+        [ $# != 13 ] || len=$((13 + (($6 << 24) | ($7 << 16) | ($8 << 8) | $9) +
+            ((${10} << 24) | (${11} << 16) | (${12} << 8) | ${13})))
+        if [ -z "$len" ] || [ "$len" -gt $((size - at)) ]; then
+            echo "job stream: frame $frames missing or truncated" >&2
+            return 1
+        fi
+        tail -c "+$((at + 1))" "$run/result.bin" | head -c "$len" > "$run/frame.bin"
+        "$root/target/debug/wsr" verify-guest-result --expect-exit "$want" < "$run/frame.bin" || return 1
+        at=$((at + len))
+    done
+    [ "$at" = "$size" ] || { echo "job stream: bytes after the last expected frame" >&2; return 1; }
+}
 if [ "$status" = 0 ]; then
-    # Each fixture declares a fixed code; overflow sends no frame, so it must still be refused as malformed.
+    # Each fixture declares a fixed code; the overflows send no frame, so they must still be refused as malformed.
     case $mode in
         ok | credentials | descriptors) set -- --expect-exit 0 ;;
         fail) set -- --expect-exit 1 ;;
@@ -128,7 +178,11 @@ if [ "$status" = 0 ]; then
         workflow) set -- --expect-exit 29 ;;
         *) set -- ;;
     esac
-    "$root/target/debug/wsr" verify-guest-result "$@" < "$run/result.bin" || {
+    case $mode in
+        job) verify_job 0 29 ;;
+        job-pass) verify_job 0 0 ;;
+        *) "$root/target/debug/wsr" verify-guest-result "$@" < "$run/result.bin" ;;
+    esac || {
         status=$?
         echo "guest result: refused"
     }
@@ -136,13 +190,19 @@ fi
 # Independent expected frames: header, stdout, then stderr. Mixed has distinct binary logs; credentials
 # has only the marker the child prints after verifying its dropped credentials; descriptors has the
 # markers the child writes to stdout and stderr only after finding descriptors 3 through 1023 closed;
-# shell and workflow have what their scripts print before a failing command stops them.
+# shell and workflow have what their scripts print before a failing command stops them; the job modes
+# have one frame per started step.
 case $mode in
     mixed) frame='WSR\001\045\000\000\000\007\000\000\000\007\000\377out\n\200\376\000err\r\n' ;;
     credentials) frame='WSR\001\000\000\000\000\045\000\000\000\000wsr guest smoke: credentials dropped\n' ;;
     descriptors) frame='WSR\001\000\000\000\000\044\000\000\000\035wsr guest smoke: descriptors closed\nwsr guest smoke: stderr open\n' ;;
     shell) frame='WSR\001\053\000\000\000\070\000\000\000\016shell 42\nLinux aarch64 65534:65534\nPATH=/bin HOME=unset\nscript stderr\n' ;;
     workflow) frame='WSR\001\035\000\000\000\046\000\000\000\020step two: total 21\nfrom Linux aarch64\nstep two stderr\n' ;;
+    job)
+        frame='WSR\001\000\000\000\000\023\000\000\000\000step one uid 65534\n'
+        frame=$frame'WSR\001\035\000\000\000\046\000\000\000\020step two: total 21\nfrom Linux aarch64\nstep two stderr\n'
+        ;;
+    job-pass) frame='WSR\001\000\000\000\000\013\000\000\000\000first kept\nWSR\001\000\000\000\000\000\000\000\000\013last unset\n' ;;
     *) frame= ;;
 esac
 if [ "$status" = 0 ] && [ -n "$frame" ]; then

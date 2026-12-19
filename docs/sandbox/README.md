@@ -57,7 +57,7 @@ normal exit and encodes code and raw logs as one frame on a dedicated virtio con
 passes no code and must still be refused as malformed. Privilege drop or exec failure, abnormal exit,
 capture or console setup errors and overflow send no frame, which the host refuses. No network,
 share, disk, input or host workload; a 20 s watchdog, output bounds and a teardown check
-apply. `test.sh` covers ok, failing, hanging, mixed, credentials, descriptors, shell, workflow and overflow
+apply. `test.sh` covers ok, failing, hanging, mixed, credentials, descriptors, shell, workflow, job and overflow
 guests, corrupted kernel and userland copies, a missing userland and failed or empty script extraction
 refused before boot, refused `prepare`
 overrides and cache reuse without a download. Mixed compares the exact frame
@@ -75,7 +75,7 @@ shell and `bash` are not covered. The environment is only `PATH=/bin`, not PID 1
 BusyBox from Alpine's versioned 3.25.1 aarch64 minirootfs. `prepare` checks the archive's pinned
 SHA-256; when the pin was chosen, it matched Alpine's published digest and the detached signature
 verified against Natanael Copa's release key (fingerprint `0482D84022F52DF1C4E7CD43293ACD0907D9495A`).
-Scripts do not recheck the signature. Only `shell` and `workflow` modes need the
+Scripts do not recheck the signature. Only `shell`, `workflow` and the job modes need the
 archive: they recheck the digest, then add just `busybox`, its musl loader and the `sh` link to the initramfs, so other commands run as
 `busybox NAME`. Nothing from it runs on the host. The exact frame shows expansion, arithmetic, a
 pipeline, `Linux aarch64`, uid and gid 65534, separate stderr, and `-e` stopping the script with exit
@@ -85,9 +85,19 @@ pipeline, `Linux aarch64`, uid and gid 65534, separate stderr, and `-e` stopping
 --check-linux --linux-arch arm64 --print-script smoke:2` extracts it from the committed
 [workflow](../../tools/guest-smoke/workflow.yml). It refuses before building or booting if WSR fails or
 prints nothing. The exact frame has the second step's output and its exit 29, not its sibling steps'.
-Exactly one fixed step of one fixed workflow runs: no other workflow, job or step can be chosen, and
-the rest of the job does not run. `wsr run` itself still executes nothing. This is a developer smoke on
-ARM64 macOS, not isolation evidence, Linux-host support or GitHub compatibility.
+This mode runs exactly that one step, not the rest of its job.
+
+`job`, `job-pass` and `job-overflow` run every step of one fixed job of that workflow, in order in one boot
+until a step exits nonzero. The host extracts steps the same way until WSR reports no further step; any other
+failure, an empty script or over 8 steps is refused before boot. PID 1 runs each script as a fresh `/bin/sh
+-e` child with the same privilege drop, limits and fresh capture files, then sends one frame per started step.
+If any step cannot be started or captured, exits abnormally or overflows, it sends nothing at all. The host
+splits the stream by length fields, checks each frame's exit code and compares every byte. `job` stops at the
+second step's exit 29, so the third sends nothing; `job-pass` runs to its last step; `job-overflow` loses its
+first step's frame too. Refusal of altered job streams has no automated test yet. Steps share no workspace,
+environment or outputs, and background processes a step leaves are not stopped before the next step, which has
+the same uid. No other workflow, job or step can be chosen, and `wsr run` itself still executes nothing. This
+is a developer smoke on ARM64 macOS, not isolation evidence, Linux-host support or GitHub compatibility.
 
 The smoke needs `zig`, a prior `cargo build --locked -p wsr` and, for preparation only, `curl` and `zstd`;
 scratch, caches, the kernel and the userland stay in `target/`.

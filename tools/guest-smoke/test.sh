@@ -69,6 +69,39 @@ stdout bytes: 38
 stderr bytes: 16
 frame: exact expected bytes
 $gone"
+# Job modes run a whole job in one boot: smoke stops at step two, so step three sends nothing.
+job_boot() {
+    printf '%s\n' "kernel sha256: verified" "userland sha256: verified" \
+        "script: extracted all $2 steps of job $1 of workflow.yml" "vm state: stopped" \
+        "console: kernel ran /init and it started"
+}
+expect job 0 "$(job_boot smoke 3)
+guest result: valid experimental frame
+exit code: 0
+stdout bytes: 19
+stderr bytes: 0
+guest result: valid experimental frame
+exit code: 29
+stdout bytes: 38
+stderr bytes: 16
+frame: exact expected bytes
+$gone"
+expect job-pass 0 "$(job_boot passing 2)
+guest result: valid experimental frame
+exit code: 0
+stdout bytes: 11
+stderr bytes: 0
+guest result: valid experimental frame
+exit code: 0
+stdout bytes: 0
+stderr bytes: 11
+frame: exact expected bytes
+$gone"
+# A later step's capture error withholds the finished first step's frame too.
+expect job-overflow 1 "$(job_boot overflow 2)
+console: guest refused output over bound; no frame
+guest result: refused
+$gone"
 expect overflow 1 "kernel sha256: verified
 vm state: stopped
 console: kernel ran /init and it started
@@ -151,7 +184,7 @@ else
     printf 'FAIL: missing userland exit %s\n%s\n' "$code" "$out"
     status=1
 fi
-# Workflow mode must refuse a failed or empty extraction before anything is built or booted. Its
+# Workflow and job modes must refuse a failed or empty extraction before anything is built or booted. The
 # workflow has no override, so these run a scratch copy of the harness; zig and swiftc only record.
 tree=$scratch/tree
 setup mkdir -p "$tree/tools" "$tree/target/debug" "$tree/target/guest-smoke"
@@ -162,9 +195,9 @@ for tool in zig swiftc; do
         { echo "FAIL: setup: $tool recorder"; exit 1; }
     setup chmod +x "$scratch/bin/$tool"
 done
-# refuses NAME REASON: REASON must appear on stderr, so a refusal for another cause does not pass.
+# refuses NAME REASON [MODE]: REASON must appear on stderr, so a refusal for another cause does not pass.
 refuses() {
-    out=$(PATH="$scratch/bin:$PATH" "$tree/tools/guest-smoke/run.sh" workflow 2>"$scratch/stderr")
+    out=$(PATH="$scratch/bin:$PATH" "$tree/tools/guest-smoke/run.sh" "${3:-workflow}" 2>"$scratch/stderr")
     code=$?
     if [ "$code" = 2 ] && [ "$out" = "kernel sha256: verified
 userland sha256: verified" ] && grep -qF -e "$2" "$scratch/stderr" && [ ! -e "$scratch/built" ] &&
@@ -185,4 +218,13 @@ setup chmod +x "$tree/target/debug/wsr"
 refuses "failed extraction with output" "stand-in failed"
 printf '#!/bin/sh\necho "stand-in empty" >&2\n' > "$tree/target/debug/wsr"
 refuses "empty extracted script" "stand-in empty"
+# later NAME REASON COMMANDS: step one extracts, then every later step's extraction runs COMMANDS.
+later() {
+    printf '#!/bin/sh\ncase "$*" in *:1) echo "echo one" ;; *) %s ;; esac\n' "$3" > "$tree/target/debug/wsr"
+    refuses "$1" "$2" job
+}
+later "job: failed later extraction" "stand-in failed" 'echo "echo partial"; echo "stand-in failed" >&2; exit 1'
+later "job: silent failed later extraction" "stand-in silent" 'echo "stand-in silent" >&2; exit 1'
+later "job: empty later script" "stand-in empty" 'echo "stand-in empty" >&2'
+later "job: more steps than the bound" "job: more than 8 steps" 'echo "echo more"'
 exit $status

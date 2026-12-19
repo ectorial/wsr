@@ -321,6 +321,11 @@ for delivery gates.
   differ from every other fixture (December 18, 2026: red while the mode was unknown, green after);
   a workflow WSR refuses, a failing extraction with output and an empty script are refused before any
   build or boot. Only that step runs, and `wsr run` itself executes nothing.
+  The job modes run all steps of one of that workflow's three fixed jobs in one boot, stopping at the first
+  nonzero exit, with one frame per started step. Exact streams show exits 0 then 29 with no third frame, and
+  a job that runs to its end; an overflow in step two withholds step one's frame. Failed, empty or
+  more than 8 extractions are refused before boot (December 19, 2026: red
+  while the modes were unknown, green after). The host's refusal of altered streams has no automated test yet. Steps share no state; leftover processes are not stopped.
   A local fault injection with an invalid `PR_SET_NO_NEW_PRIVS` value confirmed child failure, an empty frame file, CLI refusal and clean
   shutdown. Other setup, exec and capture failures remain untested. Developer evidence only: no CI,
   arbitrary workload, job or workflow execution, grant enforcement or isolation evidence.
