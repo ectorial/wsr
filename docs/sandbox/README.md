@@ -94,7 +94,8 @@ failure, an empty script or over 8 steps is refused before boot. PID 1 runs each
 If any step cannot be started or captured, exits abnormally or overflows, it sends nothing at all. The host
 splits the stream by length fields, checks each frame's exit code and compares every byte. `job` stops at the
 second step's exit 29, so the third sends nothing; `job-pass` runs to its last step; `job-overflow` loses its
-first step's frame too. Refusal of altered job streams has no automated test yet. Steps share no workspace,
+first step's frame too. The host's refusal of a missing or truncated frame, an extra frame, a trailing byte and a changed byte is
+tested only against a stand-in VM that returns a chosen stream, not a real guest. Steps share no workspace,
 environment or outputs, and background processes a step leaves are not stopped before the next step, which has
 the same uid. No other workflow, job or step can be chosen, and `wsr run` itself still executes nothing. This
 is a developer smoke on ARM64 macOS, not isolation evidence, Linux-host support or GitHub compatibility.

@@ -227,4 +227,38 @@ later "job: failed later extraction" "stand-in failed" 'echo "echo partial"; ech
 later "job: silent failed later extraction" "stand-in silent" 'echo "stand-in silent" >&2; exit 1'
 later "job: empty later script" "stand-in empty" 'echo "stand-in empty" >&2'
 later "job: more steps than the bound" "job: more than 8 steps" 'echo "echo more"'
+# The host must refuse any job stream but the exact one. Stand-in tools replace the build and the VM, which
+# returns a chosen stream; the first case proves that they pass the right one.
+setup ln -sf "$smoke/../debug/wsr" "$tree/target/debug/wsr"
+setup cp "$here/workflow.yml" "$tree/tools/guest-smoke/workflow.yml"
+# shellcheck disable=SC2016 # The stand-in expands these, not this script.
+{ printf '#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\ncp "%s/vm" "$2"\n' "$scratch" > "$scratch/bin/zig" &&
+    cp "$scratch/bin/zig" "$scratch/bin/swiftc" &&
+    cat > "$scratch/vm" << EOF; } || { echo "FAIL: setup: stand-in build and VM"; exit 1; }
+#!/bin/sh
+printf 'Run /init as init process\nwsr guest smoke: init started\n' > "\$3/console.log"
+cp "$scratch/stream" "\$3/result.bin"
+EOF
+setup chmod +x "$scratch/vm"
+# stream NAME CODE REASON BYTES: BYTES is a printf format; REASON must appear in the output.
+stream() {
+    # shellcheck disable=SC2059 # The fixed frames are the format: their escapes are the bytes.
+    setup printf "$4" > "$scratch/stream"
+    out=$(PATH="$scratch/bin:$PATH" "$tree/tools/guest-smoke/run.sh" job 2>&1)
+    code=$?
+    if [ "$code" = "$2" ] && printf '%s\n' "$out" | grep -qxF -e "$3"; then
+        echo "ok: job stream $1"
+    else
+        printf 'FAIL: job stream %s exit %s\n%s\n' "$1" "$code" "$out"
+        status=1
+    fi
+}
+one='WSR\001\000\000\000\000\023\000\000\000\000step one uid 65534\n'
+two='WSR\001\035\000\000\000\046\000\000\000\020step two: total 21\nfrom Linux aarch64\nstep two stderr\n'
+stream exact 0 "frame: exact expected bytes" "$one$two"
+stream "missing a frame" 1 "job stream: frame 2 missing or truncated" "$one"
+stream "missing its last byte" 1 "job stream: frame 2 missing or truncated" "$one${two%??}"
+stream "with an extra frame" 1 "job stream: bytes after the last expected frame" "$one$two$one"
+stream "with a trailing byte" 1 "job stream: bytes after the last expected frame" "$one${two}x"
+stream "with a changed byte" 1 "frame: differs from the expected bytes" "$one${two%??}x"
 exit $status
