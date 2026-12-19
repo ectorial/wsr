@@ -6,6 +6,9 @@
   pinned SHA-256 digests of the archive and kernel. Boots reuse it offline, recheck it each time and
   never use Docker Desktop. The guest root is now an initramfs that PID 1 remounts read-only.
   This is a developer smoke, not isolation or workflow execution.
+- The smoke's child now starts with only stdin, stdout and stderr: the forked child closes every other
+  descriptor with Linux `close_range` before exec, and any failure sends no result. A new
+  `descriptors` fixture plants a leaked high descriptor and checks that the child cannot see it.
 
 ### Plan literal steps for arm64 Linux runners
 
