@@ -387,3 +387,16 @@ fn plan_sha256_must_be_lowercase_hex_and_needs_check_plan() {
         );
     }
 }
+
+#[test]
+fn check_plan_refuses_an_arm64_literal_plan_before_reading_stdin() {
+    let flow = FLOW.replace("ubuntu-24.04", "ubuntu-24.04-arm");
+    let arm64 = ["--check-linux", "--linux-arch", "arm64"];
+    let output = run_flow(&flow, &[&CHECK[..], &arm64[..]].concat(), "secret");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "error: wsr run: --check-plan cannot verify --linux-arch arm64 because plan schemas record no target architecture\n"
+    );
+}

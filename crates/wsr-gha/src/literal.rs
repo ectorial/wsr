@@ -9,7 +9,8 @@ use serde::Deserialize;
 use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 /// A decoded workflow with only unconfigured `push` and `workflow_dispatch` triggers, which are
-/// validated and dropped, of one or more `ubuntu-24.04` jobs, each of one or more literal
+/// validated and dropped. All jobs use `ubuntu-24.04` or all use `ubuntu-24.04-arm`, depending on
+/// the decoder entry point. Each of the one or more jobs has one or more literal
 /// run steps whose shell is `sh` by step or exact workflow or job `defaults: {run: {shell: sh}}`,
 /// optional `needs`, optional positive integer `timeout-minutes`, optional literal display
 /// `name`s and optional empty workflow and job `permissions: {}`, which are validated and dropped
@@ -293,6 +294,17 @@ fn is_literal(text: &str) -> bool {
 /// Decode `raw` into a [`LiteralPlan`], or None for any other shape in any job. Callers inspect the
 /// same bytes first; the decode error is discarded so no source text can be echoed.
 pub fn literal_plan(raw: &[u8]) -> Option<LiteralPlan> {
+    decode(raw, "ubuntu-24.04")
+}
+
+/// [`literal_plan`] with exact scalar `runs-on: ubuntu-24.04-arm` in place of `ubuntu-24.04` on
+/// every job. The caller must have declared the arm64 target; nothing detects or emulates it.
+pub fn literal_plan_arm64(raw: &[u8]) -> Option<LiteralPlan> {
+    decode(raw, "ubuntu-24.04-arm")
+}
+
+// Only the two fixed labels above reach `runner`; no caller-supplied label is accepted.
+fn decode(raw: &[u8], runner: &'static str) -> Option<LiteralPlan> {
     let workflow: Workflow = serde_yaml::from_slice(raw).ok()?;
     let inherited = workflow.defaults.is_some();
     let timeouts = (workflow.jobs.iter())
@@ -300,19 +312,19 @@ pub fn literal_plan(raw: &[u8]) -> Option<LiteralPlan> {
         .map(|(id, minutes)| (id, Duration::from_secs(u64::from(minutes.get()) * 60)))
         .collect();
     let jobs: BTreeMap<_, _> = (workflow.jobs.into_iter())
-        .map(|(id, job)| Some((id, scripts(job, inherited)?)))
+        .map(|(id, job)| Some((id, scripts(job, inherited, runner)?)))
         .collect::<Option<_>>()?;
     (!jobs.is_empty()).then_some(LiteralPlan { jobs, timeouts })
 }
 
-fn scripts(job: Job, inherited: bool) -> Option<Vec<String>> {
+fn scripts(job: Job, inherited: bool, runner: &str) -> Option<Vec<String>> {
     // Every declared shell is already sh; each step still needs one by step or defaults.
     let inherited = inherited || job.defaults.is_some();
     let scripts: Vec<String> = (job.steps.into_iter())
         .map(|step| (inherited || step.shell.is_some()).then_some(step.run))
         .collect::<Option<_>>()?;
     let valid = !scripts.is_empty() && scripts.iter().all(|script| is_literal(script));
-    (job.runner == "ubuntu-24.04" && valid).then_some(scripts)
+    (job.runner == runner && valid).then_some(scripts)
 }
 
 #[cfg(test)]
@@ -339,6 +351,25 @@ mod tests {
         );
         for run in ["\" \"", "\"a\\0\"", "echo ${{ x }}"] {
             assert!(literal_plan(source(run).as_bytes()).is_none(), "{run}");
+        }
+    }
+
+    #[test]
+    fn arm64_entry_accepts_only_exact_arm_runners_on_every_job() {
+        let arm = source("echo a").replace("ubuntu-24.04", "ubuntu-24.04-arm");
+        assert!(literal_plan(arm.as_bytes()).is_none());
+        assert!(literal_plan_arm64(source("echo a").as_bytes()).is_none());
+        let plan = literal_plan_arm64(arm.as_bytes()).unwrap();
+        assert_eq!(plan.jobs["a"], vec!["echo a"]);
+        let job = "  b:\n    runs-on: RUNNER\n    steps:\n      - shell: sh\n        run: echo b\n";
+        for runner in [
+            "ubuntu-24.04",
+            "ubuntu-22.04-arm",
+            "[ubuntu-24.04-arm]",
+            "${{ x }}",
+        ] {
+            let mixed = arm.clone() + &job.replace("RUNNER", runner);
+            assert!(literal_plan_arm64(mixed.as_bytes()).is_none(), "{runner}");
         }
     }
 

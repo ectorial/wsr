@@ -25,7 +25,7 @@ mod step_inputs;
 mod strategy;
 use diagnostic::Fields;
 pub use diagnostic::{Category, Error};
-pub use literal::{LiteralPlan, literal_plan};
+pub use literal::{LiteralPlan, literal_plan, literal_plan_arm64};
 use needs::Needs;
 
 #[derive(Deserialize)]

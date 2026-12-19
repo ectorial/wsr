@@ -2457,3 +2457,57 @@ fn dry_run_literal_plan_refuses_null_blank_nul_and_dynamic_names_at_every_level(
         }
     }
 }
+
+#[test]
+fn dry_run_literal_plan_accepts_exact_arm64_runners_only_with_explicit_linux_arch() {
+    let dir = tempfile::tempdir().unwrap();
+    let arm = (literal_workflow("touch ran-marker")
+        + "  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - shell: sh\n        run: echo private-marker\n")
+        .replace("ubuntu-24.04", "ubuntu-24.04-arm");
+    let run = |source: &str, extra: &[&str]| {
+        fs::write(dir.path().join("flow.yml"), source).unwrap();
+        let args = [&["run", "flow.yml", "--dry-run", "--literal-plan"], extra].concat();
+        invoke(&args, dir.path())
+    };
+    let arm64 = ["--check-linux", "--linux-arch", "arm64"];
+    let output = run(&arm, &[&arm64[..], &["--job", "only"]].concat());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Static dependencies only (no execution, condition evaluation, matrix expansion or call resolution)\nLinux runner check: static arm64 labels only (ubuntu-24.04-arm, ubuntu-22.04-arm); target architecture declared by --linux-arch, not detected; no CPU, image, VM, emulation or execution guarantee\nLiteral plan: shell sh, script bytes by job in dependency order; private plan only, scripts not shown; nothing runs\n  only: 1: 16\nonly: needs []\n"
+    );
+    assert!(!dir.path().join("ran-marker").exists());
+    // Defaults and x64 keep the strict ubuntu-24.04 subset.
+    for extra in [&arm64[..1], &["--check-linux", "--linux-arch", "x64"]] {
+        let x64 = run(&arm.replace("-arm", ""), extra);
+        assert_eq!(x64.status.code(), Some(0), "{x64:?}");
+    }
+    let rule = format!("error: wsr run: flow.yml: {LITERAL_RULE}\n");
+    for extra in [
+        &[][..],
+        &arm64[..1],
+        &["--check-linux", "--linux-arch", "x64"],
+    ] {
+        assert_eq!(String::from_utf8(run(&arm, extra).stderr).unwrap(), rule);
+    }
+    // Arm64 needs the exact scalar on every job, including an unselected one.
+    let arm_rule = rule.replace("ubuntu-24.04 jobs", "ubuntu-24.04-arm jobs");
+    let refused = [
+        arm.replacen("ubuntu-24.04-arm", "ubuntu-24.04", 1),
+        arm.replacen("ubuntu-24.04-arm", "ubuntu-22.04-arm", 1),
+        arm.replacen("ubuntu-24.04-arm", "[ubuntu-24.04-arm]", 1),
+        arm.replacen("ubuntu-24.04-arm", "ubuntu-latest", 1),
+        arm.replacen("ubuntu-24.04-arm", "${{ private-marker }}", 1),
+    ];
+    for source in refused {
+        let output = run(&source, &[&arm64[..], &["--job", "other"]].concat());
+        assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
+        assert!(output.stdout.is_empty(), "{source}");
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            arm_rule,
+            "{source}"
+        );
+    }
+}

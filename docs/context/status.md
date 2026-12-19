@@ -246,6 +246,12 @@ for delivery gates.
   exact, changed, missing and extra `@0.2.0` timeouts, `@0.1.0` refusal of declared timeouts, invalid
   input, usage, no echo and no execution. No provider is loaded and plan origin is not checked;
   Gate 1b remains unmet.
+- [x] Opt-in `run --dry-run --literal-plan --check-linux --linux-arch arm64` decodes the same private
+  plan with exact scalar `ubuntu-24.04-arm` on every job through a separate fixed-label entry sharing
+  the decoder. CLI and unit tests cover acceptance with `--job`, unchanged default and x64 subsets,
+  refusal of mixed unselected, other arm, list, unknown and dynamic runners with a fixed message, no
+  script echo, no execution, and `--check-plan` refusal before stdin (schemas record no
+  architecture). Declared label only: no arm64 CPU, VM or execution evidence.
 - [x] Opt-in `--plan-sha256 HEX` with `--check-plan` compares the SHA-256 of the exact bounded stdin
   bytes before decoding, then still requires plan equality. CLI tests cover a matching pin, changed
   whitespace, invalid JSON, size-limit precedence, a matching digest of an unequal plan, the source
