@@ -1809,7 +1809,10 @@ const SOURCE_RULE: &str = "--source-sha256 must be 64 lowercase hexadecimal char
 
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest as _, Sha256};
-    format!("{:x}", Sha256::digest(bytes))
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 #[test]

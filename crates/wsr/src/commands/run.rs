@@ -326,7 +326,7 @@ fn check_plan(plan: &wsr_engine::ShellPlan, pin: Option<&str>) -> anyhow::Result
     if let Some(pin) = pin {
         use sha2::{Digest as _, Sha256};
         anyhow::ensure!(
-            format!("{:x}", Sha256::digest(&bytes)) == pin,
+            super::hex(&Sha256::digest(&bytes)) == pin,
             "SHA-256 of stdin does not match --plan-sha256"
         );
     }
