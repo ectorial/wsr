@@ -204,12 +204,19 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
                 "wsr run: {error}"
             )))
         })?;
+        // The one script --print-script selects, copied before its job moves; None is an absent job.
+        let mut printed: Option<Option<String>> = None;
         // Previewed jobs move into the engine plan in FIFO order; any refusal fails closed.
         let literal = match plan {
             Some(mut plan) => {
                 let jobs = order.jobs.iter().map(|&index| {
                     let job = &summary.jobs[index];
                     let scripts = plan.take_scripts(&job.id).unwrap_or_default();
+                    if let Some((id, step)) = &args.print_script {
+                        if *id == job.id {
+                            printed = Some(scripts.get(step.get() as usize - 1).cloned());
+                        }
+                    }
                     (
                         job.id.clone(),
                         job.needs.clone(),
@@ -300,6 +307,13 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
             let schema = check_plan(plan, args.plan_sha256.as_deref())
                 .map_err(|error| fail(anyhow::anyhow!("--check-plan: {error}")))?;
             checked = Some(schema);
+        }
+        // After every check; the script replaces the preview and is never escaped.
+        if args.print_script.is_some() {
+            return printed
+                .ok_or("names a job that is not in the literal plan")
+                .and_then(|step| step.ok_or("names a step beyond the job's last step"))
+                .map_err(|reason| fail(anyhow::anyhow!("--print-script {reason}")));
         }
         preview(summary, &args, order, literal, checked)
     })

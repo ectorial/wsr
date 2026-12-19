@@ -400,3 +400,147 @@ fn check_plan_refuses_an_arm64_literal_plan_before_reading_stdin() {
         "error: wsr run: --check-plan cannot verify --linux-arch arm64 because plan schemas record no target architecture\n"
     );
 }
+
+const PRINT: [&str; 3] = ["--dry-run", "--literal-plan", "--print-script"];
+// Only the first script ends in a newline; the quoted one decodes to a raw ESC byte.
+const SCRIPTS: &str = r#"
+on: push
+defaults: {run: {shell: sh}}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          touch "a b"
+
+            printf '%s\n' "$HOME" 'é'
+      - run: |-
+          touch two
+          touch three
+  test:
+    runs-on: ubuntu-24.04
+    needs: build
+    timeout-minutes: 9
+    steps: [{run: "touch \e[0m"}]
+"#;
+
+/// Refusals never write a byte to stdout; the exact message proves nothing is echoed.
+fn assert_not_printed(flow: &str, args: &[&str], input: &str, message: &str) {
+    let output = run_flow(flow, &[&PRINT, args].concat(), input);
+    assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+    assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
+    let expected = format!("error: wsr run: flow.yml: {message}\n");
+    assert_eq!(String::from_utf8_lossy(&output.stderr), expected);
+}
+
+#[test]
+fn print_script_writes_only_the_exact_bytes_of_the_selected_step() {
+    let arm64 = SCRIPTS.replace("ubuntu-24.04", "ubuntu-24.04-arm");
+    let arm64_flags: &[&str] = &["--check-linux", "--linux-arch", "arm64"];
+    let x64_flags: &[&str] = &["--check-linux", "--check-shells", "--max-job-minutes", "9"];
+    let scripts = [
+        (
+            "build:1",
+            "touch \"a b\"\n\n  printf '%s\\n' \"$HOME\" 'é'\n",
+        ),
+        ("build:2", "touch two\ntouch three"),
+        ("test:1", "touch \u{1b}[0m"),
+    ];
+    for (selector, script) in scripts {
+        for (flow, flags) in [
+            (SCRIPTS, &[][..]),
+            (SCRIPTS, x64_flags),
+            (&arm64, arm64_flags),
+        ] {
+            let output = run_flow(flow, &[&PRINT[..], &[selector], flags].concat(), "");
+            assert_eq!(output.status.code(), Some(0), "{selector}: {output:?}");
+            assert_eq!(output.stdout, script.as_bytes(), "{selector}: {output:?}");
+            assert!(output.stderr.is_empty(), "{output:?}");
+        }
+    }
+}
+
+#[test]
+fn print_script_refuses_absent_jobs_and_steps() {
+    for selector in ["deploy:1", "Build:1", " build:1"] {
+        let message = "--print-script names a job that is not in the literal plan";
+        assert_not_printed(SCRIPTS, &[selector], "", message);
+    }
+    for selector in ["build:3", "test:2", "build:4294967295"] {
+        let message = "--print-script names a step beyond the job's last step";
+        assert_not_printed(SCRIPTS, &[selector], "", message);
+    }
+}
+
+#[test]
+fn print_script_writes_nothing_when_the_plan_or_a_requested_check_fails() {
+    // An unsupported field in another job still rejects the whole file.
+    let outside = SCRIPTS.replace("needs: build", "needs: build\n    env: {A: b}");
+    let output = run_flow(&outside, &[&PRINT, &["build:1"][..]].concat(), "");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let rule = "error: wsr run: flow.yml: --literal-plan accepts only ";
+    assert!(stderr.starts_with(rule), "{stderr}");
+    assert!(!stderr.contains("touch"), "{stderr}");
+
+    // Checks cover every job, not only the printed one.
+    let timeout = "every selected job must declare a timeout within --max-job-minutes";
+    assert_not_printed(SCRIPTS, &["build:1", LIMIT, "8"], "", timeout);
+    let zeros = "0".repeat(64);
+    let pin = "SHA-256 of the workflow file does not match --source-sha256";
+    assert_not_printed(SCRIPTS, &["build:1", "--source-sha256", &zeros], "", pin);
+    let mismatch = format!("--check-plan: {MISMATCH}");
+    let args = ["build:1", "--check-plan"];
+    let one = r#"["wsr:plan/sh@0.2.0",[["build",[],["touch two"],5]]]"#;
+    assert_not_printed(SCRIPTS, &args, one, &mismatch);
+}
+
+#[test]
+fn print_script_composes_with_an_equal_check_plan() {
+    let args = [&PRINT[..], &["test:2", "--check-plan"]].concat();
+    let input = plan(&[BUILD, LINT, TEST]);
+    let flow = FLOW.split("  slow:").next().unwrap();
+    let output = run_flow(flow, &args, &input);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(output.stdout, b"touch two");
+}
+
+#[test]
+fn print_script_usage_errors_write_nothing_to_stdout() {
+    let selectors = [
+        "",
+        "build",
+        ":1",
+        "build:",
+        "build:0",
+        "build:+1",
+        "build:-1",
+        "build: 1",
+        "build:0x1",
+        "build:1:1",
+        "build:4294967296",
+    ];
+    let mut cases: Vec<Vec<&str>> = selectors.map(|s| [&PRINT[..], &[s]].concat()).to_vec();
+    cases.push(vec!["--dry-run", "--print-script", "build:1"]);
+    cases.push(vec!["--literal-plan", "--print-script", "build:1"]);
+    let shaping: [&[&str]; 7] = [
+        &["--job", "build"],
+        &["--layers"],
+        &["--max-parallel", "1"],
+        &["--steps"],
+        &["--timeouts"],
+        &["--longest-chain"],
+        &["--print-script", "build:2"],
+    ];
+    cases.extend(shaping.map(|flags| [&PRINT[..], &["build:1"], flags].concat()));
+    for args in cases {
+        let output = run_flow(SCRIPTS, &args, "");
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains("--print-script"), "{args:?}: {stderr}");
+        assert!(!stderr.contains("unexpected"), "{args:?}: {stderr}");
+    }
+}
