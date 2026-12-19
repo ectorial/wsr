@@ -2,6 +2,7 @@
 // A failed or short write aborts, so a partial log never passes as a normal exit.
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <grp.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +31,17 @@ static int dropped(void) {
     return setgroups(1, &zero) == -1 && errno == EPERM;
 }
 
+// Independently checks that exec left only stdio: every descriptor from 3 to 1023, including the
+// non-CLOEXEC one planted at 1000 in this mode, is closed (EBADF), and stdin reads as empty.
+static int only_stdio(void) {
+    char c;
+    for (int fd = 3; fd < 1024; fd++) {
+        errno = 0;
+        if (fcntl(fd, F_GETFD) != -1 || errno != EBADF) return 0;
+    }
+    return read(0, &c, 1) == 0;
+}
+
 int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "";
     if (strcmp(mode, "ok") == 0) {
@@ -47,6 +59,15 @@ int main(int argc, char **argv) {
             return 3;
         }
         put(1, "wsr guest smoke: credentials dropped\n", 37);
+        return 0;
+    }
+    if (strcmp(mode, "descriptors") == 0) {  // Exact stdout and stderr also prove both still work.
+        if (!only_stdio()) {
+            put(2, "wsr guest smoke: descriptor leaked\n", 35);
+            return 4;
+        }
+        put(1, "wsr guest smoke: descriptors closed\n", 36);
+        put(2, "wsr guest smoke: stderr open\n", 29);
         return 0;
     }
     if (strcmp(mode, "overflow") == 0) {  // PID 1's file size limit must cut this at 4097 bytes.

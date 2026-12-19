@@ -1,5 +1,5 @@
 #!/bin/sh
-# Opt-in ARM64 macOS developer smoke: boots a fixed synthetic Linux guest. MODE: ok|fail|mixed|credentials|overflow|hang.
+# Opt-in ARM64 macOS developer smoke: boots a fixed synthetic Linux guest. MODE: ok|fail|mixed|credentials|descriptors|overflow|hang.
 # "run.sh prepare" fetches the pinned Kata Containers guest kernel once; boots reuse it offline and
 # recheck its SHA-256 each time. Never redistributed; see docs/sandbox/README.md.
 set -eu
@@ -16,7 +16,7 @@ kernel_cache=$cache/kata-$kata-vmlinux-6.18.62-211
 kernel_src=${WSR_GUEST_SMOKE_KERNEL:-$kernel_cache}  # Boots only; the pin still applies.
 vm_service=com.apple.Virtualization.VirtualMachine
 sha() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
-case $mode in ok | fail | mixed | credentials | overflow | hang | prepare) ;; *) echo "usage: run.sh [prepare|ok|fail|mixed|credentials|overflow|hang]" >&2; exit 2 ;; esac
+case $mode in ok | fail | mixed | credentials | descriptors | overflow | hang | prepare) ;; *) echo "usage: run.sh [prepare|ok|fail|mixed|credentials|descriptors|overflow|hang]" >&2; exit 2 ;; esac
 mkdir -p "$cache"
 if [ "$mode" = prepare ]; then
     # Preparation writes only the fixed cache path: refuse an override before any network access.
@@ -77,7 +77,7 @@ fi
 if [ "$status" = 0 ]; then
     # Each fixture declares a fixed code; overflow sends no frame, so it must still be refused as malformed.
     case $mode in
-        ok | credentials) set -- --expect-exit 0 ;;
+        ok | credentials | descriptors) set -- --expect-exit 0 ;;
         fail) set -- --expect-exit 1 ;;
         mixed) set -- --expect-exit 37 ;;
         *) set -- ;;
@@ -88,10 +88,12 @@ if [ "$status" = 0 ]; then
     }
 fi
 # Independent expected frames: header, stdout, then stderr. Mixed has distinct binary logs; credentials
-# has only the marker the child prints after verifying its dropped credentials.
+# has only the marker the child prints after verifying its dropped credentials; descriptors has the
+# markers the child writes to stdout and stderr only after finding descriptors 3 through 1023 closed.
 case $mode in
     mixed) frame='WSR\001\045\000\000\000\007\000\000\000\007\000\377out\n\200\376\000err\r\n' ;;
     credentials) frame='WSR\001\000\000\000\000\045\000\000\000\000wsr guest smoke: credentials dropped\n' ;;
+    descriptors) frame='WSR\001\000\000\000\000\044\000\000\000\035wsr guest smoke: descriptors closed\nwsr guest smoke: stderr open\n' ;;
     *) frame= ;;
 esac
 if [ "$status" = 0 ] && [ -n "$frame" ]; then

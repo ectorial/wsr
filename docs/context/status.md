@@ -303,7 +303,12 @@ for delivery gates.
   Every child runs as uid and gid 65534
   with no supplementary groups and `no_new_privs`; a credentials fixture checks these in the guest,
   gets `EPERM` regaining uid or gid 0 and must send an exact exit-0 marker frame
-  (red as root, green after the drop). A local fault injection with an invalid
+  (red as root, green after the drop). The child also starts with only stdio: after `dup2` the forked child
+  closes descriptors 3 and above with Linux `close_range`, failing closed with no fallback. A
+  descriptors fixture plants a non-CLOEXEC stdout copy at descriptor 1000; the child must see
+  `EBADF` for 3–1023 and empty stdin and send an exact frame with stdout and stderr markers
+  (December 18, 2026: red before `close_range`, its frame refused for a non-zero exit; green
+  after). A local fault injection with an invalid
   `PR_SET_NO_NEW_PRIVS` value confirmed child failure, an empty frame file, CLI refusal and clean
   shutdown. Other setup, exec and capture failures remain untested. Developer evidence only: no CI,
   arbitrary workload, workflow execution, grant enforcement or isolation evidence.

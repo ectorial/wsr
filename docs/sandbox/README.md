@@ -47,18 +47,21 @@ on every boot before it reports its start, hangs or runs a child; otherwise it p
 PID 1 forks and execs the fixed `child` fixture once, with stdin `/dev/null` and separate
 memfd stdout and stderr (4 KiB each; `RLIMIT_FSIZE` stops either past 4097 bytes). Before exec the
 child clears supplementary groups, sets real, effective and saved gid and uid to 65534 and sets
-`no_new_privs`; PID 1 stays root to report and power off. PID 1 waits for its
+`no_new_privs`; after redirecting stdio it closes every descriptor above 2 with Linux `close_range`
+(no fallback; failure sends no frame). PID 1 stays root to report and power off. PID 1 waits for its
 normal exit and encodes code and raw logs as one frame on a dedicated virtio console for
 `wsr verify-guest-result`, with `--expect-exit` set to the fixture's code (0, 1 or 37); overflow
 passes no code and must still be refused as malformed. Privilege drop or exec failure, abnormal exit,
 capture or console setup errors and overflow send no frame, which the host refuses. No network,
 share, disk, input or host workload; a 20 s watchdog, output bounds and a teardown check
-apply. `test.sh` covers ok, failing, hanging, mixed, credentials and overflow guests, a corrupted
+apply. `test.sh` covers ok, failing, hanging, mixed, credentials, descriptors and overflow guests, a corrupted
 kernel copy refused before boot and a refused `prepare` override. Mixed compares the exact frame
 (exit 37, distinct binary stdout and stderr) with independent expected bytes. Overflow checks that an
 8 KiB write is cut at 4097 bytes and refused without a frame; credentials has the child itself check
 every id, empty groups, `no_new_privs` and `EPERM` for regaining uid or gid 0, and must exit 0 with
-an exact marker frame. Evidence of one fixed child, not of isolation.
+an exact marker frame. Descriptors plants a writable non-CLOEXEC stdout copy at descriptor 1000
+before the drop; the child must find descriptors 3–1023 closed (`EBADF`) and empty stdin, then send an
+exact frame with stdout and stderr markers. Evidence of one fixed child, not of isolation.
 It needs `zig`, a prior `cargo build --locked -p wsr` and, for preparation only, `curl` and `zstd`;
 scratch, caches and the kernel stay in `target/`.
 
