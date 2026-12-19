@@ -12,6 +12,15 @@ mod verify_guest_result;
 mod verify_plan;
 mod verify_provider;
 
+/// Lowercase two-digit hex of digest bytes; digest outputs no longer implement `LowerHex`.
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::new(), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    })
+}
+
 fn not_implemented(command: &str) -> anyhow::Result<()> {
     anyhow::bail!("wsr {command}: not implemented yet")
 }
@@ -63,5 +72,25 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
             },
             byte_signature || compiler_abi,
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hex;
+
+    #[test]
+    fn hex_is_lowercase_two_digit_without_separators() {
+        assert_eq!(hex(&[]), "");
+        assert_eq!(hex(&[0x00, 0x01, 0x0a, 0x10, 0xab, 0xff]), "00010a10abff");
+    }
+
+    #[test]
+    fn hex_matches_the_known_sha256_of_abc() {
+        use sha2::{Digest as _, Sha256};
+        assert_eq!(
+            hex(&Sha256::digest(b"abc")),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 }
