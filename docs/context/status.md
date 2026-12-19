@@ -316,10 +316,14 @@ for delivery gates.
   BusyBox from a SHA-256-pinned Alpine 3.25.1 aarch64 minirootfs that `prepare` caches. Its exact
   frame shows a real shell on `Linux aarch64` as 65534 and `-e` stopping at exit 43 (December 18,
   2026: red while PID 1 still ran `child`, green after). A corrupted or missing userland is refused
-  before boot. It is not connected to `wsr run`. A local fault injection with an invalid
-  `PR_SET_NO_NEW_PRIVS` value confirmed child failure, an empty frame file, CLI refusal and clean
+  before boot. A `workflow` mode runs, through that same path, the second of three steps of one committed
+  workflow, as extracted by `wsr run --dry-run --literal-plan --print-script`. Its exact frame and exit 29
+  differ from every other fixture (December 18, 2026: red while the mode was unknown, green after);
+  a workflow WSR refuses, a failing extraction with output and an empty script are refused before any
+  build or boot. Only that step runs, and `wsr run` itself executes nothing.
+  A local fault injection with an invalid `PR_SET_NO_NEW_PRIVS` value confirmed child failure, an empty frame file, CLI refusal and clean
   shutdown. Other setup, exec and capture failures remain untested. Developer evidence only: no CI,
-  arbitrary workload, workflow execution, grant enforcement or isolation evidence.
+  arbitrary workload, job or workflow execution, grant enforcement or isolation evidence.
 - [x] CI/release workflow definitions (their existence is not runtime feature coverage).
 - [x] Documentation distinguishes current scaffold, preserved prototype, accepted design, and proposals.
 

@@ -58,6 +58,17 @@ stdout bytes: 56
 stderr bytes: 14
 frame: exact expected bytes
 $gone"
+expect workflow 0 "kernel sha256: verified
+userland sha256: verified
+script: extracted step smoke:2 of workflow.yml
+vm state: stopped
+console: kernel ran /init and it started
+guest result: valid experimental frame
+exit code: 29
+stdout bytes: 38
+stderr bytes: 16
+frame: exact expected bytes
+$gone"
 expect overflow 1 "kernel sha256: verified
 vm state: stopped
 console: kernel ran /init and it started
@@ -140,4 +151,38 @@ else
     printf 'FAIL: missing userland exit %s\n%s\n' "$code" "$out"
     status=1
 fi
+# Workflow mode must refuse a failed or empty extraction before anything is built or booted. Its
+# workflow has no override, so these run a scratch copy of the harness; zig and swiftc only record.
+tree=$scratch/tree
+setup mkdir -p "$tree/tools" "$tree/target/debug" "$tree/target/guest-smoke"
+setup cp -R "$here" "$tree/tools/guest-smoke"
+setup ln -s "$smoke/cache" "$tree/target/guest-smoke/cache"
+for tool in zig swiftc; do
+    printf '#!/bin/sh\ntouch "%s/built"\nexit 1\n' "$scratch" > "$scratch/bin/$tool" ||
+        { echo "FAIL: setup: $tool recorder"; exit 1; }
+    setup chmod +x "$scratch/bin/$tool"
+done
+# refuses NAME REASON: REASON must appear on stderr, so a refusal for another cause does not pass.
+refuses() {
+    out=$(PATH="$scratch/bin:$PATH" "$tree/tools/guest-smoke/run.sh" workflow 2>"$scratch/stderr")
+    code=$?
+    if [ "$code" = 2 ] && [ "$out" = "kernel sha256: verified
+userland sha256: verified" ] && grep -qF -e "$2" "$scratch/stderr" && [ ! -e "$scratch/built" ] &&
+        [ "$(tail -n 1 "$scratch/stderr")" = "script: not extracted; refusing to boot" ]; then
+        echo "ok: $1"
+    else
+        printf 'FAIL: %s exit %s\n%s\n%s\n' "$1" "$code" "$out" "$(cat "$scratch/stderr")"
+        status=1
+    fi
+}
+# The real wsr refuses an x64 job; stand-ins then fail after printing a script, and print nothing.
+setup ln -s "$smoke/../debug/wsr" "$tree/target/debug/wsr"
+setup sed 's/ubuntu-24.04-arm/ubuntu-24.04/' "$here/workflow.yml" > "$tree/tools/guest-smoke/workflow.yml"
+refuses "workflow refused by wsr" "--literal-plan accepts only"
+setup rm "$tree/target/debug/wsr"
+printf '#!/bin/sh\necho "echo partial"\necho "stand-in failed" >&2\nexit 1\n' > "$tree/target/debug/wsr"
+setup chmod +x "$tree/target/debug/wsr"
+refuses "failed extraction with output" "stand-in failed"
+printf '#!/bin/sh\necho "stand-in empty" >&2\n' > "$tree/target/debug/wsr"
+refuses "empty extracted script" "stand-in empty"
 exit $status
