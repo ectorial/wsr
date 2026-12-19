@@ -21,6 +21,9 @@
 - A new `workflow` mode runs one fixed step of one committed workflow in the guest, using the script
   `wsr run --print-script` extracts, and checks its exact output and exit code. It accepts no other
   workflow, job or step, and runs no whole job. `wsr run` still executes nothing.
+- New `job` modes run every step of one fixed committed job in order in one guest boot, stop at the first
+  failing step and check the exact results. Steps share no workspace, environment or outputs, and
+  processes a step leaves running are not stopped. `wsr run` still executes nothing.
 
 ### Plan literal steps for arm64 Linux runners
 
