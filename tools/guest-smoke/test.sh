@@ -48,6 +48,16 @@ stdout bytes: 36
 stderr bytes: 29
 frame: exact expected bytes
 $gone"
+expect shell 0 "kernel sha256: verified
+userland sha256: verified
+vm state: stopped
+console: kernel ran /init and it started
+guest result: valid experimental frame
+exit code: 43
+stdout bytes: 56
+stderr bytes: 14
+frame: exact expected bytes
+$gone"
 expect overflow 1 "kernel sha256: verified
 vm state: stopped
 console: kernel ran /init and it started
@@ -79,6 +89,24 @@ else
     printf 'FAIL: prepare override exit %s\n%s\n' "$code" "$out"
     status=1
 fi
+out=$(PATH="$scratch/bin:$PATH" WSR_GUEST_SMOKE_USERLAND=$scratch/sentinel "$here/run.sh" prepare 2>&1)
+code=$?
+if [ "$code" = 2 ] && [ "$out" = "prepare: WSR_GUEST_SMOKE_USERLAND is not accepted" ] &&
+    [ "$(cat "$scratch/sentinel")" = sentinel ] && [ ! -e "$scratch/curl-ran" ]; then
+    echo "ok: prepare refuses userland override"
+else
+    printf 'FAIL: prepare userland override exit %s\n%s\n' "$code" "$out"
+    status=1
+fi
+# With both cached files intact, preparing again downloads nothing.
+out=$(PATH="$scratch/bin:$PATH" "$here/run.sh" prepare 2>&1)
+code=$?
+if [ "$code" = 0 ] && [ ! -e "$scratch/curl-ran" ]; then
+    echo "ok: prepare reuses the cache"
+else
+    printf 'FAIL: prepare reuse exit %s\n%s\n' "$code" "$out"
+    status=1
+fi
 # A corrupted copy of the prepared kernel must be refused before anything is built or booted.
 bad=$scratch/corrupt-kernel
 setup cp "$smoke/cache/kata-4.4.0-vmlinux-6.18.62-211" "$bad"
@@ -89,6 +117,27 @@ if [ "$code" = 2 ] && [ "$out" = "kernel sha256: mismatch; refusing to boot" ]; 
     echo "ok: corrupt kernel"
 else
     printf 'FAIL: corrupt kernel exit %s\n%s\n' "$code" "$out"
+    status=1
+fi
+# So must a corrupted copy of the prepared userland, and shell mode must not start without one.
+bad=$scratch/corrupt-userland
+setup cp "$smoke/cache/alpine-minirootfs-3.25.1-aarch64.tar.gz" "$bad"
+setup dd if=/dev/zero of="$bad" bs=1 count=1 seek=4096 conv=notrunc 2>/dev/null
+out=$(WSR_GUEST_SMOKE_USERLAND=$bad "$here/run.sh" shell 2>&1)
+code=$?
+if [ "$code" = 2 ] && [ "$out" = "kernel sha256: verified
+userland sha256: mismatch; refusing to boot" ]; then
+    echo "ok: corrupt userland"
+else
+    printf 'FAIL: corrupt userland exit %s\n%s\n' "$code" "$out"
+    status=1
+fi
+out=$(WSR_GUEST_SMOKE_USERLAND=$scratch/absent "$here/run.sh" shell 2>&1)
+code=$?
+if [ "$code" = 2 ] && [ "$out" = "userland: missing; run tools/guest-smoke/run.sh prepare first" ]; then
+    echo "ok: missing userland"
+else
+    printf 'FAIL: missing userland exit %s\n%s\n' "$code" "$out"
     status=1
 fi
 exit $status

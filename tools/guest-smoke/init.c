@@ -1,7 +1,8 @@
-// Fixed synthetic PID 1 for the guest smoke: runs the fixed /child once, reports its result as one
-// WSR v1 frame on /dev/hvc1, powers off. MODE (after "--" on the kernel command line): ok, fail,
-// mixed, credentials, descriptors, overflow or hang (never reports). Any privilege drop, descriptor
-// close, exec, capture or bound error fails closed: no frame is sent.
+// Fixed synthetic PID 1 for the guest smoke: runs the fixed /child (or, in shell mode,
+// "/bin/sh -e /script") once, reports its result as one WSR v1 frame on /dev/hvc1, powers off.
+// MODE (after "--" on the kernel command line): ok, fail, mixed, credentials, descriptors, shell,
+// overflow or hang (never reports). Any privilege drop, descriptor close, exec, capture or
+// bound error fails closed: no frame is sent.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -38,7 +39,8 @@ static long take(int fd, int len_at, long at) {
 
 enum { NOBODY = 65534 };  // The child's uid and gid; PID 1 itself stays root to power off.
 
-// Runs /child MODE with stdin /dev/null and separate memfd stdout and stderr, as uid and gid NOBODY
+// Runs /child MODE, or the script in shell mode, with stdin /dev/null and separate memfd
+// stdout and stderr, as uid and gid NOBODY
 // with no supplementary groups and no_new_privs, after closing every descriptor above 2 with Linux
 // close_range (no fallback: an error fails closed). Returns the frame length, or -1 on any error.
 static long run(const char *mode) {
@@ -49,6 +51,8 @@ static long run(const char *mode) {
     if (pid < 0) return -1;
     if (pid == 0) {
         char *argv[] = {"child", (char *)mode, NULL};
+        // GitHub Actions' template for an explicit `shell: sh` is `sh -e {0}`. Fixed environment.
+        char *sh_argv[] = {"sh", "-e", "/script", NULL}, *sh_env[] = {"PATH=/bin", NULL};
         // Caps each memfd at LOG_MAX + 1 bytes, enough for the size check below to see overflow.
         struct rlimit fsize = {LOG_MAX + 1, LOG_MAX + 1};
         // Adversarial fixture: plants a writable non-CLOEXEC copy of stdout at a high descriptor.
@@ -56,8 +60,12 @@ static long run(const char *mode) {
         if (setrlimit(RLIMIT_FSIZE, &fsize) == 0 && dup2(in, 0) == 0 && dup2(out, 1) == 1 &&
             dup2(err, 2) == 2 && syscall(SYS_close_range, 3U, ~0U, 0U) == 0 &&
             setgroups(0, NULL) == 0 && setresgid(NOBODY, NOBODY, NOBODY) == 0 &&
-            setresuid(NOBODY, NOBODY, NOBODY) == 0 && prctl(PR_SET_NO_NEW_PRIVS, 1UL, 0UL, 0UL, 0UL) == 0)
-            execv("/child", argv);
+            setresuid(NOBODY, NOBODY, NOBODY) == 0 && prctl(PR_SET_NO_NEW_PRIVS, 1UL, 0UL, 0UL, 0UL) == 0) {
+            if (strcmp(mode, "shell") == 0)
+                execve("/bin/sh", sh_argv, sh_env);
+            else
+                execv("/child", argv);
+        }
         kill(getpid(), SIGKILL);  // Never a normal exit, so PID 1 refuses it instead of reporting.
     }
     int status;

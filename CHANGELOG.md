@@ -9,6 +9,9 @@
 - The smoke's child now starts with only stdin, stdout and stderr: the forked child closes every other
   descriptor with Linux `close_range` before exec, and any failure sends no result. A new
   `descriptors` fixture plants a leaked high descriptor and checks that the child cannot see it.
+- A new `shell` mode runs a small fixed script with a real Linux `/bin/sh -e` in the guest and checks
+  its exact output and exit code. `prepare` now also downloads a pinned Alpine userland for it, and
+  skips files it already has. `wsr run` still executes nothing.
 
 ### Plan literal steps for arm64 Linux runners
 

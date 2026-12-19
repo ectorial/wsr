@@ -39,31 +39,49 @@ from a Docker-free kernel. `run.sh prepare` explicitly downloads Kata Containers
 `kata-static-substrate` release asset, checks its pinned SHA-256 (also verified with
 `gh release verify-asset` against GitHub's immutable release attestation) and stores only its pinned
 `vmlinux-6.18.62-211` under `target/`. Boots never download or fall back to Docker; they reuse that
-copy offline and refuse it unless its pinned SHA-256 matches. Nothing is redistributed. The kernel has
+copy offline and refuse it unless its pinned SHA-256 matches. Nothing is redistributed.
+`prepare` also caches the pinned userland described below, and skips any cached file whose digest still
+matches. The kernel has
 no ISO9660, so the root is a disposable root-owned initramfs of static `init`, `child` and empty `dev`;
 PID 1 mounts devtmpfs and remounts the root read-only, then must fail with `EROFS` to create `/probe`
 on every boot before it reports its start, hangs or runs a child; otherwise it powers off unreported.
-`prepare` writes only its fixed cache path and refuses `WSR_GUEST_SMOKE_KERNEL` before any download.
+`prepare` writes only its fixed cache paths and refuses `WSR_GUEST_SMOKE_KERNEL` and
+`WSR_GUEST_SMOKE_USERLAND` before any download.
 PID 1 forks and execs the fixed `child` fixture once, with stdin `/dev/null` and separate
 memfd stdout and stderr (4 KiB each; `RLIMIT_FSIZE` stops either past 4097 bytes). Before exec the
 child clears supplementary groups, sets real, effective and saved gid and uid to 65534 and sets
 `no_new_privs`; after redirecting stdio it closes every descriptor above 2 with Linux `close_range`
 (no fallback; failure sends no frame). PID 1 stays root to report and power off. PID 1 waits for its
 normal exit and encodes code and raw logs as one frame on a dedicated virtio console for
-`wsr verify-guest-result`, with `--expect-exit` set to the fixture's code (0, 1 or 37); overflow
+`wsr verify-guest-result`, with `--expect-exit` set to the fixture's code (0, 1, 37 or 43); overflow
 passes no code and must still be refused as malformed. Privilege drop or exec failure, abnormal exit,
 capture or console setup errors and overflow send no frame, which the host refuses. No network,
 share, disk, input or host workload; a 20 s watchdog, output bounds and a teardown check
-apply. `test.sh` covers ok, failing, hanging, mixed, credentials, descriptors and overflow guests, a corrupted
-kernel copy refused before boot and a refused `prepare` override. Mixed compares the exact frame
+apply. `test.sh` covers ok, failing, hanging, mixed, credentials, descriptors, shell and overflow guests,
+corrupted kernel and userland copies and a missing userland refused before boot, refused `prepare`
+overrides and cache reuse without a download. Mixed compares the exact frame
 (exit 37, distinct binary stdout and stderr) with independent expected bytes. Overflow checks that an
 8 KiB write is cut at 4097 bytes and refused without a frame; credentials has the child itself check
 every id, empty groups, `no_new_privs` and `EPERM` for regaining uid or gid 0, and must exit 0 with
 an exact marker frame. Descriptors plants a writable non-CLOEXEC stdout copy at descriptor 1000
 before the drop; the child must find descriptors 3–1023 closed (`EBADF`) and empty stdin, then send an
-exact frame with stdout and stderr markers. Evidence of one fixed child, not of isolation.
-It needs `zig`, a prior `cargo build --locked -p wsr` and, for preparation only, `curl` and `zstd`;
-scratch, caches and the kernel stay in `target/`.
+exact frame with stdout and stderr markers. Evidence of fixed fixtures, not of isolation.
+
+In `shell` mode PID 1 runs the committed [script](../../tools/guest-smoke/script.sh) as
+`/bin/sh -e /script` instead of `child`, with the same privilege drop, descriptor close, limits and
+capture. That matches GitHub Actions' `sh -e {0}` template for an explicit `shell: sh`; its default
+shell and `bash` are not covered. The environment is only `PATH=/bin`, not PID 1's. The shell is
+BusyBox from Alpine's versioned 3.25.1 aarch64 minirootfs. `prepare` checks the archive's pinned
+SHA-256; when the pin was chosen, it matched Alpine's published digest and the detached signature
+verified against Natanael Copa's release key (fingerprint `0482D84022F52DF1C4E7CD43293ACD0907D9495A`).
+Scripts do not recheck the signature. Only shell mode needs the archive: it rechecks the digest, then
+adds just `busybox`, its musl loader and the `sh` link to the initramfs, so other commands run as
+`busybox NAME`. Nothing from it runs on the host. The exact frame shows expansion, arithmetic, a
+pipeline, `Linux aarch64`, uid and gid 65534, separate stderr, and `-e` stopping the script with exit
+43 before its last line. `wsr run` does not use this, and no workflow step runs.
+
+The smoke needs `zig`, a prior `cargo build --locked -p wsr` and, for preparation only, `curl` and `zstd`;
+scratch, caches, the kernel and the userland stay in `target/`.
 
 ## Accepted design — planned
 
