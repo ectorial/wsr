@@ -85,6 +85,18 @@ pub struct RunArgs {
     #[arg(long, value_name = "N", requires_all = ["literal_plan", "dry_run"])]
     pub max_job_minutes: Option<std::num::NonZeroU32>,
 
+    /// Write only one step's script to stdout, exactly as decoded, once every check passes: exact job ID and 1-based step number; raw control bytes can reach a terminal and nothing runs
+    // Clap waives `requires` when the required flag conflicts with a present one, so
+    // `max_parallel` is listed beside `layers`.
+    #[arg(
+        long,
+        value_name = "JOB:STEP",
+        value_parser = job_step,
+        requires_all = ["literal_plan", "dry_run"],
+        conflicts_with_all = ["job", "layers", "max_parallel", "steps", "timeouts", "longest_chain"]
+    )]
+    pub print_script: Option<(String, std::num::NonZeroU32)>,
+
     /// Request detailed diagnostics (not implemented yet)
     #[arg(long)]
     pub verbose: bool,
@@ -96,6 +108,14 @@ pub struct RunArgs {
     /// Only human output is supported for the static preview
     #[arg(long, value_enum, default_value = "human")]
     pub format: OutputFormat,
+}
+
+/// Splits `JOB:STEP` at the first colon; job IDs never contain one. Signs are refused.
+fn job_step(text: &str) -> Result<(String, std::num::NonZeroU32), &'static str> {
+    text.split_once(':')
+        .filter(|(job, step)| !job.is_empty() && step.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|(job, step)| Some((job.to_owned(), step.parse().ok()?)))
+        .ok_or("expected JOB:STEP with a step number from 1 to 4294967295")
 }
 
 /// Explicit target guest architecture for `--check-linux` (D-035); never detected from the host.

@@ -169,7 +169,7 @@ Help and root version reporting exit with code 0 and write to stdout. Invalid sy
 required arguments, and bare `wsr`, `wsr cache`, or `wsr hook` exit with code 2 and write Clap
 diagnostics or usage/help to stderr.
 
-`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--linux-arch`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--check-static-graph`, `--source-sha256`, `--literal-plan`, `--check-plan`, `--plan-sha256`, `--max-job-minutes`, `--verbose`, `--yes`, and `--format`.
+`run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--linux-arch`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--check-static-graph`, `--source-sha256`, `--literal-plan`, `--check-plan`, `--plan-sha256`, `--max-job-minutes`, `--print-script`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
@@ -340,6 +340,17 @@ With `--dry-run --literal-plan`, add `--max-job-minutes N` (1 to 4294967295) to 
 declare `timeout-minutes` of at most N. Unselected jobs are ignored. A longer or missing timeout
 exits 1 with empty stdout and one fixed message, before `--check-plan` reads stdin. Success adds a
 `Timeout policy:` line; it checks declarations only, and WSR enforces no timeout.
+
+With `--dry-run --literal-plan`, add `--print-script JOB:STEP` to write one step's script to stdout
+instead of the preview, for example to pipe it to a linter:
+`wsr run FILE --dry-run --literal-plan --print-script build:2`. JOB is an exact, case-sensitive ID and
+STEP is the 1-based number shown in the preview. Stdout holds only the decoded script, with no header,
+escaping or added or removed newline, so raw terminal control bytes can reach a terminal.
+Every requested check, including `--check-plan`, runs first and covers all jobs in the file. A failed
+check, unsupported file, absent job or step past the end exits 1 with empty stdout and a message that
+does not echo the script or selector. Malformed selectors and combinations with `--job`, `--layers`,
+`--max-parallel`, `--steps`, `--timeouts` or `--longest-chain` are usage errors (exit 2). This is the
+script as written; it is not executed or shown to behave as on GitHub.
 
 ## Static workflow inspection
 
