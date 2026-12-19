@@ -87,19 +87,17 @@ pipeline, `Linux aarch64`, uid and gid 65534, separate stderr, and `-e` stopping
 prints nothing. The exact frame has the second step's output and its exit 29, not its sibling steps'.
 This mode runs exactly that one step, not the rest of its job.
 
-`job`, `job-pass` and `job-overflow` modes each run every step of one fixed job of that workflow, in order
-and in one boot, until a step exits nonzero. The host extracts each step the same way until WSR reports
-that the job has no further step; any other failure, an empty script or more than 8 steps is refused before
-building or booting. PID 1 runs each script as a fresh `/bin/sh -e` child with the same privilege drop,
-limits and new capture files, then sends one frame per started step, back to back. If any step cannot be
-started or captured, exits abnormally or overflows, it sends nothing for the whole job. The host splits
-the stream by its length fields, verifies each frame with its expected exit code and compares every byte.
-`job` stops at the second step's exit 29, so the third sends nothing; `job-pass` runs to its last step;
-`job-overflow` loses its first step's frame too. The host's refusal of altered job streams has no automated test yet.
-
-Steps share no workspace, environment or outputs. Processes a step leaves in the background are not stopped before the next step, which runs with the same uid. No other workflow, job or step can be chosen, and
-`wsr run` itself still executes nothing. This is a developer smoke on ARM64 macOS, not isolation evidence,
-Linux-host support or GitHub compatibility.
+`job`, `job-pass` and `job-overflow` run every step of one fixed job of that workflow, in order in one boot
+until a step exits nonzero. The host extracts steps the same way until WSR reports no further step; any other
+failure, an empty script or over 8 steps is refused before boot. PID 1 runs each script as a fresh `/bin/sh
+-e` child with the same privilege drop, limits and fresh capture files, then sends one frame per started step.
+If any step cannot be started or captured, exits abnormally or overflows, it sends nothing at all. The host
+splits the stream by length fields, checks each frame's exit code and compares every byte. `job` stops at the
+second step's exit 29, so the third sends nothing; `job-pass` runs to its last step; `job-overflow` loses its
+first step's frame too. Refusal of altered job streams has no automated test yet. Steps share no workspace,
+environment or outputs, and background processes a step leaves are not stopped before the next step, which has
+the same uid. No other workflow, job or step can be chosen, and `wsr run` itself still executes nothing. This
+is a developer smoke on ARM64 macOS, not isolation evidence, Linux-host support or GitHub compatibility.
 
 The smoke needs `zig`, a prior `cargo build --locked -p wsr` and, for preparation only, `curl` and `zstd`;
 scratch, caches, the kernel and the userland stay in `target/`.

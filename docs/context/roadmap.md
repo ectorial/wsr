@@ -68,7 +68,7 @@ WSR must reproduce supported Linux jobs locally on both macOS and Linux without 
 Verify the same pinned success and failure cases on hosts without Docker Engine, Docker Desktop
 or assets supplied by either. Check exit status and expected logs on both hosts. The current
 [guest smoke](../sandbox/README.md#current-scaffold) boots one fixed synthetic guest without Docker,
-on ARM64 macOS only; it can run one fixed step of one committed workflow, not a job or workflow, and
+on ARM64 macOS only; it can run one fixed step or one fixed job of one committed workflow, not an arbitrary job or workflow, and
 Docker-free workflow execution on macOS and Linux remains unproven.
 
 Combine compilation, validation, verified tool provisioning, qualified execution paths, job supervision, and results for a small tested
