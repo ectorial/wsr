@@ -260,6 +260,10 @@ for delivery gates.
   check on the selected closure. CLI tests cover limit boundaries, longer and missing own and
   prerequisite timeouts, ignored unrelated jobs, failure before `--check-plan` reads stdin, usage
   and an unchanged default preview. Declarations only; no timeout is enforced.
+- [x] Opt-in `run --dry-run --literal-plan --print-script JOB:STEP` writes one decoded script to stdout
+  after all requested checks. CLI tests cover exact bytes with and without a final newline, a raw
+  control byte, later steps and jobs, arm64, an equal `--check-plan`, and empty stdout for refused files,
+  failed checks, absent jobs or steps, malformed selectors and flag conflicts. Nothing is executed.
 - [x] `wsr list` prints sorted direct regular `.yml`/`.yaml` files in `.github/workflows`
   without reading or following symlinks. CLI tests cover filtering, missing/empty directories,
   symlinked directories, a non-directory, escaped names and (Linux-only) non-UTF-8 names. No validation.

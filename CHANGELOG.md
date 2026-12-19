@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Print one literal step's script
+
+- `wsr run FILE --dry-run --literal-plan --print-script JOB:STEP` writes only that step's decoded
+  script to stdout, for example to pipe it to a linter. It is written unescaped after every requested
+  check passes, and nothing runs. Rust callers constructing `RunArgs` must set the new `print_script` field.
+
 ### Boot the guest smoke without Docker
 
 - `tools/guest-smoke/run.sh prepare` downloads the Kata Containers 4.4.0 ARM64 guest kernel and checks
