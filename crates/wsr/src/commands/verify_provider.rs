@@ -140,7 +140,7 @@ pub(crate) fn verify_sha256(
     }
     anyhow::ensure!(read > 0, "input is empty; pipe the provider artifact");
     anyhow::ensure!(
-        format!("{:x}", tee.hasher.finalize()) == pin,
+        super::hex(&tee.hasher.finalize()) == pin,
         "sha256 does not match the pin"
     );
     if let Some(bytes) = tee.kept {

@@ -295,7 +295,10 @@ const PINNED: &str = "Plan pin: stdin bytes match the SHA-256 pin before decodin
 
 fn sha256(input: &str) -> String {
     use sha2::{Digest as _, Sha256};
-    format!("{:x}", Sha256::digest(input))
+    Sha256::digest(input)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 #[test]
