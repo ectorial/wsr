@@ -95,7 +95,7 @@ fn read(
     if let Some(pin) = source_sha256 {
         use sha2::{Digest as _, Sha256};
         anyhow::ensure!(
-            format!("{:x}", Sha256::digest(&raw)) == pin,
+            super::hex(&Sha256::digest(&raw)) == pin,
             "wsr {command}: {}: SHA-256 of the workflow file does not match --source-sha256",
             file.display()
         );
