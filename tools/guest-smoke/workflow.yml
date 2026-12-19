@@ -1,0 +1,23 @@
+# Fixed harmless workflow for the smoke's workflow mode. run.sh has WSR extract only step smoke:2 and
+# runs it in the guest; no other step runs. Only `busybox NAME` commands exist there.
+on: push
+defaults:
+  run:
+    shell: sh
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - run: echo "step one must not run"
+      - run: |
+          total=0
+          for n in 6 7 8; do
+            total=$((total + n))
+          done
+
+          echo "step two: total $total"
+          echo "from $(busybox uname -sm)"
+          echo "step two stderr" >&2
+          (exit 29)
+          echo "never printed"
+      - run: echo "step three must not run"
