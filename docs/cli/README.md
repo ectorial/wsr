@@ -305,8 +305,8 @@ preview's FIFO order. `--timeouts` still lists the declared values. The engine r
 steps, a blank or NUL script, a duplicate ID or a prerequisite not planned earlier. For a one-job file, success adds a line with the shell and the script byte count,
 or for several steps the step count and numbered byte counts (`1: 16, 2: 8`). For a file with
 several jobs, it adds a shell line and one `  ID: 1: 16, 2: 8` line per previewed job in the same
-FIFO dependency order as the preview, limited to the `--job` closure when given. Scripts are never
-printed and nothing runs. Every job is decoded before selection, so an unsupported step or field
+FIFO dependency order as the preview, limited to the `--job` closure when given. The preview never
+prints scripts, and nothing runs. Every job is decoded before selection, so an unsupported step or field
 in any job, selected or not, rejects the whole plan before output: exit 1, empty stdout and one
 fixed message. The plan has no public schema.
 
@@ -344,8 +344,9 @@ exits 1 with empty stdout and one fixed message, before `--check-plan` reads std
 With `--dry-run --literal-plan`, add `--print-script JOB:STEP` to write one step's script to stdout
 instead of the preview, for example to pipe it to a linter:
 `wsr run FILE --dry-run --literal-plan --print-script build:2`. JOB is an exact, case-sensitive ID and
-STEP is the 1-based number shown in the preview. Stdout holds only the decoded script, with no header,
-escaping or added or removed newline, so raw terminal control bytes can reach a terminal.
+STEP is the 1-based step number in that job (1 for a single step). Stdout holds only the decoded
+script, with no header, escaping or added or removed newline, so raw terminal control bytes can
+reach a terminal.
 Every requested check, including `--check-plan`, runs first and covers all jobs in the file. A failed
 check, unsupported file, absent job or step past the end exits 1 with empty stdout and a message that
 does not echo the script or selector. Malformed selectors and combinations with `--job`, `--layers`,
