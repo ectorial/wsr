@@ -831,7 +831,9 @@ name = "wsr-sandbox"
 version = "0.0.4"
 dependencies = [
  "anyhow",
+ "libc",
  "sha2",
+ "tempfile",
  "wsr-cache",
  "wsr-types",
 ]

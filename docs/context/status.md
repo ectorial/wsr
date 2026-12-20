@@ -349,6 +349,12 @@ for delivery gates.
   repeatable test, ran the pinned kernel on this image with scripts added by `append_job_scripts`:
   `passing` gave exits 0 and 0; `smoke` gave 0 and 29 with no third result. No digest of the image is recorded,
   nothing in WSR calls it, `wsr run` still does not execute jobs, and it is not isolation evidence.
+- [x] `wsr-sandbox::read_pinned_file` loads a guest asset only if its SHA-256 equals a lowercase pin and it fits a
+  byte limit (D-036). Unit tests cover exact bytes, an empty file, one changed byte, truncation, the limit
+  (`u64::MAX` included), a missing path, a directory, a symlink, a FIFO read under a bounded wait, and bad pins
+  (December 20, 2026: red against a stub; mutations dropping the limit check, the digest check and link
+  refusal each failed one test). Nothing calls it, it downloads nothing, `wsr run` still does not execute jobs,
+  and it is not isolation evidence. Only Unix opens with `O_NOFOLLOW`.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe

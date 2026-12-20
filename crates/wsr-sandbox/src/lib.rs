@@ -1,12 +1,16 @@
-//! Component execution placeholder, plus three pure pieces of the planned guest image.
+//! Component execution placeholder, plus three pure pieces of the planned guest image and a pinned
+//! file loader.
 //!
 //! Current status: nothing here executes anything, and nothing in WSR calls [`base_image`],
-//! [`append_job_scripts`] or [`guest_init`] for a run yet. `wsr run` still does not execute jobs,
+//! [`append_job_scripts`], [`guest_init`] or [`read_pinned_file`] for a run yet. `wsr run` still does not execute jobs,
 //! and none of them is isolation evidence.
 //! Accepted design and open choices are recorded in the repository PLAN.md.
 //! This placeholder does not establish runtime support or security/compatibility guarantees.
 
 use std::fmt;
+
+mod pinned_file;
+pub use pinned_file::{PinnedFileError, read_pinned_file};
 
 /// Most scripts one job may carry (D-036).
 pub const MAX_JOB_SCRIPTS: usize = 8;
