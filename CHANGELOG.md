@@ -40,13 +40,13 @@
 ### Build the base guest image
 
 - `wsr_sandbox::base_image` builds a deterministic in-memory initramfs from BusyBox, its musl loader and the
-  pinned PID 1. The caller verifies the inputs. It has no caller, its result has no recorded digest yet, and
+  pinned PID 1. The caller verifies the inputs. No run uses it, and
   `wsr run` still executes no jobs.
 
 ### Load a pinned guest file
 
 - `wsr_sandbox::read_pinned_file` returns a regular file's bytes only if their SHA-256 matches a pin and they
-  fit a limit. It downloads nothing, has no caller, and `wsr run` still executes no jobs.
+  fit a limit. It downloads nothing, no run uses it, and `wsr run` still executes no jobs.
 
 ### Read members of a tar archive
 
@@ -57,6 +57,11 @@
 
 - `wsr_sandbox::read_tar_gz_members` does the same for a gzip archive in memory, and refuses a truncated stream
   or a wrong checksum. It downloads nothing, no run uses it, and `wsr run` still executes no jobs.
+
+### Build the base image from the pinned archive
+
+- `wsr_sandbox::base_image_from_archive` builds the base image from a local copy of the pinned Alpine archive and
+  returns it only if it matches `BASE_IMAGE_SHA256`. It has no caller, and `wsr run` still executes no jobs.
 
 ### Decode a job's guest results
 

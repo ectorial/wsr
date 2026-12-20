@@ -122,9 +122,10 @@ pub fn read_tar_members<const N: usize>(
 
 /// [`read_tar_members`] for a gzip-compressed archive held in memory.
 ///
-/// `max_total` limits the uncompressed bytes, including any after the tar end marker. The stream is
-/// always read to its end, so a truncated gzip trailer or a wrong checksum or length is refused as
-/// [`TarError::Unreadable`]. Only the first gzip member is read; bytes after it are ignored.
+/// `max_total` limits the uncompressed bytes, including any after the tar end marker. Before members
+/// are returned the stream is read to its end, so a truncated trailer or a wrong checksum or length
+/// is refused, as [`TarError::Unreadable`] unless another error is found first. Only the first gzip
+/// member is read; bytes after it are ignored.
 pub fn read_tar_gz_members<const N: usize>(
     gzip: &[u8],
     names: [&str; N],
@@ -195,7 +196,7 @@ fn octal(field: &[u8]) -> Option<u64> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{TarError::*, *};
     use flate2::{Compression, write::GzEncoder};
 
@@ -208,7 +209,7 @@ mod tests {
     }
 
     /// One member: a GNU-style header as in Alpine's archive, then the data and its padding.
-    fn entry(name: &str, kind: u8, data: &[u8]) -> Vec<u8> {
+    pub(crate) fn entry(name: &str, kind: u8, data: &[u8]) -> Vec<u8> {
         let mut out = vec![0; 512];
         out[..name.len()].copy_from_slice(name.as_bytes());
         out[124..136].copy_from_slice(format!("{:011o}\0", data.len()).as_bytes());
@@ -225,7 +226,7 @@ mod tests {
         seal(entry)
     }
 
-    fn archive(entries: &[Vec<u8>]) -> Vec<u8> {
+    pub(crate) fn archive(entries: &[Vec<u8>]) -> Vec<u8> {
         [entries.concat(), vec![0; 1024]].concat()
     }
 
@@ -233,7 +234,7 @@ mod tests {
         read_tar_members(tar, names, 4096, 1 << 20)
     }
 
-    fn gzip(tar: &[u8]) -> Vec<u8> {
+    pub(crate) fn gzip(tar: &[u8]) -> Vec<u8> {
         let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
         encoder.write_all(tar).unwrap();
         encoder.finish().unwrap()
@@ -427,13 +428,22 @@ mod tests {
         for len in 0..whole.len() {
             assert_eq!(read_gz(&whole[..len]), Err(Unreadable), "{len} bytes");
         }
-        // The magic, the first block's type (made invalid), then the checksum and length at the end.
+        // The magic, the first block's type (changed), then the checksum and length at the end.
         let trailer = (whole.len() - 8..whole.len()).map(|at| (at, 1));
         for (at, bits) in [(0, 1), (10, 6)].into_iter().chain(trailer) {
             let mut bad = whole.clone();
             bad[at] ^= bits;
             assert_eq!(read_gz(&bad), Err(Unreadable), "byte {at}");
         }
+    }
+
+    #[test]
+    fn bytes_after_the_first_gzip_member_are_ignored() {
+        let tar = archive(&[entry("a", b'0', b"1")]);
+        let mut stream = gzip(&tar);
+        stream.extend(gzip(&[0; 1]));
+        let result = read_tar_gz_members(&stream, ["a"], 1, tar.len() as u64);
+        assert_eq!(result, Ok([b"1".to_vec()]));
     }
 
     #[test]

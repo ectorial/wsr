@@ -340,20 +340,20 @@ for delivery gates.
   with separate empty caches, on one ARM64 Mac only (December 19, 2026: red against a stub, a build of the
   unfixed source and a `run.sh` without the check, green after). The same change fixes PID 1 reporting a
   generic failure when `SIGXFSZ` killed the child at the log cap: `job-overflow` now loops a shell builtin
-  (red before, green after), and a killed step within the cap still sends no frame. The base image is not yet
-  pinned as a whole, `wsr run` still does not execute jobs, and this is not isolation evidence.
+  (red before, green after), and a killed step within the cap still sends no frame. `wsr run` still does
+  not execute jobs, and this is not isolation evidence.
 - [x] `wsr-sandbox::base_image` builds the deterministic base initramfs in memory from caller-verified BusyBox
   and musl loader bytes plus `guest_init` (D-036). Unit tests check every entry's name, order, type, mode, owner,
   links and contents, hand-written directory and symlink headers, repeatability, 4-byte length and appending a
   job (December 19, 2026: red against a stub, green after). One manual boot per job on one ARM64 Mac, not a
   repeatable test, ran the pinned kernel on this image with scripts added by `append_job_scripts`:
-  `passing` gave exits 0 and 0; `smoke` gave 0 and 29 with no third result. No digest of the image is recorded,
-  nothing in WSR calls it, `wsr run` still does not execute jobs, and it is not isolation evidence.
+  `passing` gave exits 0 and 0; `smoke` gave 0 and 29 with no third result. No run uses it, `wsr run`
+  still does not execute jobs, and it is not isolation evidence.
 - [x] `wsr-sandbox::read_pinned_file` loads a guest asset only if its SHA-256 equals a lowercase pin and it fits a
   byte limit (D-036). Unit tests cover exact bytes, an empty file, one changed byte, truncation, the limit
   (`u64::MAX` included), a missing path, a directory, a symlink, a FIFO read under a bounded wait, and bad pins
   (December 20, 2026: red against a stub; mutations dropping the limit check, the digest check and link
-  refusal each failed one test). Nothing calls it, it downloads nothing, `wsr run` still does not execute jobs,
+  refusal each failed one test). No run uses it, it downloads nothing, `wsr run` still does not execute jobs,
   and it is not isolation evidence. Only Unix opens with `O_NOFOLLOW`.
 - [x] `wsr-sandbox::read_tar_members` returns named regular files from an uncompressed tar stream in memory (D-036).
   Unit tests cover exact bytes and order, padding, every truncated prefix, duplicates, refused headers and
@@ -364,6 +364,12 @@ for delivery gates.
   (D-036). Unit tests cover every truncated prefix, corrupt magic, data, checksum and length, and both limits, also
   for bytes after the end marker (December 20, 2026: red against a stub, green after). No run uses it, it
   downloads nothing, `wsr run` still does not execute jobs, and it is not isolation evidence.
+- [x] `wsr-sandbox::base_image_from_archive` builds the base image in memory from a local copy of the pinned Alpine
+  archive and returns it only if it matches `BASE_IMAGE_SHA256` (D-036). Unit tests use a small synthetic archive:
+  the pinned synthetic image, a truncated stream, a bad checksum, both limits, a missing member and wrong archive and
+  image digests (December 20, 2026: red against a stub, green after). A manual run on the real archive gave the pinned
+  image, 1,660,740 bytes; no test covers it. Nothing calls it, `wsr run` still does not execute jobs, and it is not
+  isolation evidence.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe
