@@ -13,8 +13,9 @@ use std::{fs, io, io::Write as _};
 /// temporary file if possible; a killed process may leave one, named `.tmp*`, which nothing reads
 /// or removes.
 ///
-/// Missing directories are created, on Unix with mode 0700, and files get mode 0600; an existing
-/// directory keeps its mode and may be a link. Nothing here stops the same user from changing a
+/// Missing directories are created, on Unix with mode at most 0700 and files at most 0600 (the
+/// umask only removes bits); an existing directory keeps its mode and may be a link. The directory
+/// itself is not synced, so a power loss may lose the new name. Nothing here stops the same user from changing a
 /// file later: whoever loads it must check its digest with [`crate::read_pinned_file`].
 pub fn store_guest_asset(dir: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
@@ -37,7 +38,6 @@ fn asset_path(dir: &Path, sha256: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::read_pinned_file;
 
     /// Digests of `b"kernel"` and `b"image"`, computed by `shasum`.
     const KERNEL: &str = "6923dd1bc0460082c5d55a831908c24a282860b7f1cd6c2b79cf1bc8857c639c";
@@ -65,8 +65,10 @@ mod tests {
         assert_eq!(fs::read(asset_path(&dir, IMAGE)).unwrap(), b"image");
     }
 
+    #[cfg(unix)]
     #[test]
     fn concurrent_stores_succeed_and_readers_always_find_the_whole_file() {
+        use crate::read_pinned_file;
         let dir = tempfile::tempdir().unwrap();
         let bytes = vec![7; 1 << 20];
         let pin = sha256_hex(&bytes);
@@ -159,6 +161,8 @@ mod tests {
             .arg(std::env::current_exe().unwrap())
             .arg("store::tests::a_write_that_fails_partway_leaves_nothing")
             .env(DIR, dir.path())
+            // Keeps the child's coverage profile from being cut short by the size limit.
+            .env("LLVM_PROFILE_FILE", "/dev/null")
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&output.stdout);

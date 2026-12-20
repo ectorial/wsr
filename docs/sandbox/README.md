@@ -72,7 +72,7 @@ Nothing calls it, `wsr run` still executes no jobs, and it is not isolation evid
 
 `store_guest_asset` keeps such a result on disk: it writes bytes into a directory the caller names, as `sha256-<hex>`,
 through a synced temporary file in that directory and a rename. It replaces an existing file or symbolic link, and
-refuses a directory there. On Unix new directories get mode 0700 and files 0600. The same user can still change the
+refuses a directory there. On Unix new directories get mode at most 0700 and files at most 0600. The same user can still change the
 files, so a loader must check digests. Nothing calls it, `wsr run` still executes no jobs, and it is not isolation
 evidence.
 
