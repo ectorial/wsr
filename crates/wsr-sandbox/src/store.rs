@@ -1,8 +1,12 @@
 //! Keeping the prepared guest's files in one directory, named by their SHA-256.
 
-use crate::pinned_file::sha256_hex;
+use crate::assets::{BASE_IMAGE_SHA256, KERNEL_SHA256, MAX_KERNEL_BYTES};
+use crate::pinned_file::{PinnedFileError, read_pinned_file, sha256_hex};
 use std::path::{Path, PathBuf};
-use std::{fs, io, io::Write as _};
+use std::{fmt, fs, io, io::Write as _};
+
+/// Most bytes read for the base image. The real one has 1,660,740; its digest is the actual check.
+const MAX_BASE_IMAGE_BYTES: u64 = 2 << 20;
 
 /// Writes `bytes` to `dir` as `sha256-<hex>`, named by their own SHA-256.
 ///
@@ -15,8 +19,9 @@ use std::{fs, io, io::Write as _};
 ///
 /// Missing directories are created, on Unix with mode at most 0700 and files at most 0600 (the
 /// umask only removes bits); an existing directory keeps its mode and may be a link. The directory
-/// itself is not synced, so a power loss may lose the new name. Nothing here stops the same user from changing a
-/// file later: whoever loads it must check its digest with [`crate::read_pinned_file`].
+/// itself is not synced, so a power loss may lose the new name. Nothing here stops the same user
+/// from changing a file later: whoever loads it must check its digest with
+/// [`crate::read_pinned_file`].
 pub fn store_guest_asset(dir: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
@@ -30,6 +35,62 @@ pub fn store_guest_asset(dir: &Path, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// The guest files [`load_prepared_guest`] returns.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PreparedGuest {
+    /// The kernel, whose SHA-256 is [`KERNEL_SHA256`].
+    pub kernel: Vec<u8>,
+    /// The base image, whose SHA-256 is [`BASE_IMAGE_SHA256`].
+    pub base_image: Vec<u8>,
+}
+
+/// A refusal from [`load_prepared_guest`]; it never contains file contents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PreparedGuestError {
+    /// A file is absent: the guest was never prepared, or only partly.
+    NotPrepared,
+    /// Something is at the kernel's path, but it is damaged or unreadable.
+    Kernel(PinnedFileError),
+    /// Something is at the base image's path, but it is damaged or unreadable.
+    BaseImage(PinnedFileError),
+}
+
+impl fmt::Display for PreparedGuestError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotPrepared => f.write_str("the guest has not been prepared"),
+            Self::Kernel(error) => write!(f, "the prepared kernel is unusable: {error}"),
+            Self::BaseImage(error) => write!(f, "the prepared base image is unusable: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for PreparedGuestError {}
+
+/// Loads the kernel and base image that [`store_guest_asset`] put in `dir`, only if both match their
+/// pins, through [`read_pinned_file`].
+///
+/// The kernel is checked first, and the first problem is returned. A symbolic link or a directory
+/// at a file's path is refused, not treated as absent. This never prepares or downloads anything,
+/// and a match is not isolation evidence.
+pub fn load_prepared_guest(dir: &Path) -> Result<PreparedGuest, PreparedGuestError> {
+    load(dir, KERNEL_SHA256, BASE_IMAGE_SHA256)
+}
+
+/// [`load_prepared_guest`] for a kernel and base image with the given digests.
+fn load(dir: &Path, kernel: &str, image: &str) -> Result<PreparedGuest, PreparedGuestError> {
+    let read = |sha256, max_bytes, unusable: fn(PinnedFileError) -> PreparedGuestError| {
+        read_pinned_file(&asset_path(dir, sha256), sha256, max_bytes).map_err(|error| match error {
+            PinnedFileError::Missing => PreparedGuestError::NotPrepared,
+            error => unusable(error),
+        })
+    };
+    Ok(PreparedGuest {
+        kernel: read(kernel, MAX_KERNEL_BYTES, PreparedGuestError::Kernel)?,
+        base_image: read(image, MAX_BASE_IMAGE_BYTES, PreparedGuestError::BaseImage)?,
+    })
+}
+
 /// Where a file with this digest is kept.
 fn asset_path(dir: &Path, sha256: &str) -> PathBuf {
     dir.join(format!("sha256-{sha256}"))
@@ -37,7 +98,7 @@ fn asset_path(dir: &Path, sha256: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{PreparedGuestError::*, *};
 
     /// Digests of `b"kernel"` and `b"image"`, computed by `shasum`.
     const KERNEL: &str = "6923dd1bc0460082c5d55a831908c24a282860b7f1cd6c2b79cf1bc8857c639c";
@@ -50,6 +111,60 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    /// A temporary directory holding both files, and their paths.
+    fn prepared() -> (tempfile::TempDir, [PathBuf; 2]) {
+        let dir = tempfile::tempdir().unwrap();
+        store_guest_asset(dir.path(), b"kernel").unwrap();
+        store_guest_asset(dir.path(), b"image").unwrap();
+        let paths = [KERNEL, IMAGE].map(|pin| asset_path(dir.path(), pin));
+        (dir, paths)
+    }
+
+    #[test]
+    fn a_prepared_guest_loads_exactly() {
+        let (dir, _) = prepared();
+        let guest = load(dir.path(), KERNEL, IMAGE).ok().unwrap();
+        assert_eq!(guest.kernel, b"kernel");
+        assert_eq!(guest.base_image, b"image");
+        // The public function wants the real files.
+        assert!(load_prepared_guest(dir.path()) == Err(NotPrepared));
+        fs::write(asset_path(dir.path(), KERNEL_SHA256), b"kernel").unwrap();
+        let mismatch = Err(Kernel(PinnedFileError::DigestMismatch));
+        assert!(load_prepared_guest(dir.path()) == mismatch);
+    }
+
+    #[test]
+    fn an_absent_file_or_directory_means_not_prepared() {
+        for absent in 0..2 {
+            let (dir, paths) = prepared();
+            fs::remove_file(&paths[absent]).unwrap();
+            assert!(load(dir.path(), KERNEL, IMAGE) == Err(NotPrepared));
+            assert!(load(&dir.path().join("absent"), KERNEL, IMAGE) == Err(NotPrepared));
+        }
+    }
+
+    #[test]
+    fn a_damaged_file_a_directory_and_a_symlink_are_refused_and_not_called_absent() {
+        let errors: [fn(PinnedFileError) -> PreparedGuestError; 2] = [Kernel, BaseImage];
+        for (index, error) in errors.into_iter().enumerate() {
+            let (dir, paths) = prepared();
+            let path = &paths[index];
+            let refused = |why| assert!(load(dir.path(), KERNEL, IMAGE) == Err(error(why)));
+            fs::write(path, b"damaged").unwrap();
+            refused(PinnedFileError::DigestMismatch);
+            fs::remove_file(path).unwrap();
+            // Even a dangling link is something at the path.
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink("nowhere", path).unwrap();
+                refused(PinnedFileError::NotRegularFile);
+                fs::remove_file(path).unwrap();
+            }
+            fs::create_dir(path).unwrap();
+            refused(PinnedFileError::NotRegularFile);
+        }
     }
 
     #[test]
@@ -68,7 +183,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn concurrent_stores_succeed_and_readers_always_find_the_whole_file() {
-        use crate::read_pinned_file;
         let dir = tempfile::tempdir().unwrap();
         let bytes = vec![7; 1 << 20];
         let pin = sha256_hex(&bytes);

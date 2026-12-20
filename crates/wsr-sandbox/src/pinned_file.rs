@@ -1,14 +1,16 @@
 //! Loading a guest asset from disk only if it matches its SHA-256 pin.
 
 use sha2::{Digest as _, Sha256};
-use std::{fmt, fs, io::Read, path::Path};
+use std::{fmt, fs, io, io::Read, path::Path};
 
 /// A fixed refusal from [`read_pinned_file`]; it never contains the file's contents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PinnedFileError {
     /// The pin is not 64 lowercase hexadecimal characters; the file was not touched.
     InvalidPin,
-    /// The path is missing or could not be opened or read.
+    /// Nothing exists at the path.
+    Missing,
+    /// The path could not be opened or read.
     Unreadable,
     /// The path's final component is not a regular file; links are refused too.
     NotRegularFile,
@@ -22,7 +24,8 @@ impl fmt::Display for PinnedFileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::InvalidPin => "the pin must be 64 lowercase hexadecimal characters",
-            Self::Unreadable => "the file is missing or unreadable",
+            Self::Missing => "the file does not exist",
+            Self::Unreadable => "the file could not be read",
             Self::NotRegularFile => "the path is not a regular file",
             Self::TooLarge => "the file is larger than the allowed size",
             Self::DigestMismatch => "the file does not match its pin",
@@ -56,10 +59,11 @@ pub fn read_pinned_file(
     {
         return Err(InvalidPin);
     }
-    if !fs::symlink_metadata(path)
-        .map_err(|_| Unreadable)?
-        .is_file()
-    {
+    let unopened = |error: io::Error| match error.kind() {
+        io::ErrorKind::NotFound => Missing,
+        _ => Unreadable,
+    };
+    if !fs::symlink_metadata(path).map_err(unopened)?.is_file() {
         return Err(NotRegularFile);
     }
     let mut options = fs::File::options();
@@ -68,7 +72,7 @@ pub fn read_pinned_file(
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    let file = options.read(true).open(path).map_err(|_| Unreadable)?;
+    let file = options.read(true).open(path).map_err(unopened)?;
     if !file.metadata().map_err(|_| Unreadable)?.is_file() {
         return Err(NotRegularFile);
     }
@@ -149,11 +153,14 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_path_and_a_directory_are_refused() {
-        let (dir, _path) = file(b"x");
+    fn a_missing_path_an_unreadable_path_and_a_directory_are_refused() {
+        let (dir, path) = file(b"x");
         let pin = hex(b"x");
         let missing = read_pinned_file(&dir.path().join("missing"), &pin, 1024);
-        assert_eq!(missing, Err(PinnedFileError::Unreadable));
+        assert_eq!(missing, Err(PinnedFileError::Missing));
+        // The parent is a file, so Unix cannot even look the path up.
+        let unreadable = read_pinned_file(&path.join("x"), &pin, 1024);
+        assert!(!cfg!(unix) || unreadable == Err(PinnedFileError::Unreadable));
         let directory = read_pinned_file(dir.path(), &pin, 1024);
         assert_eq!(directory, Err(PinnedFileError::NotRegularFile));
     }

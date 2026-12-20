@@ -381,6 +381,11 @@ for delivery gates.
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and
   Unix modes (December 20, 2026: red against a stub, green after; mutations caught). Durability after power loss is
   untested. Nothing calls it, `wsr run` still does not execute jobs, and it is not isolation evidence.
+- [x] `wsr-sandbox::load_prepared_guest` returns the stored kernel and base image only if both match their pins
+  (D-036), and tells an absent file from a damaged or unreadable one. Unit tests use small files with test digests:
+  exact bytes, and for each file an absent, damaged, dangling symlink and directory case (December 20, 2026: red
+  against a stub, green after; mutations caught). A manual run on the real archives stored and loaded both files; no
+  test covers it. Nothing calls it, `wsr run` still does not execute jobs, and it is not isolation evidence.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe
