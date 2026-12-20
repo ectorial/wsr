@@ -11,6 +11,7 @@ use std::fmt;
 
 mod pinned_file;
 pub use pinned_file::{PinnedFileError, read_pinned_file};
+mod tar;
 
 /// Most scripts one job may carry (D-036).
 pub const MAX_JOB_SCRIPTS: usize = 8;
