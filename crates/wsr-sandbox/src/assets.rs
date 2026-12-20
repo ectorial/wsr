@@ -33,7 +33,7 @@ const MAX_KATA_TAR_BYTES: u64 = 103_444_480;
 const KATA_WINDOW_BYTES: u64 = 4 << 20;
 const KERNEL: &str = "./opt/kata/share/kata-containers/vmlinux-6.18.62-211";
 /// The kernel's exact size.
-const MAX_KERNEL_BYTES: u64 = 18_883_072;
+pub(crate) const MAX_KERNEL_BYTES: u64 = 18_883_072;
 
 /// A refusal from [`base_image_from_archive`] or [`kernel_from_archive`]; it never contains archive
 /// contents.

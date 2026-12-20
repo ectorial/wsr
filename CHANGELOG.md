@@ -77,6 +77,8 @@
 
 - `wsr_sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>`, through a temporary
   file and a rename, private to the user on Unix. It has no caller, and `wsr run` still executes no jobs.
+- `wsr_sandbox::load_prepared_guest` loads the kernel and base image back only if both match their pins, and tells
+  a guest that was never prepared from a damaged one. `PinnedFileError` has a new `Missing` variant for this.
 
 ### Decode a job's guest results
 

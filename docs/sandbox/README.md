@@ -72,9 +72,14 @@ Nothing calls it, `wsr run` still executes no jobs, and it is not isolation evid
 
 `store_guest_asset` keeps such a result on disk: it writes bytes into a directory the caller names, as `sha256-<hex>`,
 through a synced temporary file in that directory and a rename. It replaces an existing file or symbolic link, and
-refuses a directory there. On Unix new directories get mode at most 0700 and files at most 0600. The same user can still change the
-files, so a loader must check digests. Nothing calls it, `wsr run` still executes no jobs, and it is not isolation
-evidence.
+refuses a directory there. On Unix new directories get mode at most 0700 and files at most 0600. The same user can
+still change the files, so a loader must check digests. Nothing calls it, `wsr run` still executes no jobs, and it is
+not isolation evidence.
+
+`load_prepared_guest` returns the kernel and base image from such a directory only if both match `KERNEL_SHA256` and
+`BASE_IMAGE_SHA256`. `NotPrepared` means a file is absent; any other error names the damaged or unreadable file, also
+for a symbolic link or directory in its place. It never prepares or downloads. Nothing calls it, `wsr run` still
+executes no jobs, and it is not isolation evidence.
 
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over
