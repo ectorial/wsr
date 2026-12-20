@@ -21,7 +21,7 @@ flowchart LR
 There is no implemented component runtime or isolated shell executor. The legacy tier names do
 not choose Wasmtime, Wasmer, WASIX, a WASI version, or a measured startup time.
 
-`wsr-sandbox` has one pure function, `append_job_scripts`: it appends a cpio `newc` archive of a job's
+`wsr-sandbox` has a pure function, `append_job_scripts`, which appends a cpio `newc` archive of a job's
 ordered scripts (1 to 8, at most 1 MiB in total) to a prepared initramfs held in memory, as
 `script.1` to `script.8`, mode 0444 and root-owned, after zero padding to a multiple of 4 bytes. Invalid
 jobs are refused with the image unchanged. It executes nothing, nothing calls it yet, `wsr run` still does
@@ -30,7 +30,16 @@ not execute jobs, and it is not isolation evidence.
 `wsr-sandbox` also carries the guest's prebuilt PID 1: `guest_init` returns a stripped static ARM64 build of
 [init.c](../../tools/guest-smoke/init.c), pinned by `GUEST_INIT_SHA256`, whose rustdoc gives the rebuild
 command. It links musl ([notice](../../crates/wsr-sandbox/guest/COPYRIGHT-musl)) and Zig runtime code
-([notice](../../crates/wsr-sandbox/guest/COPYRIGHT-zig)). Only the smoke below boots it. The kernel, userland and PID 1 have separate pins; the base image is not yet pinned as a whole.
+([notice](../../crates/wsr-sandbox/guest/COPYRIGHT-zig)). The kernel, userland and PID 1 have separate pins; the base image is not yet pinned as a whole.
+
+`base_image` in the same crate joins that PID 1 with BusyBox and its musl loader, passed in as bytes, into an
+uncompressed `newc` archive to which `append_job_scripts` can append a job: `bin`, `dev` and `lib`, the two
+files, the `sh` link and `init`, all root-owned with zero timestamps in a fixed order. The same input gives
+the same bytes. It does not check its inputs, so the caller must verify their digests. Nothing in WSR calls it:
+the smoke still builds its own image with `cpio`, and the image has no recorded digest yet. In a one-off manual
+check on one ARM64 Mac, not a repeatable test, the pinned kernel booted this image with the smoke workflow's
+scripts appended: `passing` ran both steps and `smoke` stopped at step 2 with exit 29. `wsr run` still
+executes no jobs, and this is not isolation evidence.
 
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over

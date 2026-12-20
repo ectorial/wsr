@@ -332,8 +332,8 @@ for delivery gates.
 - [x] `wsr-sandbox::append_job_scripts` appends a cpio `newc` archive of 1 to 8 ordered scripts (at most 1 MiB)
   to an in-memory initramfs (D-036 next step). Unit tests cover exact hand-written bytes, repeatability, base
   lengths 0 to 7 (zero padding, 4-byte start), ordered read-back with multibyte text, and refusals of 0, 9 and
-  over-1-MiB jobs with the base unchanged (December 19, 2026: red against a stub, green after). Not yet loaded by a
-  kernel; nothing calls it, executes anything or proves isolation, and `wsr run` still does not execute jobs.
+  over-1-MiB jobs with the base unchanged (December 19, 2026: red against a stub, green after). Nothing in WSR
+  calls it, executes anything or proves isolation, and `wsr run` still does not execute jobs.
 - [x] `wsr-sandbox::guest_init` returns a committed, SHA-256-pinned static ARM64 PID 1 (D-036). Unit tests check
   the digest and an ELF64 little-endian AArch64 executable without `PT_INTERP`. The smoke boots it in every mode
   and refuses an altered or missing copy before building; `test.sh` rebuilds it identically in two directories
@@ -342,6 +342,13 @@ for delivery gates.
   generic failure when `SIGXFSZ` killed the child at the log cap: `job-overflow` now loops a shell builtin
   (red before, green after), and a killed step within the cap still sends no frame. The base image is not yet
   pinned as a whole, `wsr run` still does not execute jobs, and this is not isolation evidence.
+- [x] `wsr-sandbox::base_image` builds the deterministic base initramfs in memory from caller-verified BusyBox
+  and musl loader bytes plus `guest_init` (D-036). Unit tests check every entry's name, order, type, mode, owner,
+  links and contents, hand-written directory and symlink headers, repeatability, 4-byte length and appending a
+  job (December 19, 2026: red against a stub, green after). One manual boot per job on one ARM64 Mac, not a
+  repeatable test, ran the pinned kernel on this image with scripts added by `append_job_scripts`:
+  `passing` gave exits 0 and 0; `smoke` gave 0 and 29 with no third result. No digest of the image is recorded,
+  nothing in WSR calls it, `wsr run` still does not execute jobs, and it is not isolation evidence.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe

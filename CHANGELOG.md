@@ -37,6 +37,12 @@
   caller, and `wsr run` still executes no jobs.
 - The guest smoke now names the output bound when the limit kills the shell itself.
 
+### Build the base guest image
+
+- `wsr_sandbox::base_image` builds a deterministic in-memory initramfs from BusyBox, its musl loader and the
+  pinned PID 1. The caller verifies the inputs. It has no caller, its result has no recorded digest yet, and
+  `wsr run` still executes no jobs.
+
 ### Decode a job's guest results
 
 - `wsr_shell::read_guest_job_results` decodes a job's back-to-back guest frames, at most 4096 bytes per
