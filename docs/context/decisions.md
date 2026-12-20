@@ -860,6 +860,39 @@ Rejected: staying on 1.85 with an affected version, which would block security u
 archive's SHA-256 before decoding it; and the C-based `zstd` crate, which adds a C build dependency. Rust 1.87 was
 released in May 2025, and WSR is pre-alpha.
 
+### D-038 — Versioned Ubuntu runner images
+
+**Accepted December 20, 2026.** Reproduce Ubuntu jobs with a genuine Ubuntu root filesystem
+inside the Docker-free VM required by D-035. Keep D-036's Alpine-derived BusyBox guest for
+the first launcher milestone and internal smoke tests. Its limited shell fixture cannot establish
+Ubuntu compatibility. Once Ubuntu execution ships, refuse unavailable Ubuntu profiles before boot
+instead of substituting BusyBox.
+
+Start with an official Ubuntu 24.04 ARM64 base for `ubuntu-24.04-arm`. Include glibc, Bash,
+GNU coreutils, APT, standard filesystem paths and a runner account. These affect binary loading,
+shell behavior and package management even when two guests boot the same Linux kernel.
+Version and verify the kernel separately. Qualify each kernel and userspace pairing.
+Keep the verified base immutable and give each job a private writable layer shared by its steps.
+Discard the layer on every exit path. Installing packages remains subject to network, privilege
+and filesystem grants. The guest image itself grants no additional access.
+
+Resolve GitHub labels in the GHA provider. Record the requested label, resolved Ubuntu release,
+GitHub image revision used as reference, target architecture, execution mode and exact WSR
+image, kernel and tool digests. Resolve `ubuntu-latest` against a versioned mapping from the
+[GitHub runner inventory](https://github.com/actions/runner-images#available-images).
+Preserve the resolved identity for replay when the alias moves. Versioned labels fix the OS
+release but still need an image revision. Use D-025 provisioning for qualified toolchains,
+preserving setup-action timing. Fetch verified missing content automatically on first use and
+reuse verified cache entries offline. Keep inspection and dry runs offline.
+
+Treat `ubuntu-latest`, `ubuntu-22.04` and `ubuntu-24.04` as x64 targets. Prefer matching
+native hardware. On Apple silicon, require qualified x64 emulation for faithful x64 execution.
+Allow an ARM64 substitution only with explicit user opt-in and report the mismatch in results.
+A workflow cannot authorize its own substitution. Reject unsupported combinations before fetching
+assets. The emulator, disk format and opt-in interface remain open.
+
+Track delivery in the [Ubuntu roadmap](roadmap.md#ubuntu-runner-milestones).
+
 ## 3. Superseded or unconfirmed prior claims
 
 The following ideas found in the existing repository are not requirements unless this plan later

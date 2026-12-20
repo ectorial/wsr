@@ -4,7 +4,10 @@
 boundary for system jobs on developer machines. OCI containers run inside that boundary.
 Per-step grants still apply, except for the temporary exception in
 [D-036](../context/decisions.md#d-036--execute-jobs-through-wsr-run-next), which plans the
-first execution through `wsr run`. Today only the developer smoke below boots a guest, on ARM64 macOS. `wsr`
+first execution through `wsr run`. [D-038](../context/decisions.md#d-038--versioned-ubuntu-runner-images)
+defines the subsequent move from the BusyBox fixture to Ubuntu runner images.
+
+Today only the developer smoke below boots a guest, on ARM64 macOS. `wsr`
 itself has no execution backend, and nothing here is isolation evidence yet.
 
 ```mermaid

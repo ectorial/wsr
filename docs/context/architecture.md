@@ -93,9 +93,10 @@ timing and effects. Complete discovery of arbitrary scripts is impossible throug
 supported dynamic requirements and produced-tool policy need explicit contracts.
 
 GHA labels are compatibility requirements, not interchangeable host labels. Initial execution scope
-remains Linux jobs from macOS/Linux hosts. CPU architecture coverage, Linux environment substrate,
-WASI/runtime and system outer isolation remain open. Avoiding Docker as a provisioning dependency is
-the product direction; workloads explicitly requesting container semantics still need a supported
+remains Linux jobs from macOS/Linux hosts. The GHA provider resolves Ubuntu labels to versioned profiles
+under [D-038](decisions.md#d-038--versioned-ubuntu-runner-images). The system backend boots a
+verified kernel and Ubuntu root filesystem in a fresh VM with a disposable writable layer per job.
+Immutable assets can be shared across jobs. The VM backend and image resolver must work without Docker; workloads explicitly requesting container semantics still need a supported
 container path or a diagnostic. Linux system execution from macOS requires a compatible Linux boundary.
 
 ## Concurrency and state
