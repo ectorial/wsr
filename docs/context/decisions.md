@@ -403,7 +403,9 @@ component operations regardless of the CLI host OS.
 or Windows behavior. Unsupported platform requirements must be diagnosed rather than silently
 rewritten as Linux jobs.
 
-**Still unresolved:** supported host/job CPU architectures and any emulation policy, VM/container
+[D-038](#d-038--versioned-ubuntu-runner-images) sets the Ubuntu architecture and emulation policy.
+
+**Still unresolved:** qualification of host/job CPU combinations, VM/container
 runtime selection, environment provisioning, image/toolchain identity, and enforcement parity
 between macOS-hosted and Linux-hosted execution. Linux OS support alone does not establish
 equivalence to GitHub's hosted runner images.
@@ -724,7 +726,10 @@ Target Linux jobs on Linux and macOS first. Require a VM boundary on developer h
 guest per job, with OCI containers inside when the workflow requires them. Use a full VM for
 guest requirements a minimal image cannot satisfy. Fail closed when isolation is unavailable.
 Enforce per-step grants inside the guest. Never expose the host Docker socket or daemon.
-Reject CPU mismatches until emulation is qualified. Measure cold start, warm start, peak memory and parallel job throughput before enabling reuse.
+Reject CPU mismatches until emulation is qualified. For Ubuntu, [D-038](#d-038--versioned-ubuntu-runner-images)
+also permits a user to select a qualified native ARM64 profile explicitly. Record that substitution
+as an ARM64 run. D-036 still refuses mismatches during the initial launcher milestone.
+Measure cold start, warm start, peak memory and parallel job throughput before enabling reuse.
 Never share writable guest state across jobs. These are design choices pending implementation.
 [D-036](#d-036--execute-jobs-through-wsr-run-next) sets the delivery order, lets the built-in compiler supply the
 first executable plan, and temporarily relaxes per-step grants for `wsr run`.
