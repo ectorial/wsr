@@ -171,8 +171,27 @@ diagnostics or usage/help to stderr.
 
 `run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--linux-arch`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--check-static-graph`, `--source-sha256`, `--literal-plan`, `--check-plan`, `--plan-sha256`, `--max-job-minutes`, `--print-script`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
-On Apple silicon macOS, `wsr run tools/guest-smoke/workflow.yml --job passing` demonstrates
-automatic setup. Select one independent job with up to eight literal `sh` steps in an ARM64 workflow.
+#### Guest commands
+
+On Apple silicon macOS, use `wsr run FILE --job simple` with a workflow like this for automatic setup.
+
+```yaml
+on: push
+jobs:
+  simple:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - shell: sh
+        run: echo hello
+```
+
+Select one independent job with up to eight literal `sh` steps. Before cache access, every selected
+script must contain at least one command. Use one command per line, separated by LF. Blank lines and
+outer spaces and tabs are allowed. Use `true`, `false`, `exit N` (0–255 without leading zeros) or
+`echo TEXT` with optional ` >&2`. TEXT starts with an ASCII letter or digit and may contain ASCII
+letters, digits, spaces, underscores, periods and hyphens. Use a single space after the command
+and before redirection. Richer scripts such as the smoke harness examples remain previewable.
+
 After validation, WSR uses system curl to fetch missing Kata and Alpine archives (about 42 MB combined)
 and verifies the archives and derived files. It stores the kernel and base image under
 `~/Library/Application Support/wsr/guest`. A retry reuses verified files offline and refuses damaged files.

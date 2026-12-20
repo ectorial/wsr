@@ -393,6 +393,8 @@ for delivery gates.
   verified reuse and refusal of damaged files. A manual cold download into a temporary directory returned
   the pinned 18,883,072-byte kernel and 1,660,740-byte image, then a warm call returned identical bytes.
   On Apple silicon macOS, `wsr run FILE --job ID` calls this after validation.
+- [x] Before guest setup, the CLI checks every selected script against the D-036 command grammar.
+  Offline previews still accept richer literal scripts. Guest builtin verification and VM launch remain pending.
 - [x] After assembly, `wsr run` stages the verified kernel and job initramfs via `wsr-sandbox::BootFiles`.
   Unix tests cover exact bytes, private modes, concurrent guards and cleanup on drop and partial failure.
   The command still returns an error before VM launch. Job execution remains pending.
