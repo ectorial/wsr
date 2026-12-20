@@ -846,6 +846,19 @@ Start from a stub that returns success unchanged, so these tests fail on asserti
 This alone executes nothing. Then, one PR each: read a bounded stream of step results in Rust, prepare and pin the
 guest image with its PID 1, and connect the macOS helper to `wsr run`. The first two replace parts of `run.sh`.
 
+### D-037 — Product minimum Rust 1.87
+
+**Decision (December 20, 2026):** the product minimum Rust version is 1.87, up from 1.85. Private `xtask`
+inherits it instead of declaring 1.86. This amends the baseline recorded in the
+[tooling migration](../development/template-migration.md).
+
+**Why:** reading the pinned kernel archive needs a zstd decoder. `ruzstd` before 0.9.1 has RUSTSEC-2026-0344
+(a tiny input can exhaust memory), and 0.9.1 needs Rust 1.87. The decoder itself comes in a later PR.
+
+Rejected: staying on 1.85 with an affected version, which WSR's pin check would shield but which would also block
+security updates; and the C-based `zstd` crate, which adds a C build dependency. Rust 1.87 was released in
+May 2025, and WSR is pre-alpha.
+
 ## 3. Superseded or unconfirmed prior claims
 
 The following ideas found in the existing repository are not requirements unless this plan later

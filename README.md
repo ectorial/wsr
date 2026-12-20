@@ -65,7 +65,7 @@ cargo xtask ci
 ```
 
 The workspace uses the [rust-template tooling snapshot](docs/development/template-migration.md), with sixteen
-product crates and private `tools/xtask` automation. Product crates declare Rust 1.85 as their minimum
+product crates and private `tools/xtask` automation. Product crates declare Rust 1.87 as their minimum
 version and the development toolchain tracks stable. Future runtime/toolchain choices remain open. No installer or schema
 URL is advertised as a working onboarding path.
 
