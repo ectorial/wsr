@@ -14,7 +14,7 @@ pub const BASE_IMAGE_SHA256: &str =
 
 /// `alpine-minirootfs-3.25.1-aarch64.tar.gz`, also pinned in `tools/guest-smoke/run.sh`.
 const ARCHIVE_SHA256: &str = "ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964";
-const ARCHIVE_BYTES: u64 = 4_048_131;
+pub(crate) const ARCHIVE_BYTES: u64 = 4_048_131;
 /// The archive's exact uncompressed size.
 const MAX_TAR_BYTES: u64 = 8_949_760;
 /// The exact size of `BusyBox`, the larger of the two members.
@@ -26,7 +26,7 @@ pub const KERNEL_SHA256: &str = "daa09cde28472ee6afad203a20c94a6ce1c96c9d8dffafd
 /// Kata Containers 4.4.0's ARM64 `kata-static-substrate` archive, also pinned in
 /// `tools/guest-smoke/run.sh`.
 const KATA_SHA256: &str = "227cb3de0e98da47d5d9b3c48f263aa81e232345e6b1ce56de4dc374cf178e41";
-const KATA_BYTES: u64 = 38_348_343;
+pub(crate) const KATA_BYTES: u64 = 38_348_343;
 /// The archive's exact uncompressed size.
 const MAX_KATA_TAR_BYTES: u64 = 103_444_480;
 /// The window its single zstd frame declares.

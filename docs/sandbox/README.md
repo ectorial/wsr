@@ -62,24 +62,28 @@ executes no jobs, and it is not isolation evidence.
 `base_image_from_archive` joins these: it loads a local copy of the pinned Alpine 3.25.1 archive, builds `base_image`
 from its busybox and loader, and returns the image only if its SHA-256 is `BASE_IMAGE_SHA256`. A manual run on the
 real archive on December 20, 2026 gave that image; automated tests use a small synthetic archive. It downloads
-nothing. Nothing calls it, `wsr run` still executes no jobs, and it is not isolation evidence.
+nothing.
 
 `kernel_from_archive` does the same for the kernel in a local copy of the pinned Kata 4.4.0 archive, and returns it only
 if its SHA-256 is `KERNEL_SHA256`. The `ruzstd` decoder neither compares the zstd checksum nor refuses data after the
 frame, so WSR checks both; WSR also lowers its window limit from 128 MiB to the archive's 4 MiB. A manual run on the
 real archive on December 20, 2026 gave the pinned kernel; automated tests use synthetic frames. It downloads nothing.
-Nothing calls it, `wsr run` still executes no jobs, and it is not isolation evidence.
 
 `store_guest_asset` keeps such a result on disk: it writes bytes into a directory the caller names, as `sha256-<hex>`,
 through a synced temporary file in that directory and a rename. It replaces an existing file or symbolic link, and
 refuses a directory there. On Unix new directories get mode at most 0700 and files at most 0600. The same user can
-still change the files, so a loader must check digests. Nothing calls it, `wsr run` still executes no jobs, and it is
-not isolation evidence.
+still change the files, so a loader must check digests.
 
 `load_prepared_guest` returns the kernel and base image from such a directory only if both match `KERNEL_SHA256` and
 `BASE_IMAGE_SHA256`. `NotPrepared` means a file is absent; any other error names the damaged or unreadable file, also
 for a symbolic link or directory in its place. It never prepares or downloads. Nothing calls it, `wsr run` still
 executes no jobs, and it is not isolation evidence.
+
+`ensure_guest` checks each cached file and fetches only missing assets. It invokes `/usr/bin/curl` with
+an empty environment and configuration disabled, using fixed upstream HTTPS URLs, up to five redirects
+and 180 seconds per archive. The temporary archive is bounded to its pinned size plus one probe byte.
+Each archive and output must match its pin before storage. A retry reuses successful writes. A damaged
+file causes an error. The CLI does not yet call this function.
 
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over

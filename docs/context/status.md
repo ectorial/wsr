@@ -368,24 +368,29 @@ for delivery gates.
   archive and returns it only if it matches `BASE_IMAGE_SHA256` (D-036). Unit tests use a small synthetic archive:
   the pinned synthetic image, a truncated stream, a bad checksum, both limits, a missing member and wrong archive and
   image digests (December 20, 2026: red against a stub, green after). A manual run on the real archive gave the pinned
-  image, 1,660,740 bytes; no test covers it. Nothing calls it, `wsr run` still does not execute jobs, and it is not
+  image, 1,660,740 bytes; no test covers it. `wsr run` still does not execute jobs, and it is not
   isolation evidence.
 - [x] `wsr-sandbox::kernel_from_archive` returns the guest kernel in memory from a local copy of the pinned Kata 4.4.0
   zstd archive only if it matches `KERNEL_SHA256` (D-036). Unit tests use synthetic frames: every truncated prefix, a
   corrupt header, block type and checksum, too large a window, a block whose sequences expand past 128 KiB, data after the frame, both limits, a missing
   member and wrong archive and kernel digests (December 20, 2026: red against a stub, green after). A manual run on
-  the real archive gave the pinned kernel, 18,883,072 bytes; no test covers it. Nothing calls it, `wsr run` still does
+  the real archive gave the pinned kernel, 18,883,072 bytes; no test covers it. `wsr run` still does
   not execute jobs, and it is not isolation evidence.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and
   Unix modes (December 20, 2026: red against a stub, green after; mutations caught). Durability after power loss is
-  untested. Nothing calls it, `wsr run` still does not execute jobs, and it is not isolation evidence.
+  untested. `wsr run` still does not execute jobs, and it is not isolation evidence.
 - [x] `wsr-sandbox::load_prepared_guest` returns the stored kernel and base image only if both match their pins
   (D-036), and tells an absent file from a damaged or unreadable one. Unit tests use small files with test digests:
   exact bytes, and for each file an absent, damaged, dangling symlink and directory case (December 20, 2026: red
   against a stub, green after; mutations caught). A manual run on the real archives stored and loaded both files; no
   test covers it. Nothing calls it, `wsr run` still does not execute jobs, and it is not isolation evidence.
+- [x] `wsr-sandbox::ensure_guest` downloads and verifies missing guest assets. Offline unit tests on
+  December 20, 2026 failed on missing files before implementation and passed after, covering retry,
+  verified reuse and refusal of damaged files. A manual cold download into a temporary directory returned
+  the pinned 18,883,072-byte kernel and 1,660,740-byte image, then a warm call returned identical bytes.
+  CLI integration and job execution remain pending.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe
