@@ -7,6 +7,7 @@
 
 use std::fmt;
 use std::io::{self, Read, Write};
+use std::num::NonZeroUsize;
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 #[cfg(unix)]
@@ -14,6 +15,10 @@ use std::time::{Duration, Instant};
 
 /// Largest combined stdout and stderr size accepted from one step result: 1 MiB.
 pub const MAX_GUEST_LOG_BYTES: u64 = 1 << 20;
+
+/// Largest stdout, and separately stderr, accepted from one step by [`read_guest_job_results`].
+/// It mirrors `LOG_MAX` in the guest's `init.c`; change both together.
+pub const MAX_STEP_STREAM_BYTES: u32 = 4096;
 
 /// One decoded, untrusted guest step result.
 ///
@@ -195,36 +200,85 @@ impl Write for DeadlineWriter {
 /// Reads block. The caller's transport must impose a deadline; this function has none. On Unix,
 /// `read_guest_step_result_until` reads a socket with one.
 pub fn read_guest_step_result<R: Read>(mut reader: R) -> Result<GuestStepResult, GuestResultError> {
+    let result = read_frame(&mut reader, |out, err| {
+        u64::from(out) + u64::from(err) <= MAX_GUEST_LOG_BYTES
+    })?;
+    if at_eof(&mut reader)? {
+        Ok(result)
+    } else {
+        Err(GuestResultError::TrailingBytes)
+    }
+}
+
+/// Decodes one job's step results from a dedicated, finite stream of back-to-back frames.
+///
+/// Each frame has the [`read_guest_step_result`] layout. The stream holds exactly `steps` frames,
+/// or fewer ending with the first nonzero exit (a valid result), then end of stream. Stdout and
+/// stderr are each limited to [`MAX_STEP_STREAM_BYTES`], refused before any payload is read or
+/// allocated. A frame after a failure, beyond `steps` or any other trailing byte is refused after
+/// reading one byte past the end. Any error returns no results.
+///
+/// Not guaranteed: frames carry no index, so order and authenticity are unproven; a step controls
+/// its own logs and exit code; a valid stream can accompany a timed-out VM helper, so the caller
+/// must separately require that the helper exited successfully; and reads block with no deadline.
+/// Nothing calls this and it is not isolation evidence.
+pub fn read_guest_job_results<R: Read>(
+    mut reader: R,
+    steps: NonZeroUsize,
+) -> Result<Vec<GuestStepResult>, GuestResultError> {
+    let mut results = Vec::new();
+    loop {
+        let result = read_frame(&mut reader, |out, err| {
+            out <= MAX_STEP_STREAM_BYTES && err <= MAX_STEP_STREAM_BYTES
+        })?;
+        let last = result.exit_code != 0 || results.len() + 1 == steps.get();
+        results.push(result);
+        if last {
+            return if at_eof(&mut reader)? {
+                Ok(results)
+            } else {
+                Err(GuestResultError::TrailingBytes)
+            };
+        }
+    }
+}
+
+/// Reads one frame whose declared log lengths pass `fits`, which runs before any payload is read.
+fn read_frame<R: Read>(
+    reader: &mut R,
+    fits: fn(u32, u32) -> bool,
+) -> Result<GuestStepResult, GuestResultError> {
     let mut header = [0u8; 13];
-    read_exact(&mut reader, &mut header)?;
+    read_exact(reader, &mut header)?;
     if header[..4] != *b"WSR\x01" {
         return Err(GuestResultError::Malformed);
     }
     let stdout_len = u32::from_be_bytes([header[5], header[6], header[7], header[8]]);
     let stderr_len = u32::from_be_bytes([header[9], header[10], header[11], header[12]]);
-    let total = u64::from(stdout_len) + u64::from(stderr_len);
-    if total > MAX_GUEST_LOG_BYTES {
+    if !fits(stdout_len, stderr_len) {
         return Err(GuestResultError::TooLarge);
     }
     let mut stdout = vec![0; stdout_len as usize];
-    read_exact(&mut reader, &mut stdout)?;
+    read_exact(reader, &mut stdout)?;
     let mut stderr = vec![0; stderr_len as usize];
-    read_exact(&mut reader, &mut stderr)?;
+    read_exact(reader, &mut stderr)?;
+    Ok(GuestStepResult {
+        exit_code: header[4],
+        stdout,
+        stderr,
+    })
+}
+
+/// Probes one byte: `true` at end of stream, `false` if the stream continues.
+fn at_eof<R: Read>(reader: &mut R) -> Result<bool, GuestResultError> {
     let mut probe = [0u8; 1];
     loop {
         match reader.read(&mut probe) {
-            Ok(0) => break,
-            Ok(_) => return Err(GuestResultError::TrailingBytes),
+            Ok(n) => return Ok(n == 0),
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) => return Err(map_io(&e)),
         }
     }
-    let exit_code = header[4];
-    Ok(GuestStepResult {
-        exit_code,
-        stdout,
-        stderr,
-    })
 }
 
 /// Decodes one guest step result like [`read_guest_step_result`], but refuses with
@@ -419,6 +473,118 @@ mod tests {
             assert_eq!(error, GuestResultError::Read);
             assert!(!error.to_string().contains("secret"));
         }
+    }
+
+    fn frame(exit: u8, out: &[u8], err: &[u8]) -> Vec<u8> {
+        let len = |log: &[u8]| u32::try_from(log.len()).unwrap();
+        encode(exit, len(out), len(err), &[out, err].concat())
+    }
+
+    type Row = (u8, Vec<u8>, Vec<u8>);
+
+    fn row(exit: u8, out: &[u8], err: &[u8]) -> Row {
+        (exit, out.to_vec(), err.to_vec())
+    }
+
+    fn job(reader: impl Read, steps: usize) -> Result<Vec<Row>, GuestResultError> {
+        let results = read_guest_job_results(reader, NonZeroUsize::new(steps).unwrap())?;
+        Ok(results
+            .into_iter()
+            .map(|r| (r.exit_code, r.stdout, r.stderr))
+            .collect())
+    }
+
+    const PASS: &[u8] = b"WSR\x01\x00\x00\x00\x00\x02\x00\x00\x00\x03abxyz";
+    const FAIL: &[u8] = b"WSR\x01\x1d\x00\x00\x00\x00\x00\x00\x00\x04boom";
+    const NEXT: &[u8] = b"WSR\x01\x00\x00\x00\x00\x01\x00\x00\x00\x00c";
+
+    #[test]
+    fn job_stream_accepts_full_and_failure_ended_jobs() {
+        let first = row(0, b"ab", b"xyz");
+        let failed = row(29, b"", b"boom");
+        for (bytes, steps, want) in [
+            (
+                [PASS, FAIL].concat(),
+                3,
+                vec![first.clone(), failed.clone()],
+            ),
+            (
+                [PASS, NEXT].concat(),
+                2,
+                vec![first.clone(), row(0, b"c", b"")],
+            ),
+            ([PASS, FAIL].concat(), 2, vec![first, failed]),
+        ] {
+            assert_eq!(job(&bytes[..], steps), Ok(want));
+        }
+    }
+
+    #[test]
+    fn job_stream_refuses_every_proper_prefix_as_truncated() {
+        let valid = [PASS, NEXT].concat();
+        for len in 0..valid.len() {
+            assert_eq!(job(&valid[..len], 2), Err(GuestResultError::Truncated));
+        }
+    }
+
+    #[test]
+    fn job_stream_refuses_extra_frames_and_bytes_after_one_probe() {
+        for (bytes, steps, end) in [
+            ([PASS, FAIL, NEXT].concat(), 3, PASS.len() + FAIL.len()),
+            ([PASS, NEXT, NEXT].concat(), 2, PASS.len() + NEXT.len()),
+            ([PASS, NEXT, b"x"].concat(), 2, PASS.len() + NEXT.len()),
+        ] {
+            let mut reader = Counted(&bytes[..], 0);
+            assert_eq!(
+                job(&mut reader, steps),
+                Err(GuestResultError::TrailingBytes)
+            );
+            assert_eq!(reader.1, end + 1);
+        }
+    }
+
+    #[test]
+    fn job_stream_limits_each_stream_before_reading_payload() {
+        let max = MAX_STEP_STREAM_BYTES as usize;
+        let full = frame(0, &vec![b'a'; max], &vec![b'b'; max]);
+        let want = row(0, &vec![b'a'; max], &vec![b'b'; max]);
+        assert_eq!(
+            job(&[&full[..], &full].concat()[..], 2),
+            Ok(vec![want.clone(), want])
+        );
+        for (out, err) in [(4097, 0), (0, 4097), (u32::MAX, u32::MAX)] {
+            for before in [vec![], PASS.to_vec()] {
+                let header = encode(0, out, err, b"");
+                let stream = before
+                    .as_slice()
+                    .chain(header.as_slice())
+                    .chain(io::repeat(0));
+                let mut reader = Counted(stream, 0);
+                assert_eq!(job(&mut reader, 2), Err(GuestResultError::TooLarge));
+                assert_eq!(reader.1, before.len() + 13);
+            }
+        }
+    }
+
+    #[test]
+    fn job_stream_maps_bad_headers_and_reader_failures() {
+        let bad = [PASS, b"WSX\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00"].concat();
+        assert_eq!(job(&bad[..], 2), Err(GuestResultError::Malformed));
+        let valid = [PASS, NEXT].concat();
+        for len in [0, 5, PASS.len(), PASS.len() + 5, valid.len()] {
+            let error = job((&valid[..len]).chain(Broken), 2);
+            assert_eq!(error, Err(GuestResultError::Read));
+        }
+    }
+
+    #[test]
+    fn job_stream_keeps_a_frame_inside_a_log_as_data() {
+        let inner = [FAIL, PASS].concat();
+        let bytes = [frame(0, &inner, b""), NEXT.to_vec()].concat();
+        assert_eq!(
+            job(&bytes[..], 2),
+            Ok(vec![row(0, &inner, b""), row(0, b"c", b"")])
+        );
     }
 
     /// Accepts at most `chunk` bytes per write after one interruption; can fail writes or flush.

@@ -41,6 +41,12 @@ closes the dedicated stream for end of stream and owns any deadline. On Unix, a 
 writes an owned socket, rechecking an absolute deadline before every write, then shuts down its
 write side for end of stream; a stalled receiver is refused, and part or all of the frame may
 already have been sent on any error. Nothing calls either yet, and neither proves a guest or VM.
+`read_guest_job_results` decodes one job's back-to-back frames: `steps` frames, or fewer ending at the
+first nonzero exit, then end of stream. Each stream is limited to 4096 bytes (mirroring `init.c`), and
+any error returns no results. Frames carry no index, so order and authenticity are unproven; a step
+controls its own logs and exit code; the caller must separately require the VM helper to have exited
+successfully; there is no deadline. It has no caller, `wsr run` still does not execute jobs, and it is
+not isolation evidence.
 
 The opt-in [guest smoke](../../tools/guest-smoke/run.sh) boots one fixed synthetic Linux guest on
 ARM64 macOS (Virtualization.framework, ad hoc signed helper with only the virtualization entitlement)

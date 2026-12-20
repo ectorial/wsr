@@ -24,7 +24,7 @@ do not establish working subsystems. See [architecture](../docs/context/architec
 | [wsr-git](wsr-git/src/lib.rs) | hook integration placeholder |
 | [wsr-resolver](wsr-resolver/src/lib.rs) | action/artifact resolution placeholder |
 | [wsr-sandbox](wsr-sandbox/src/lib.rs) | component execution placeholder; one pure helper appends job scripts to an initramfs image, executing nothing and called by nothing |
-| [wsr-shell](wsr-shell/src/lib.rs) | experimental encoder and decoder for one guest step result; no command launch or isolation |
+| [wsr-shell](wsr-shell/src/lib.rs) | experimental encoder and decoders for one guest step result or one job's frames; no command launch, caller or isolation |
 | [wsr-tracing](wsr-tracing/src/lib.rs) | logging/reporting placeholder |
 | [wsr-types](wsr-types/src/lib.rs) | early serializable types, legacy provider trait, and errors |
 | [wsr-wasix](wsr-wasix/src/lib.rs) | legacy compatibility-backend placeholder; WASIX is not selected |
