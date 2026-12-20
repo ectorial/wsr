@@ -355,8 +355,11 @@ for delivery gates.
   (December 20, 2026: red against a stub; mutations dropping the limit check, the digest check and link
   refusal each failed one test). Nothing calls it, it downloads nothing, `wsr run` still does not execute jobs,
   and it is not isolation evidence. Only Unix opens with `O_NOFOLLOW`.
-- [x] `wsr-sandbox` has a private, unit-tested parser for one plain tar header (D-036). It has no caller, reads no
-  archive, and `wsr run` still does not execute jobs.
+- [x] `wsr-sandbox::read_tar_members` returns named regular files from an uncompressed tar stream in memory (D-036).
+  Unit tests cover exact bytes and order, padding, every truncated prefix, duplicates, refused headers and
+  extensions, both limits and read errors. A manual run on December 20, 2026, fed by `zstd` and `gzip`, returned the
+  pinned Kata kernel digest and `tar`'s Alpine busybox and loader bytes, and refused limits one byte lower; no test
+  covers them. Nothing calls it, it does not decompress or download, `wsr run` runs no jobs, and it is no isolation proof.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe
