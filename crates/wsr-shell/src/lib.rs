@@ -1,7 +1,8 @@
 //! System command execution scaffold with an experimental guest result encoder and decoder.
 //!
 //! Current status: no command is launched and no isolation is implemented. This crate only
-//! encodes and decodes one step result in the byte format a future Linux guest (D-035) might send.
+//! encodes and decodes one step result, or one job's back-to-back results, in the byte format a
+//! future Linux guest (D-035) might send.
 //! Decoding establishes neither trust in its sender nor runtime, VM or security guarantees.
 //! Accepted design and open choices are recorded in the repository PLAN.md.
 
@@ -584,6 +585,27 @@ mod tests {
         assert_eq!(
             job(&bytes[..], 2),
             Ok(vec![row(0, &inner, b""), row(0, b"c", b"")])
+        );
+    }
+
+    /// Fails the first read at end of stream with `Interrupted`.
+    struct InterruptedAtEof<'a>(&'a [u8], bool);
+
+    impl Read for InterruptedAtEof<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.0.is_empty() && !std::mem::replace(&mut self.1, true) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            self.0.read(buf)
+        }
+    }
+
+    #[test]
+    fn job_stream_retries_an_interrupted_end_of_stream_probe() {
+        let bytes = [PASS, NEXT].concat();
+        assert_eq!(
+            job(InterruptedAtEof(&bytes, false), 2),
+            Ok(vec![row(0, b"ab", b"xyz"), row(0, b"c", b"")])
         );
     }
 
