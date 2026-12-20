@@ -21,6 +21,12 @@ flowchart LR
 There is no implemented component runtime or isolated shell executor. The legacy tier names do
 not choose Wasmtime, Wasmer, WASIX, a WASI version, or a measured startup time.
 
+`wsr-sandbox` has one pure function, `append_job_scripts`: it appends a cpio `newc` archive of a job's
+ordered scripts (1 to 8, at most 1 MiB in total) to a prepared initramfs held in memory, as
+`script.1` to `script.8`, mode 0444 and root-owned, after zero padding to a multiple of 4 bytes. Invalid
+jobs are refused with the image unchanged. It executes nothing, nothing calls it yet, `wsr run` still does
+not execute jobs, and it is not isolation evidence.
+
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over
 1 MiB before allocation and bad, truncated, unreadable or trailing input with fixed errors. Logs stay
