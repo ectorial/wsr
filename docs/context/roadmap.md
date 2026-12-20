@@ -81,6 +81,35 @@ visibility across component and Bun/system steps. Follow the [GHA gates](../prov
 **Gate:** users can inspect, run, and diagnose the supported subset; failure/skip/cancellation semantics
 are tested; effective grants and environment identity are visible. No full compatibility claim.
 
+### Ubuntu runner milestones
+
+Follow [D-038](decisions.md#d-038--versioned-ubuntu-runner-images) in this order. Each milestone
+requires evidence from real jobs. Record the tested host, image revision, architecture and limits
+in [implementation status](status.md). Gate 3 still governs isolation claims.
+
+1. **Finish the VM launcher.** Pass D-036 through the real CLI on Apple silicon. Check logs,
+   exit codes, stop-on-failure, timeouts and cleanup with the BusyBox fixtures. Retain those
+   fixtures for cheap boot regressions.
+2. **Boot Ubuntu ARM64.** Run an `ubuntu-24.04-arm` fixture in a pinned Ubuntu guest. Check
+   `/etc/os-release`, CPU architecture, runner identity, Bash defaults, GNU utilities, APT
+   and a dynamically linked glibc program. Compare with the same job on GitHub.
+3. **Isolate writes per job.** Show that a file and a permitted offline package install survive
+   across steps in one job and disappear in the next. Check base digests and cleanup after
+   success, failure, cancellation and timeout, including concurrent jobs sharing one base.
+4. **Resolve and cache images.** Exercise versioned labels and a simulated `ubuntu-latest`
+   rollover. Reproduce the original resolution offline, reject corrupt content and test
+   interrupted first-use downloads. Measure cold and warm startup, disk use and memory.
+5. **Qualify toolchains and actions.** Compare PATH, versions and outputs with the recorded
+   GitHub inventory. Start with checkout and Java/Maven, then cover Python and Node.js.
+   Verify that setup actions activate the requested versions at the correct step and that
+   unsupported requirements fail before execution.
+6. **Qualify x64.** Establish native x64 Linux results, then compare the same x64 binaries,
+   logs and exit codes under emulation on Apple silicon. Measure overhead. Test refusal when
+   unavailable and explicit disclosure of any user-selected native ARM64 substitution.
+
+Claim support only for the label, architecture, host and workload combinations that pass.
+A moving alias needs fresh qualification when its target changes.
+
 ## 5. Prepared execution and multi-repository coordination
 
 Prove verified cache hits without upstream calls, exact-pin acquisition on misses, retained pin
