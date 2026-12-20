@@ -737,9 +737,8 @@ first executable plan, and temporarily relaxes per-step grants for `wsr run`.
 ### D-036 — Execute jobs through `wsr run` next
 
 **Decision (December 19, 2026):** the next deliveries make `wsr run FILE --job ID` execute one job in one
-disposable Linux VM. Today `wsr run FILE` reports "not implemented yet" and exits 1, and `--job` without
-`--dry-run` is a usage error (exit 2). The PR that connects execution changes that contract and its test.
-Everything below is planned. Pause new dry-run flags and new
+disposable Linux VM. As of #180, selecting a supported job prepares and stages boot files, then exits 1.
+Execution remains planned. Pause new dry-run flags and new
 [guest smoke](../sandbox/README.md#current-scaffold) modes unless they unblock this path or fix a defect.
 This refines D-035 and keeps its VM boundary. For this path only, it supersedes D-031's "no execution rights"
 and D-035's rule that the preview cannot authorize execution: the built-in compiler may supply the literal plan
@@ -811,7 +810,7 @@ use only `sh` builtins.
 | `wsr run FIXTURE --job timeout` (`timeout-minutes: 1`, never ends) | Exit 1 naming the timeout, within 1 minute plus the teardown allowance; no helper or VM remains. |
 | `wsr run FIXTURE --job overflow` | A step writes past the log cap: exit 1 with a reason naming the log cap, even when the shell itself is killed by the limit; never success; no helper or VM remains. |
 | `wsr run FIXTURE --job boundary`, with a marker variable set in the host environment | Exit 0. The step finds the marker unset. Stderr carries the experimental and BusyBox notices. A test of the helper's VM configuration finds no network, shared-directory or disk device. |
-| Altered or missing asset, missing helper, `needs`, 9 steps, unsupported syntax, no, several or an unknown `--job`, `timeout-minutes` above 5 | Exit 1 with a specific error, before any VM starts and with no step output. |
+| Altered asset, failed acquisition on cache miss, missing helper, `needs`, 9 steps, unsupported syntax, no, several or an unknown `--job`, `timeout-minutes` above 5 | Exit 1 with a specific error, before any VM starts and with no step output. |
 | `ubuntu-24.04` (its own file) | Same refusal. The decoder rejects a whole file containing another label, so this case cannot share a file. |
 | Linux host, checked on a Linux host | Same refusal, until a Linux backend exists. |
 
@@ -833,24 +832,45 @@ it can still identify
 [when the job ends, not between steps](https://github.com/actions/runner/blob/55f52e57985ab40b2bce0e5747564787525abaae/src/Runner.Worker/JobExtension.cs#L891-L939).
 They do conflict with D-016, which must be reconciled before gate 3.
 
-**Next step (worker A):** one PR of at most about 200 changed lines adds a function to `wsr-sandbox` that appends a
-job's ordered scripts to a prepared initramfs held in memory. Linux
-[unpacks concatenated cpio archives](https://docs.kernel.org/driver-api/early-userspace/buffer-format.html), so
-the prepared image can stay pinned while only the scripts change, without `cpio` or a compiler on the host.
-Appending, rather than returning a separate archive, keeps the 4-byte alignment rule in one tested place.
-Write entries `script.1` to `script.8` as root-owned regular files with `nlink` 1, mode 0444 and zero timestamps.
-Use zero for other unspecified numeric fields and end with a padded `TRAILER!!!`. Add no dependencies.
-The PR also updates the crate inventory and the sandbox README.
-Start from a stub that returns success unchanged, so these tests fail on assertions:
+**December 20 amendment (WSR-05, WSR-07) — admission before boot**
 
-- One script after a fixed base gives exact hand-written `newc` bytes, and repeating the call gives the same bytes.
-- For base lengths 0 to 3 modulo 4, the base is kept, padding is zero and the archive starts on a multiple of 4.
-- Several scripts of different lengths, including multibyte text, read back in order through a small test reader.
-- No scripts, 9 scripts, or over 1 MiB of script bytes in total (excluding the base) is refused with the base
-  unchanged; 8 scripts and exactly 1 MiB pass and read back complete.
+D-025 requires resolution before execution. For the first launcher, admit only a small
+language of literal commands implemented by the pinned guest shell. This narrows D-036
+execution input without changing the literal plan, offline previews or the separate smoke
+harness. It grants no exception to D-019 or D-025 beyond the temporary job boundary above.
 
-This alone executes nothing. Then, one PR each: read a bounded stream of step results in Rust, prepare and pin the
-guest image with its PID 1, and connect the macOS helper to `wsr run`. The first two replace parts of `run.sh`.
+Check every decoded script in the selected job before cache access, acquisition or boot.
+Accept the whole script or refuse the job. Never run a shell to classify input. Start with
+this grammar, matching bytes from beginning to end, including the last line without LF:
+
+- Split on LF. Ignore leading and trailing ASCII spaces and tabs on each line. Skip empty
+  lines. Require at least one command per script.
+- A command is exactly `true`, `false`, `exit N` or `echo TEXT`, with one ASCII space
+  between words. N is canonical unsigned decimal from 0 through 255.
+- TEXT is one or more ASCII letters, digits, spaces, underscores, periods or hyphens,
+  starting with a letter or digit and ending with a non-space. Allow one optional literal
+  suffix ` >&2` on echo only. No quoting, escapes, expansions, comments, CR or other bytes.
+  Pass accepted scripts unchanged. Verify the four builtins against the pinned shell before
+  enabling launch. Do not resolve commands through host PATH.
+
+This deliberately rejects many valid GitHub scripts. Checking only the first word misses
+substitutions and later commands. A general shell parser adds maintenance and still cannot
+resolve arbitrary dynamic calls. A bounded linear scan needs no additional tool or process.
+There is no plan or cache migration. Users can preview richer scripts and must simplify
+them for initial execution. Expand the grammar only with reviewed resolution and guest
+tests. Ubuntu images under D-038 still require their own tool qualification.
+
+**Next CLI step:** enforce this check in non-preview `wsr run FILE --job ID`. Test that
+`echo ready`, `echo failed >&2`, `true`, `false` and `exit 29` reach setup. With an empty
+cache, refuse `echo ready` followed by a later step containing `git status`, a second line
+with an external command, `echo $(id)`, `echo ok; id`, `exit 256` and a NUL. Exit 1, identify
+the job and one-based step without printing script contents, suggest the supported subset
+and prove zero fetches and launches. A rejected command in an unselected independent job
+must not veto the selection. Verify dry-run still works offline on the same input.
+
+Then connect the helper for admitted pass/fail jobs. Keep the timeout, overflow and host
+marker acceptance cases above open until their additional constructs are qualified.
+A refusal or skipped fixture never counts as a successful guest test.
 
 ### D-037 — Product minimum Rust 1.87
 
