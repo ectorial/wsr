@@ -51,7 +51,12 @@
 ### Read members of a tar archive
 
 - `wsr_sandbox::read_tar_members` returns named regular files from an uncompressed tar stream within size limits.
-  It does not decompress or download, has no caller, and `wsr run` still executes no jobs.
+  It does not decompress or download, no run uses it, and `wsr run` still executes no jobs.
+
+### Read members of a gzip tar archive
+
+- `wsr_sandbox::read_tar_gz_members` does the same for a gzip archive in memory, and refuses a truncated stream
+  or a wrong checksum. It downloads nothing, no run uses it, and `wsr run` still executes no jobs.
 
 ### Decode a job's guest results
 
