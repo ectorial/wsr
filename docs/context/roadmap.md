@@ -70,6 +70,7 @@ or assets supplied by either. Check exit status and expected logs on both hosts.
 [guest smoke](../sandbox/README.md#current-scaffold) boots one fixed synthetic guest without Docker,
 on ARM64 macOS only; it can run one fixed step or one fixed job of one committed workflow, not an arbitrary job or workflow, and
 Docker-free workflow execution on macOS and Linux remains unproven.
+[D-036](decisions.md#d-036--execute-jobs-through-wsr-run-next) defines the first `wsr run` execution and its acceptance.
 
 Combine compilation, validation, verified tool provisioning, qualified execution paths, job supervision, and results for a small tested
 workflow. Expand dependencies, expressions, outputs, matrices, and actions only through named fixtures.
