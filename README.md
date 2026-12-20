@@ -20,7 +20,7 @@ help/version, shared types, and CLI contract tests exist. `wsr inspect <file>` n
 `wsr run <file> --dry-run` previews static job dependencies. `wsr list` prints the workflow files in `.github/workflows`. `wsr status` counts those files and reports whether `wsr.toml` exists, without reading either. `wsr verify-provider --sha256 HEX < artifact` checks only an artifact's SHA-256 digest, offline, without loading it; add `--component --max-bytes N` to also validate the matching bytes as a WebAssembly Component binary. `wsr verify-plan < plan.json` checks only the structure of an experimental compiler plan, without executing it.
 `wsr verify-guest-result < result.bin` checks a captured guest frame and reports its declared exit code and log sizes without displaying the logs.
 On Apple silicon Macs, `wsr run FILE --job ID` automatically downloads and verifies missing Linux
-guest files for a supported ARM64 shell job. Later attempts reuse the verified cache offline.
+guest files for an ARM64 shell job limited to [literal guest commands](docs/cli/README.md#guest-commands). Later attempts reuse the verified cache offline.
 WSR stages the kernel and guest image with the selected scripts in a private temporary directory
 under `/tmp` and reports the step count. Cleanup runs on scope exit. A forced stop may leave scripts on disk.
 Setup ends with a nonzero exit because the VM launcher is still pending. Workflow execution, permission enforcement,

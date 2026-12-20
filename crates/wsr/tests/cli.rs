@@ -484,6 +484,37 @@ fn guest_setup_follows_validation_and_skips_previews() {
     refusal(&["--job", "passing", "--job", "smoke"], "exactly one");
     refusal(&["--job", "passing", "--yes"], "--yes");
     let job = &["--job", "passing"];
+    refusal(job, "unsupported guest command");
+    // Keep the richer, unselected smoke jobs in the same plan.
+    let admitted = format!(
+        "{workflow}\n  simple:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: echo first\n      - run: echo last >&2\n"
+    );
+    let job = &["--job", "simple"];
+    for script in [
+        "echo private; true",
+        "true\nprivate",
+        "echo $(private)",
+        "exit 256",
+    ] {
+        let yaml = admitted.replace("echo last >&2", &format!("{script:?}"));
+        fs::write(&file, yaml).unwrap();
+        assert!(
+            run(&[
+                "--job",
+                "simple",
+                "--dry-run",
+                "--check-linux",
+                "--literal-plan",
+                "--linux-arch",
+                "arm64"
+            ])
+            .status
+            .success()
+        );
+        refusal(job, "unsupported guest command");
+        assert!(!String::from_utf8_lossy(&run(job).stderr).contains("private"));
+    }
+    fs::write(&file, admitted).unwrap();
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         refusal(job, "absolute HOME");
         let cache = dir.path().join("Library/Application Support/wsr/guest");
@@ -503,6 +534,7 @@ fn guest_setup_follows_validation_and_skips_previews() {
     } else {
         refusal(job, "Apple silicon");
     }
+    let job = &["--job", "passing"];
     for (change, reason) in [
         ("    needs: smoke", "needs"),
         ("    timeout-minutes: 6", "5 minutes"),

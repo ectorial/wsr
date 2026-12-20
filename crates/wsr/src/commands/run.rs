@@ -142,15 +142,56 @@ fn write_timeouts(out: &mut String, job: &JobSummary) -> std::fmt::Result {
     rows.iter().try_for_each(|row| writeln!(out, "  {row}"))
 }
 
-fn assemble_job(
-    mut plan: wsr_gha::LiteralPlan,
-    id: &str,
-    image: &mut Vec<u8>,
-) -> anyhow::Result<usize> {
+// D-036 admits complete literal lines only. Never normalize the staged bytes.
+fn admitted_script(script: &str) -> bool {
+    let mut seen = false;
+    for line in script.split('\n') {
+        let line = line.trim_matches([' ', '\t']);
+        if line.is_empty() {
+            continue;
+        }
+        seen = true;
+        if matches!(line, "true" | "false") {
+            continue;
+        }
+        if let Some(code) = line.strip_prefix("exit ") {
+            if code.parse::<u8>().is_ok_and(|n| n.to_string() == code) {
+                continue;
+            }
+            return false;
+        }
+        let Some(text) = line.strip_prefix("echo ") else {
+            return false;
+        };
+        let text = text.strip_suffix(" >&2").unwrap_or(text);
+        if !text
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+            || text.ends_with(' ')
+            || !text
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b" _.-".contains(&b))
+        {
+            return false;
+        }
+    }
+    seen
+}
+
+fn admitted_scripts(mut plan: wsr_gha::LiteralPlan, id: &str) -> anyhow::Result<Vec<String>> {
     let scripts = plan
         .take_scripts(id)
         .ok_or_else(|| anyhow::anyhow!("wsr run: missing job scripts"))?;
-    wsr_sandbox::append_job_scripts(image, &scripts)
+    anyhow::ensure!(
+        scripts.iter().all(|script| admitted_script(script)),
+        "wsr run: unsupported guest command; expected true, false, exit N or echo TEXT"
+    );
+    Ok(scripts)
+}
+
+fn assemble_job(scripts: &[String], image: &mut Vec<u8>) -> anyhow::Result<usize> {
+    wsr_sandbox::append_job_scripts(image, scripts)
         .map_err(|error| anyhow::anyhow!("wsr run: guest image assembly failed: {error}"))?;
     Ok(scripts.len())
 }
@@ -208,6 +249,7 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
                 && lengths.iter().sum::<usize>() <= wsr_sandbox::MAX_JOB_SCRIPT_BYTES,
             "wsr run: expected at most 8 steps and 1 MiB of scripts"
         );
+        let scripts = admitted_scripts(plan, id)?;
         anyhow::ensure!(
             cfg!(all(target_os = "macos", target_arch = "aarch64")),
             "wsr run: guest setup requires macOS on Apple silicon"
@@ -219,7 +261,7 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
         let dir = home.join("Library/Application Support/wsr/guest");
         let mut guest = wsr_sandbox::ensure_guest(&dir)
             .map_err(|error| anyhow::anyhow!("wsr run: guest setup failed: {error:#}"))?;
-        let count = assemble_job(plan, id, &mut guest.base_image)?;
+        let count = assemble_job(&scripts, &mut guest.base_image)?;
         #[cfg(unix)]
         {
             stage_job(&guest, count)
@@ -744,7 +786,10 @@ jobs:
     let mut image = b"base".to_vec();
     let mut expected = image.clone();
     wsr_sandbox::append_job_scripts(&mut expected, &["echo z", "echo a"]).unwrap();
-    assert_eq!(assemble_job(plan, "chosen", &mut image).unwrap(), 2);
+    assert_eq!(
+        assemble_job(&admitted_scripts(plan, "chosen").unwrap(), &mut image).unwrap(),
+        2
+    );
     assert_eq!(image, expected);
 }
 
@@ -760,4 +805,39 @@ fn staging_stops_before_vm_launch() {
         error.to_string(),
         "wsr run: verified the BusyBox guest and staged boot files (steps: 2); execution is not implemented yet, no VM started and no job ran"
     );
+}
+
+#[test]
+fn guest_command_boundaries() {
+    for script in [
+        "true",
+        "false",
+        "exit 0",
+        "exit 255",
+        "\t echo 1_a.-  b >&2 \t\n\ntrue\n",
+    ] {
+        assert!(admitted_script(script), "{script:?}");
+    }
+    for script in [
+        "",
+        " \t\n",
+        "true\r\n",
+        "false #",
+        "exit +1",
+        "exit 00",
+        "exit  2",
+        "exit 256",
+        "echo",
+        "echo  a",
+        "echo -n",
+        "echo x  >&2",
+        "echo x >&1",
+        "echo é",
+        "echo x\ty",
+        "echo 'x'",
+        "echo x\\",
+        "true\nfalse\nls",
+    ] {
+        assert!(!admitted_script(script), "{script:?}");
+    }
 }
