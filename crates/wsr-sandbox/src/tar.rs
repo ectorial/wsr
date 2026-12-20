@@ -1,5 +1,6 @@
 //! Strict in-memory tar parsing for pinned guest archives.
 
+use flate2::bufread::GzDecoder;
 use std::fmt;
 use std::io::{self, Read, Write};
 
@@ -18,8 +19,8 @@ pub enum TarError {
     Unreadable,
     /// The stream ended before the two zero blocks that end an archive.
     Truncated,
-    /// A header has a bad checksum, no `ustar` magic, an unusable size, or a regular file named
-    /// with a trailing slash.
+    /// A header has a bad checksum, no `ustar` magic or an unusable size, names a regular file with
+    /// a trailing slash, or a single zero block is followed by other data.
     InvalidHeader,
     /// The archive uses a member type or a name prefix that this reader does not interpret.
     Unsupported,
@@ -55,7 +56,8 @@ impl std::error::Error for TarError {}
 
 /// Returns the bytes of exactly the regular files `names` from an uncompressed tar stream, in the
 /// order requested. Names match exactly, including a leading `./`, and are never used as paths.
-/// Any failure returns no bytes.
+/// Names must be distinct; a repeated one is reported as [`TarError::Missing`]. Any failure returns
+/// no bytes.
 ///
 /// Each wanted member may have `max_member` bytes. At most `max_total` bytes are read in all, so a
 /// decompression bomb stops there. Memory grows with the bytes that arrive, not a claimed size.
@@ -118,6 +120,28 @@ pub fn read_tar_members<const N: usize>(
     Ok(found.map(Option::unwrap_or_default))
 }
 
+/// [`read_tar_members`] for a gzip-compressed archive held in memory.
+///
+/// `max_total` limits the uncompressed bytes, including any after the tar end marker. The stream is
+/// always read to its end, so a truncated gzip trailer or a wrong checksum or length is refused as
+/// [`TarError::Unreadable`]. Only the first gzip member is read; bytes after it are ignored.
+pub fn read_tar_gz_members<const N: usize>(
+    gzip: &[u8],
+    names: [&str; N],
+    max_member: u64,
+    max_total: u64,
+) -> Result<[Vec<u8>; N], TarError> {
+    // One byte over the limit tells a longer stream from one that ends there.
+    let mut tar = GzDecoder::new(gzip).take(max_total.saturating_add(1));
+    let members = read_tar_members(&mut tar, names, max_member, max_total)?;
+    // gzip's checksum is verified only at the stream's end.
+    io::copy(&mut tar, &mut io::sink()).map_err(|_| TarError::Unreadable)?;
+    if tar.limit() == 0 {
+        return Err(TarError::TotalTooLarge);
+    }
+    Ok(members)
+}
+
 /// What an accepted header says about its member.
 #[derive(Debug, PartialEq, Eq)]
 struct Header<'a> {
@@ -173,6 +197,7 @@ fn octal(field: &[u8]) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::{TarError::*, *};
+    use flate2::{Compression, write::GzEncoder};
 
     /// Sets a header's checksum to match its other bytes.
     fn seal(mut entry: Vec<u8>) -> Vec<u8> {
@@ -206,6 +231,16 @@ mod tests {
 
     fn read<const N: usize>(tar: &[u8], names: [&str; N]) -> Result<[Vec<u8>; N], TarError> {
         read_tar_members(tar, names, 4096, 1 << 20)
+    }
+
+    fn gzip(tar: &[u8]) -> Vec<u8> {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(tar).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    fn read_gz(gzip: &[u8]) -> Result<[Vec<u8>; 1], TarError> {
+        read_tar_gz_members(gzip, ["a"], 4096, 1 << 20)
     }
 
     /// Returns one byte per read.
@@ -250,7 +285,7 @@ mod tests {
         let mut cases: Vec<_> = b"xgLKS7".iter().map(|&k| entry("x", k, b"1")).collect();
         let a = || entry("a", b'0', b"1");
         cases.push(patched(a(), 345, b"prefix"));
-        // The reserved span is checked from its first byte to its last.
+        // The prefix span is checked from its first byte to its last.
         cases.extend([345, 499].map(|at| patched(a(), at, b"\x01")));
         cases
     }
@@ -383,6 +418,41 @@ mod tests {
         assert_eq!(read(&huge, ["b"]), Err(TotalTooLarge));
         let unlimited = read_tar_members(&huge[..], ["a"], u64::MAX, u64::MAX);
         assert_eq!(unlimited, Err(Truncated));
+    }
+
+    #[test]
+    fn a_truncated_or_corrupted_gzip_stream_is_refused() {
+        let whole = gzip(&archive(&[entry("a", b'0', b"1")]));
+        assert_eq!(read_gz(&whole), Ok([b"1".to_vec()]));
+        for len in 0..whole.len() {
+            assert_eq!(read_gz(&whole[..len]), Err(Unreadable), "{len} bytes");
+        }
+        // The magic, the first block's type (made invalid), then the checksum and length at the end.
+        let trailer = (whole.len() - 8..whole.len()).map(|at| (at, 1));
+        for (at, bits) in [(0, 1), (10, 6)].into_iter().chain(trailer) {
+            let mut bad = whole.clone();
+            bad[at] ^= bits;
+            assert_eq!(read_gz(&bad), Err(Unreadable), "byte {at}");
+        }
+    }
+
+    #[test]
+    fn gzip_limits_are_inclusive_and_cover_bytes_after_the_end_marker() {
+        let mut tar = archive(&[entry("a", b'0', b"12345")]);
+        tar.extend([0; 700]);
+        let (gz, total) = (gzip(&tar), tar.len() as u64);
+        let want = Ok([b"12345".to_vec()]);
+        for limit in [total, u64::MAX] {
+            assert_eq!(read_tar_gz_members(&gz, ["a"], 5, limit), want);
+        }
+        for limit in 0..total {
+            let over = read_tar_gz_members(&gz, ["a"], 5, limit);
+            assert_eq!(over, Err(TotalTooLarge), "limit {limit}");
+        }
+        let over = read_tar_gz_members(&gz, ["a"], 4, total);
+        assert_eq!(over, Err(MemberTooLarge));
+        let missing = read_tar_gz_members(&gz, ["b"], 5, total);
+        assert_eq!(missing, Err(Missing));
     }
 
     #[test]

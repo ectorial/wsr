@@ -47,13 +47,17 @@ link or FIFO; on Unix the open uses `O_NOFOLLOW | O_NONBLOCK`, and parent direct
 swap between check and open is not prevented. It never downloads. Nothing calls it, `wsr run` still does not
 execute jobs, and it is not isolation evidence.
 
-`read_tar_members` in the same crate returns the exact bytes of named regular files from an uncompressed tar
-stream, in memory and within a limit per member and in total. It reads through the end marker and refuses pax and
-GNU extensions, name prefixes and base-256 sizes rather than guess. A manual run on December 20, 2026, fed by `zstd`
-and `gzip`, returned the pinned Kata 4.4.0 kernel digest (an 18,883,072-byte member, 103,440,384 bytes in all) and the
-same Alpine busybox and loader bytes as `tar`, and refused limits one byte lower. No automated test covers the real
-archives. The function does not decompress or download. Nothing calls it, `wsr run` still executes no jobs, and it is
+`read_tar_members` in the same crate returns the exact bytes of named regular files from an uncompressed tar stream, in
+memory and within a limit per member and in total. It reads through the end marker and refuses pax and GNU extensions,
+name prefixes and base-256 sizes rather than guess. A manual run on December 20, 2026, fed by `zstd` and `gzip`,
+returned the pinned Kata 4.4.0 kernel digest (an 18,883,072-byte member, 103,440,384 bytes read through the end marker)
+and the same Alpine busybox and loader bytes as `tar`, and refused limits one byte lower. No automated test covers the
+real archives. The function does not decompress or download. No run uses it, `wsr run` still executes no jobs, and it is
 not isolation evidence.
+
+`read_tar_gz_members` does the same for a gzip archive held in memory. It decompresses to the end of the gzip stream
+within the total limit, so a truncated stream or a wrong checksum is refused. No run uses it, `wsr run` still
+executes no jobs, and it is not isolation evidence.
 
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over

@@ -359,7 +359,11 @@ for delivery gates.
   Unit tests cover exact bytes and order, padding, every truncated prefix, duplicates, refused headers and
   extensions, both limits and read errors. A manual run on December 20, 2026, fed by `zstd` and `gzip`, returned the
   pinned Kata kernel digest and `tar`'s Alpine busybox and loader bytes, and refused limits one byte lower; no test
-  covers them. Nothing calls it, it does not decompress or download, `wsr run` runs no jobs, and it is no isolation proof.
+  covers them. No run uses it, it does not decompress or download, `wsr run` runs no jobs, and it is no isolation proof.
+- [x] `wsr-sandbox::read_tar_gz_members` does the same for a gzip archive in memory, reading the stream to its end
+  (D-036). Unit tests cover every truncated prefix, corrupt magic, data, checksum and length, and both limits, also
+  for bytes after the end marker (December 20, 2026: red against a stub, green after). No run uses it, it
+  downloads nothing, `wsr run` still does not execute jobs, and it is not isolation evidence.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe
