@@ -393,7 +393,9 @@ for delivery gates.
   verified reuse and refusal of damaged files. A manual cold download into a temporary directory returned
   the pinned 18,883,072-byte kernel and 1,660,740-byte image, then a warm call returned identical bytes.
   On Apple silicon macOS, `wsr run FILE --job ID` calls this after validation.
-  Job execution remains pending.
+- [x] After assembly, `wsr run` stages the verified kernel and job initramfs via `wsr-sandbox::BootFiles`.
+  Unix tests cover exact bytes, private modes, concurrent guards and cleanup on drop and partial failure.
+  The command still returns an error before VM launch. Job execution remains pending.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe

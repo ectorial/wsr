@@ -3,7 +3,8 @@
 ### Prepare Linux guest files automatically
 
 - On Apple silicon Macs, `wsr run FILE --job ID` fetches missing guest files for supported ARM64 shell jobs
-  and verifies cached files offline. Dry runs stay offline. Job execution remains unavailable.
+  and verifies cached files offline. It stages the kernel and job image in private temporary files
+  and removes them on return. Dry runs stay offline. Job execution remains unavailable.
 
 ### Require Rust 1.87
 
