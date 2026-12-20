@@ -1,7 +1,9 @@
-//! Building the guest's base image from its pinned Alpine archive.
+//! Building the guest's base image and reading its kernel from their pinned archives.
 
 use crate::pinned_file::sha256_hex;
+use crate::tar::read_whole_tar;
 use crate::{PinnedFileError, TarError, base_image, read_pinned_file, read_tar_gz_members};
+use ruzstd::decoding::StreamingDecoder;
 use std::{fmt, path::Path};
 
 /// SHA-256 of the image [`base_image_from_archive`] returns, in lowercase hexadecimal.
@@ -18,7 +20,23 @@ const MAX_TAR_BYTES: u64 = 8_949_760;
 /// The exact size of `BusyBox`, the larger of the two members.
 const MAX_MEMBER_BYTES: u64 = 919_296;
 
-/// A refusal from [`base_image_from_archive`]; it never contains archive contents.
+/// SHA-256 of the kernel [`kernel_from_archive`] returns, in lowercase hexadecimal.
+pub const KERNEL_SHA256: &str = "daa09cde28472ee6afad203a20c94a6ce1c96c9d8dffafdd4c0e87c59262d64a";
+
+/// Kata Containers 4.4.0's ARM64 `kata-static-substrate` archive, also pinned in
+/// `tools/guest-smoke/run.sh`.
+const KATA_SHA256: &str = "227cb3de0e98da47d5d9b3c48f263aa81e232345e6b1ce56de4dc374cf178e41";
+const KATA_BYTES: u64 = 38_348_343;
+/// The archive's exact uncompressed size.
+const MAX_KATA_TAR_BYTES: u64 = 103_444_480;
+/// The window its single zstd frame declares.
+const KATA_WINDOW_BYTES: u64 = 4 << 20;
+const KERNEL: &str = "./opt/kata/share/kata-containers/vmlinux-6.18.62-211";
+/// The kernel's exact size.
+const MAX_KERNEL_BYTES: u64 = 18_883_072;
+
+/// A refusal from [`base_image_from_archive`] or [`kernel_from_archive`]; it never contains archive
+/// contents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GuestAssetError {
     /// The archive file could not be loaded or does not match its pin.
@@ -27,6 +45,8 @@ pub enum GuestAssetError {
     Tar(TarError),
     /// The image's SHA-256 is not [`BASE_IMAGE_SHA256`].
     ImageMismatch,
+    /// The kernel's SHA-256 is not [`KERNEL_SHA256`].
+    KernelMismatch,
 }
 
 impl fmt::Display for GuestAssetError {
@@ -35,6 +55,7 @@ impl fmt::Display for GuestAssetError {
             Self::Archive(error) => error.fmt(f),
             Self::Tar(error) => error.fmt(f),
             Self::ImageMismatch => f.write_str("the base image does not match its pin"),
+            Self::KernelMismatch => f.write_str("the kernel does not match its pin"),
         }
     }
 }
@@ -66,10 +87,44 @@ fn image_from_gzip(archive: &[u8], sha256: &str) -> Result<Vec<u8>, GuestAssetEr
     Ok(image)
 }
 
+/// Returns the guest kernel from a local copy of the pinned Kata Containers 4.4.0 ARM64 archive.
+///
+/// The file must match its pinned SHA-256 and size. It is decompressed in memory within fixed
+/// limits, through the zstd checksum at its end, and only the kernel is kept. The kernel is returned
+/// only if its digest is [`KERNEL_SHA256`]; any failure returns no bytes.
+///
+/// It downloads, extracts to disk and executes nothing, and proves no isolation.
+pub fn kernel_from_archive(path: &Path) -> Result<Vec<u8>, GuestAssetError> {
+    let archive =
+        read_pinned_file(path, KATA_SHA256, KATA_BYTES).map_err(GuestAssetError::Archive)?;
+    kernel_from_zstd(&archive, KERNEL_SHA256)
+}
+
+/// [`kernel_from_archive`] after the archive's own check, for a kernel with digest `sha256`.
+fn kernel_from_zstd(mut archive: &[u8], sha256: &str) -> Result<Vec<u8>, GuestAssetError> {
+    const UNREADABLE: GuestAssetError = GuestAssetError::Tar(TarError::Unreadable);
+    // `ruzstd` buffers a whole window before it returns any output, and allows 128 MiB by default.
+    let mut zstd = StreamingDecoder::new_with_max_window_size(&mut archive, KATA_WINDOW_BYTES)
+        .map_err(|_| UNREADABLE)?;
+    let [kernel] = read_whole_tar(&mut zstd, [KERNEL], MAX_KERNEL_BYTES, MAX_KATA_TAR_BYTES)
+        .map_err(GuestAssetError::Tar)?;
+    // `ruzstd` leaves comparing the content checksum, and looking for data after the frame, to the
+    // caller. A frame without a checksum is refused too.
+    let frame = zstd.into_frame_decoder();
+    if frame.get_checksum_from_data() != frame.get_calculated_checksum() || !archive.is_empty() {
+        return Err(UNREADABLE);
+    }
+    if sha256_hex(&kernel) != sha256 {
+        return Err(GuestAssetError::KernelMismatch);
+    }
+    Ok(kernel)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{GuestAssetError::*, *};
     use crate::tar::tests::{archive, entry, gzip};
+    use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
     const BUSYBOX: &str = "./bin/busybox";
     const LOADER: &str = "./lib/ld-musl-aarch64.so.1";
@@ -144,6 +199,110 @@ mod tests {
         ] {
             file.as_file().set_len(len).unwrap();
             assert!(base_image_from_archive(file.path()) == Err(Archive(error)));
+        }
+        for (len, error) in [
+            (KATA_BYTES, PinnedFileError::DigestMismatch),
+            (KATA_BYTES + 1, PinnedFileError::TooLarge),
+        ] {
+            file.as_file().set_len(len).unwrap();
+            assert!(kernel_from_archive(file.path()) == Err(Archive(error)));
+        }
+    }
+
+    /// SHA-256 of `b"kernel"`, computed by `shasum`.
+    const SAMPLE_KERNEL_SHA256: &str =
+        "6923dd1bc0460082c5d55a831908c24a282860b7f1cd6c2b79cf1bc8857c639c";
+
+    /// `tar` as one zstd frame with a content checksum, claiming the Kata archive's 4 MiB window.
+    fn zstd(tar: &[u8]) -> Vec<u8> {
+        zstd_at(CompressionLevel::Fastest, tar)
+    }
+
+    fn zstd_at(level: CompressionLevel, tar: &[u8]) -> Vec<u8> {
+        let mut frame = compress_to_vec(tar, level);
+        frame[5] = 0x60;
+        frame
+    }
+
+    fn kernel_tar(data: &[u8]) -> Vec<u8> {
+        archive(&[entry("./opt/", b'5', b""), entry(KERNEL, b'0', data)])
+    }
+
+    fn kernel(zstd: &[u8]) -> Result<Vec<u8>, GuestAssetError> {
+        kernel_from_zstd(zstd, SAMPLE_KERNEL_SHA256)
+    }
+
+    #[test]
+    fn a_small_zstd_archive_gives_the_pinned_kernel_only() {
+        let frame = zstd(&kernel_tar(b"kernel"));
+        assert_eq!(kernel(&frame), Ok(b"kernel".to_vec()));
+        assert_eq!(kernel(&zstd(&kernel_tar(b"other"))), Err(KernelMismatch));
+        let real_pin = kernel_from_zstd(&frame, KERNEL_SHA256);
+        assert_eq!(real_pin, Err(KernelMismatch));
+    }
+
+    #[test]
+    fn a_truncated_corrupted_or_extended_zstd_frame_is_refused() {
+        let whole = zstd(&kernel_tar(b"kernel"));
+        let refused = Err(Tar(TarError::Unreadable));
+        for len in 0..whole.len() {
+            assert_eq!(kernel(&whole[..len]), refused, "{len} bytes");
+        }
+        // The magic, no checksum flag, a 4.5 MiB window, the first block's type (made invalid), then
+        // each checksum byte.
+        let checksum = (whole.len() - 4..whole.len()).map(|at| (at, 1));
+        for (at, bits) in [(0, 1), (4, 4), (5, 1), (6, 2)].into_iter().chain(checksum) {
+            let mut bad = whole.clone();
+            bad[at] ^= bits;
+            assert_eq!(kernel(&bad), refused, "byte {at}");
+        }
+        // A complete frame that has no checksum to compare.
+        let mut unchecked = whole[..whole.len() - 4].to_vec();
+        unchecked[4] ^= 4;
+        assert_eq!(kernel(&unchecked), refused);
+        // Only one frame is decoded, so nothing may follow it.
+        for extra in [&b"\0"[..], &whole] {
+            assert_eq!(kernel(&[&whole, extra].concat()), refused);
+        }
+    }
+
+    #[test]
+    fn a_zstd_block_whose_sequences_expand_past_128_kib_is_refused() {
+        // RUSTSEC-2026-0344: eight raw bytes, then a block that only repeats them `n` times, 65,539
+        // bytes each, plus `extra` in both bytes of a 16-bit field, so 0xff adds 65,535.
+        let frame = |n: u8, extra: u8| {
+            let mut block = vec![0, n, 0x54, 0, 0, 52];
+            block.resize(6 + 2 * usize::from(n), extra);
+            block.push(1);
+            let raw = b"\x28\xb5\x2f\xfd\x00\x60\x40\x00\x00repeated";
+            [&raw[..], &[5 | (block.len() as u8) << 3, 0, 0], &block].concat()
+        };
+        // Within the limit it decodes, and only its tar header is wrong.
+        assert_eq!(kernel(&frame(1, 0)), Err(Tar(TarError::InvalidHeader)));
+        for bad in [frame(1, 0xff), frame(2, 0)] {
+            assert_eq!(kernel(&bad), Err(Tar(TarError::Unreadable)));
+        }
+    }
+
+    #[test]
+    fn the_kernel_tar_limit_is_inclusive_and_covers_bytes_after_the_end_marker() {
+        // Compressing this much is slow in debug builds.
+        let stored = |tar: &[u8]| zstd_at(CompressionLevel::Uncompressed, tar);
+        let mut tar = kernel_tar(b"kernel");
+        tar.resize(MAX_KATA_TAR_BYTES as usize, 0);
+        assert!(kernel(&stored(&tar)) == Ok(b"kernel".to_vec()));
+        tar.push(0);
+        assert!(kernel(&stored(&tar)) == Err(Tar(TarError::TotalTooLarge)));
+    }
+
+    #[test]
+    fn a_missing_or_oversize_kernel_is_refused() {
+        let other = zstd(&archive(&[entry("./vmlinux", b'0', b"kernel")]));
+        assert_eq!(kernel(&other), Err(Tar(TarError::Missing)));
+        // At the limit only the kernel digest differs.
+        for (extra, error) in [(0, KernelMismatch), (1, Tar(TarError::MemberTooLarge))] {
+            let big = kernel_tar(&vec![0; MAX_KERNEL_BYTES as usize + extra]);
+            assert!(kernel(&zstd(&big)) == Err(error));
         }
     }
 }

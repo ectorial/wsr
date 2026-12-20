@@ -370,6 +370,12 @@ for delivery gates.
   image digests (December 20, 2026: red against a stub, green after). A manual run on the real archive gave the pinned
   image, 1,660,740 bytes; no test covers it. Nothing calls it, `wsr run` still does not execute jobs, and it is not
   isolation evidence.
+- [x] `wsr-sandbox::kernel_from_archive` returns the guest kernel in memory from a local copy of the pinned Kata 4.4.0
+  zstd archive only if it matches `KERNEL_SHA256` (D-036). Unit tests use synthetic frames: every truncated prefix, a
+  corrupt header, block type and checksum, too large a window, a block whose sequences expand past 128 KiB, data after the frame, both limits, a missing
+  member and wrong archive and kernel digests (December 20, 2026: red against a stub, green after). A manual run on
+  the real archive gave the pinned kernel, 18,883,072 bytes; no test covers it. Nothing calls it, `wsr run` still does
+  not execute jobs, and it is not isolation evidence.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe
