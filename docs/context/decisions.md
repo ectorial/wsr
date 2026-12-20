@@ -298,6 +298,7 @@ output channels, artifact operations, or other audited host interfaces.
 
 **Fallback rule:** tier selection completes before a side-effecting step begins. `wsr` does not
 automatically replay a partially executed step in a more permissive backend.
+[D-036](#d-036--execute-jobs-through-wsr-run-next) temporarily relaxes per-step environments for `wsr run`.
 
 **Platform constraint:** Linux containers share a Linux kernel and can provide different Linux
 userlands, but they do not provide faithful Windows or macOS execution. True cross-OS matrices
@@ -386,6 +387,7 @@ tested platform/backend combinations and their residual trust assumptions.
 
 **Still unresolved:** concrete backend, policy/grant format, and enforceable resource and network
 restrictions. Initial execution platforms are resolved by D-020; the threat model by D-021.
+[D-036](#d-036--execute-jobs-through-wsr-run-next) temporarily relaxes per-step grants for `wsr run`.
 
 ### D-020 — Linux jobs from macOS and Linux machines first
 
@@ -435,6 +437,7 @@ processes surviving termination. Reject unsupported enforcement requirements bef
 
 **Still unresolved:** the outer isolation boundary for system jobs, boundary lifecycle and reuse,
 and whether a dedicated CI environment can satisfy that boundary without another nested VM.
+[D-036](#d-036--execute-jobs-through-wsr-run-next) is a temporary exception that does not meet this contract.
 
 ### D-022 — Explicit broad-access compatibility profile
 
@@ -648,7 +651,8 @@ host evidence. Only explicit user-configured connectors may publish externally.
 **Decision (November 6, 2026):** the owner authorized option 1 of the inspection prerequisite
 review: temporarily link the GHA compiler into the host for explicit local-file inspection.
 This is a scoped exception to the Component-only activation path in D-007/D-009/D-010, not a
-replacement of the target architecture. It grants no execution rights. See D-035 for the later preview scope.
+replacement of the target architecture. It grants no execution rights. See D-035 for the later preview scope and
+[D-036](#d-036--execute-jobs-through-wsr-run-next) for a temporary exception.
 
 Keep parsing and validation in `wsr-gha`, temporary GHA-derived source summaries in `wsr-types` (D-033), and
 file IO/rendering in the CLI host. Do not reinterpret legacy `WorkflowIR` as the accepted model.
@@ -727,34 +731,46 @@ Never share writable guest state across jobs. These are design choices pending i
 ### D-036 — Execute jobs through `wsr run` next
 
 **Decision (December 19, 2026):** the next deliveries make `wsr run FILE --job ID` execute one job in one
-disposable Linux VM. Today that command, without `--dry-run`, still reports "not implemented yet"; everything
-below is planned. Pause new dry-run flags and new [guest smoke](../sandbox/README.md#current-scaffold) modes
-unless they unblock this path or fix a defect. This refines D-035; its VM boundary stands.
+disposable Linux VM. Today `wsr run FILE` reports "not implemented yet" and exits 1, and `--job` without
+`--dry-run` is a usage error (exit 2). The PR that connects execution changes that contract and its test.
+Everything below is planned. Pause new dry-run flags and new
+[guest smoke](../sandbox/README.md#current-scaffold) modes unless they unblock this path or fix a defect.
+This refines D-035 and keeps its VM boundary. For this path only, it supersedes D-031's "no execution rights"
+and D-035's rule that the preview cannot authorize execution: the built-in compiler may supply the literal plan
+until Gate 1b provides a Component. It does not satisfy Gate 1b.
 
 **Why:** the preview already extracts ordered scripts and the smoke already runs them in a guest, but only
 through a shell harness and for one committed workflow. More flags or modes would not close that gap.
-At commit b14c29d, on an Apple M4 Max with macOS 27.3 and warm caches, five `workflow` runs took about 0.20 to
-0.23 s from starting the VM helper to a stopped guest. Whole `run.sh job` runs took 2.2 to 2.3 s, and 3.6 s the
-first time; that includes compiling the Swift helper (about 0.4 s) and a fixed 1 s sleep. Cold page cache,
+At commit b14c29d, on an Apple M4 Max with macOS 27.3 and caches already present, five `workflow` runs took
+about 0.20 to 0.23 s from starting the VM helper to a stopped guest. Whole `run.sh job` runs took 2.2 to 2.3 s,
+and 3.6 s the first time; that includes compiling the Swift helper (about 0.4 s) and a fixed 1 s sleep. Cold page cache,
 memory, parallel jobs, Linux hosts and other runners were not measured, so this supports no comparison.
 
 **Scope of the first version:**
 
-- Input is the existing literal-plan subset: one job without `needs`, up to 8 literal `sh` steps. A declared
-  `timeout-minutes` is enforced or refused, never ignored, and every run has an overall deadline. `--job` in the
-  preview also selects prerequisites; execution refuses them until jobs can run in order.
+- Input is the existing literal-plan subset: one job without `needs`, up to 8 literal `sh` steps. Execution
+  requires exactly one `--job`; none, several or an unknown ID is refused before boot. `--job` in the preview
+  also selects prerequisites; execution refuses them until jobs can run in order.
+- The overall deadline is a fixed, documented value. A declared `timeout-minutes` above it is refused before
+  boot; a shorter one is enforced.
+- Each step may write at most 4 KiB to each of stdout and stderr; more fails the job and may lose earlier logs.
 - Each job gets a new VM. Add warm VMs or snapshots only if the measurements D-035 requires show a need.
 - The guest architecture must match the host. Apple silicon therefore runs `ubuntu-24.04-arm` jobs and refuses
   `ubuntu-24.04`. The guest is BusyBox on a pinned kernel, not GitHub's Ubuntu image; the output says so.
 - Kernel, userland and the guest's PID 1 are prepared by an explicit command and pinned by SHA-256. PID 1 is
-  not pinned yet: the smoke compiles it on every run. `wsr run` never downloads, which is narrower than D-027's
-  routine acquisition and applies only to these guest assets.
+  not pinned yet: the smoke compiles it on every run, so today preparing it needs `zig` on the host. How the
+  prepare command will obtain a pinned PID 1 is open. `wsr run` never downloads, which is narrower than
+  D-027's routine acquisition and applies only to these guest assets.
 - Unsupported syntax, hosts or architectures and missing or altered assets are refused before boot. Nothing
   ever falls back to running on the host.
 - Every run prints that execution is experimental. The guest gets no network, host files, environment or
-  credentials. Steps share one guest and one uid, so this is a temporary exception to the per-step separation
-  in D-016 and D-019. Until [roadmap gate 3](roadmap.md#3-prove-isolated-linux-system-execution) passes, run only
-  workflows you trust: booting a VM does not prove isolation.
+  credentials. Steps share one guest and one uid, so until gate 3 passes this is a temporary exception to
+  per-step environments and grants (D-016, D-019, D-035) and does not meet D-021's malicious-workload contract.
+  A step can interfere with later steps and their results. The VM boundary, the lack of network, host files and
+  credentials, and refusal instead of host fallback are not relaxed. The owner's explicit `wsr run` invocation
+  is the authorization; a workflow cannot enable this. Until
+  [roadmap gate 3](roadmap.md#3-prove-isolated-linux-system-execution) passes, run only workflows you trust:
+  booting a VM does not prove isolation.
 
 **Backend boundary:** `wsr-sandbox` takes a prepared guest, ordered scripts and limits, and returns one result
 per started step. The engine owns the plan and passes scripts in; no GHA or hypervisor type crosses the boundary.
@@ -780,22 +796,28 @@ off. The fixtures use only `sh` builtins and are also run once on GitHub's `ubun
 | --- | --- |
 | `wsr run FIXTURE --job pass` | Exit 0. Each step's stdout and stderr match the reference text. |
 | `wsr run FIXTURE --job fail` | Step 2 exits 29: steps 1 and 2 show their logs, step 3 never starts, stderr names step 2 and code 29, and `wsr` exits 1. |
-| `fail`, with a step that hangs or exceeds the log limit | Exit 1 with the reason, never success; no helper or VM remains. |
-| Altered or missing asset, missing helper, `ubuntu-24.04`, `needs`, 9 steps, unsupported syntax, Linux host | Exit 1 with a specific error, before any VM starts and with no step output. |
+| `wsr run FIXTURE --job hang` | Exit 1 with the reason within the overall deadline plus a stated teardown allowance, never success; no helper or VM remains. |
+| `wsr run FIXTURE --job overflow` | A step writes past the log cap: exit 1 with the reason, never success; no helper or VM remains. |
+| Altered or missing asset, missing helper, `needs`, 9 steps, unsupported syntax, no, several or an unknown `--job`, `timeout-minutes` above the deadline | Exit 1 with a specific error, before any VM starts and with no step output. |
+| `ubuntu-24.04` (its own file) | Same refusal. The decoder rejects a whole file containing another label, so this case cannot share a file. |
+| Linux host, checked on a Linux host | Same refusal, until a Linux backend exists. |
 
-Results keep stdout and stderr apart, so their relative order is not compared with GitHub's merged log.
+Step stdout goes to `wsr` stdout and step stderr to `wsr` stderr. WSR's own messages go to stderr with a fixed
+prefix and are excluded from the comparison. Results keep the streams apart, so their relative order is not
+compared with GitHub's merged log.
 
 **Gaps after that, in order:**
 
-1. Raise the 4 KiB log cap per stream toward the decoder's 1 MiB per step, and keep the logs of finished steps
-   when a later one fails; today one overflow discards them all.
+1. Raise the 4 KiB cap per stream toward the decoder's 1 MiB per step (both streams combined) and the helper's
+   1 MiB cap per job, and keep the logs of finished steps when a later one fails; today one overflow discards them all.
 2. A writable workspace shared by the job's steps.
 3. `env`, `GITHUB_ENV` and outputs.
 4. `bash` and a fuller userland, then more steps and `needs`.
 5. Network access, only with an explicit grant and after gate 3.
 
-Processes left running between steps are not a compatibility gap: GitHub's runner also
-[stops them only when the job ends](https://www.meziantou.net/how-to-keep-processes-running-after-a-github-action-job-ends.htm).
+Processes left running between steps are not a compatibility gap: GitHub's runner cleans up leftover processes
+it can still identify
+[when the job ends, not between steps](https://github.com/actions/runner/blob/55f52e57985ab40b2bce0e5747564787525abaae/src/Runner.Worker/JobExtension.cs#L891-L939).
 They do conflict with D-016, which must be reconciled before gate 3.
 
 **Next step (worker A):** one PR of at most about 200 changed lines adds a function to `wsr-sandbox` that appends a
@@ -809,7 +831,8 @@ Start from a stub that returns success unchanged, so these tests fail on asserti
 - One script after a fixed base gives exact hand-written `newc` bytes, and repeating the call gives the same bytes.
 - For base lengths 0 to 3 modulo 4, the base is kept, padding is zero and the archive starts on a multiple of 4.
 - Several scripts of different lengths, including multibyte text, read back in order through a small test reader.
-- No scripts, 9 scripts, or over 1 MiB in total is refused with the base unchanged; 8 scripts and exactly 1 MiB pass.
+- No scripts, 9 scripts, or over 1 MiB of script bytes in total (excluding the base) is refused with the base
+  unchanged; 8 scripts and exactly 1 MiB pass and read back complete.
 
 This alone executes nothing. Then, one PR each: read a bounded stream of step results in Rust, prepare and pin the
 guest image with its PID 1, and connect the macOS helper to `wsr run`. The first two replace parts of `run.sh`.
