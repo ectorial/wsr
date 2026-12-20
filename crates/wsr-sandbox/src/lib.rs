@@ -59,13 +59,14 @@ pub fn base_image(busybox: &[u8], musl_loader: &[u8]) -> Vec<u8> {
     const FILE: u32 = 0o100_555;
     const SYMLINK: u32 = 0o120_777;
     let mut out = Vec::new();
-    // A directory has two links plus one per subdirectory.
-    append_entry(&mut out, ".", DIR, 5, b"");
-    append_entry(&mut out, "bin", DIR, 2, b"");
+    // One link each, directories too: every inode number is 0, so with more links host tools such as
+    // bsdtar would take the directories for hard links to each other.
+    append_entry(&mut out, ".", DIR, 1, b"");
+    append_entry(&mut out, "bin", DIR, 1, b"");
     append_entry(&mut out, "bin/busybox", FILE, 1, busybox);
     append_entry(&mut out, "bin/sh", SYMLINK, 1, b"/bin/busybox");
-    append_entry(&mut out, "dev", DIR, 2, b"");
-    append_entry(&mut out, "lib", DIR, 2, b"");
+    append_entry(&mut out, "dev", DIR, 1, b"");
+    append_entry(&mut out, "lib", DIR, 1, b"");
     append_entry(&mut out, "lib/ld-musl-aarch64.so.1", FILE, 1, musl_loader);
     append_entry(&mut out, "init", FILE, 1, guest_init());
     append_entry(&mut out, "TRAILER!!!", 0, 0, b"");
@@ -217,12 +218,12 @@ mod tests {
         let (dir, file, link) = (0o040_755, 0o100_555, 0o120_777);
         #[rustfmt::skip]
         let expected: [(&str, u32, u32, &[u8]); 8] = [
-            (".", dir, 5, b""),
-            ("bin", dir, 2, b""),
+            (".", dir, 1, b""),
+            ("bin", dir, 1, b""),
             ("bin/busybox", file, 1, b"\x7fBB\0\xff"),
             ("bin/sh", link, 1, b"/bin/busybox"),
-            ("dev", dir, 2, b""),
-            ("lib", dir, 2, b""),
+            ("dev", dir, 1, b""),
+            ("lib", dir, 1, b""),
             ("lib/ld-musl-aarch64.so.1", file, 1, b"loader"),
             ("init", file, 1, guest_init()),
         ];
@@ -239,7 +240,7 @@ mod tests {
     fn base_image_has_exact_directory_and_symlink_bytes() {
         #[rustfmt::skip]
         let directory = concat!(
-            "070701", "00000000", "000041ed", "00000000", "00000000", "00000002", "00000000",
+            "070701", "00000000", "000041ed", "00000000", "00000000", "00000001", "00000000",
             "00000000", "00000000", "00000000", "00000000", "00000000", "00000004", "00000000",
             "bin\0\0\0",
         );
