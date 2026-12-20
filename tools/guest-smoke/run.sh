@@ -22,6 +22,9 @@ alpine="alpine-minirootfs-3.25.1-aarch64.tar.gz"
 alpine_sha=ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964
 userland_cache=$cache/$alpine
 userland_src=${WSR_GUEST_SMOKE_USERLAND:-$userland_cache}  # Boots only; the pin still applies.
+# The prebuilt PID 1 (init.c); wsr-sandbox's GUEST_INIT_SHA256 pins the same file and says how to rebuild it.
+init_src=$root/crates/wsr-sandbox/guest/init-aarch64
+init_sha=977f1e1d2040b14136185a83923bdf882a9753f49a0a40317c9d66e64c5e3eb6
 vm_service=com.apple.Virtualization.VirtualMachine
 sha() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
 case $mode in ok | fail | mixed | credentials | descriptors | shell | workflow | job | job-pass | job-overflow | overflow | hang | prepare) ;; *) echo "usage: run.sh [prepare|ok|fail|mixed|credentials|descriptors|shell|workflow|job|job-pass|job-overflow|overflow|hang]" >&2; exit 2 ;; esac
@@ -67,6 +70,7 @@ if [ "$mode" = prepare ]; then
     exit 0
 fi
 [ -f "$kernel_src" ] || { echo "kernel: missing; run tools/guest-smoke/run.sh prepare first" >&2; exit 2; }
+[ -f "$init_src" ] || { echo "init: missing $init_src" >&2; exit 2; }
 if { [ "$guest" = shell ] || [ -n "$job" ]; } && [ ! -f "$userland_src" ]; then
     echo "userland: missing; run tools/guest-smoke/run.sh prepare first" >&2
     exit 2
@@ -83,6 +87,11 @@ cp "$kernel_src" "$run/kernel"
     exit 2
 }
 echo "kernel sha256: verified"
+cp "$init_src" "$run/root/init"
+[ "$(sha "$run/root/init")" = "$init_sha" ] || {
+    echo "init sha256: mismatch; refusing to boot" >&2
+    exit 2
+}
 if [ "$guest" = shell ] || [ -n "$job" ]; then
     cp "$userland_src" "$run/userland"
     [ "$(sha "$run/userland")" = "$alpine_sha" ] || {
@@ -119,10 +128,8 @@ if [ "$guest" = shell ] || [ -n "$job" ]; then
     fi
     chmod 0444 "$run/root/script"*
 fi
-for c in init child; do
-    zig cc -target aarch64-linux-musl -static -Os -o "$run/root/$c" "$here/$c.c"
-done
-chmod 0555 "$run/root/child"  # Readable and executable for the unprivileged uid PID 1 drops to.
+zig cc -target aarch64-linux-musl -static -Os -o "$run/root/child" "$here/child.c"
+chmod 0555 "$run/root/init" "$run/root/child"  # The unprivileged uid PID 1 drops to must run child.
 (cd "$run/root" && find . | cpio -o -H newc -R 0:0 --quiet > "$run/root.cpio")  # Root-owned initramfs.
 swiftc -swift-version 5 -O -module-cache-path "$cache/swift" -o "$run/vm" "$here/vm.swift"
 codesign --force --sign - --entitlements "$here/vm.entitlements" "$run/vm" 2>/dev/null

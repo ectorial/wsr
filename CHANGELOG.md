@@ -30,6 +30,13 @@
 - `wsr_sandbox::append_job_scripts` appends 1 to 8 scripts, at most 1 MiB in total, to an in-memory
   initramfs. It has no caller, and `wsr run` still executes no jobs.
 
+### Ship a pinned guest PID 1
+
+- `wsr_sandbox::guest_init` returns a prebuilt static ARM64 Linux PID 1, pinned by `GUEST_INIT_SHA256`. The
+  guest smoke boots it instead of compiling its own, and refuses an altered or missing copy. It has no other
+  caller, and `wsr run` still executes no jobs.
+- The guest smoke now names the output bound when the limit kills the shell itself.
+
 ### Decode a job's guest results
 
 - `wsr_shell::read_guest_job_results` decodes a job's back-to-back guest frames, at most 4096 bytes per

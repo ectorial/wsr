@@ -76,12 +76,12 @@ static long run(const char *mode, const char *script, unsigned char *frame) {
     while (waitpid(pid, &status, 0) != pid) {
         if (errno != EINTR) return -1;
     }
-    if (!WIFEXITED(status)) return -1;
     memcpy(frame, "WSR\1", 4);
     frame[4] = WEXITSTATUS(status);
+    // Capture first: a child killed by the size limit must still set over.
     long n = take(out, frame, 5, 13), m = n < 0 ? -1 : take(err, frame, 9, 13 + n);
     close(out), close(err), close(in);
-    return m < 0 ? -1 : 13 + n + m;
+    return m < 0 || !WIFEXITED(status) ? -1 : 13 + n + m;
 }
 
 // Runs the job's steps until one exits nonzero. Returns the length of all their frames, or -1 if any
