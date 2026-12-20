@@ -355,6 +355,8 @@ for delivery gates.
   (December 20, 2026: red against a stub; mutations dropping the limit check, the digest check and link
   refusal each failed one test). Nothing calls it, it downloads nothing, `wsr run` still does not execute jobs,
   and it is not isolation evidence. Only Unix opens with `O_NOFOLLOW`.
+- [x] `wsr-sandbox` has a private, unit-tested parser for one plain tar header (D-036). It has no caller, reads no
+  archive, and `wsr run` still does not execute jobs.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe
