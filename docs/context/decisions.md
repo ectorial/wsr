@@ -726,7 +726,8 @@ guest requirements a minimal image cannot satisfy. Fail closed when isolation is
 Enforce per-step grants inside the guest. Never expose the host Docker socket or daemon.
 Reject CPU mismatches until emulation is qualified. Measure cold start, warm start, peak memory and parallel job throughput before enabling reuse.
 Never share writable guest state across jobs. These are design choices pending implementation.
-[D-036](#d-036--execute-jobs-through-wsr-run-next) sets the delivery order and first execution scope.
+[D-036](#d-036--execute-jobs-through-wsr-run-next) sets the delivery order, lets the built-in compiler supply the
+first executable plan, and temporarily relaxes per-step grants for `wsr run`.
 
 ### D-036 — Execute jobs through `wsr run` next
 
@@ -751,8 +752,8 @@ memory, parallel jobs, Linux hosts and other runners were not measured, so this 
 - Input is the existing literal-plan subset: one job without `needs`, up to 8 literal `sh` steps. Execution
   requires exactly one `--job`; none, several or an unknown ID is refused before boot. `--job` in the preview
   also selects prerequisites; execution refuses them until jobs can run in order.
-- The overall deadline is a fixed, documented value. A declared `timeout-minutes` above it is refused before
-  boot; a shorter one is enforced.
+- The overall deadline is 5 minutes from VM start, plus at most 10 s for teardown. A declared `timeout-minutes`
+  above 5 is refused before boot; a lower one replaces the deadline.
 - Each step may write at most 4 KiB to each of stdout and stderr; more fails the job and may lose earlier logs.
 - Each job gets a new VM. Add warm VMs or snapshots only if the measurements D-035 requires show a need.
 - The guest architecture must match the host. Apple silicon therefore runs `ubuntu-24.04-arm` jobs and refuses
@@ -763,7 +764,8 @@ memory, parallel jobs, Linux hosts and other runners were not measured, so this 
   D-027's routine acquisition and applies only to these guest assets.
 - Unsupported syntax, hosts or architectures and missing or altered assets are refused before boot. Nothing
   ever falls back to running on the host.
-- Every run prints that execution is experimental. The guest gets no network, host files, environment or
+- Every run prints that execution is experimental, isolation is unproven and only trusted workflows should be
+  run. The guest gets no network, host files, environment or
   credentials. Steps share one guest and one uid, so until gate 3 passes this is a temporary exception to
   per-step environments and grants (D-016, D-019, D-035) and does not meet D-021's malicious-workload contract.
   A step can interfere with later steps and their results. The VM boundary, the lack of network, host files and
@@ -790,15 +792,18 @@ has been tried, so the choice stays open. It must boot pinned assets without roo
 per-step results. Until then `wsr run` refuses Linux hosts. How releases ship and sign the macOS helper is also open.
 
 **Acceptance (planned behavior):** on an ARM64 Mac without Docker installed, with assets prepared and networking
-off. The fixtures use only `sh` builtins and are also run once on GitHub's `ubuntu-24.04-arm` as the reference.
+off. Only the `pass` and `fail` jobs are also run once on GitHub's `ubuntu-24.04-arm` as the reference. Fixtures still
+use only `sh` builtins.
 
 | Command | Required result |
 | --- | --- |
 | `wsr run FIXTURE --job pass` | Exit 0. Each step's stdout and stderr match the reference text. |
 | `wsr run FIXTURE --job fail` | Step 2 exits 29: steps 1 and 2 show their logs, step 3 never starts, stderr names step 2 and code 29, and `wsr` exits 1. |
-| `wsr run FIXTURE --job hang` | Exit 1 with the reason within the overall deadline plus a stated teardown allowance, never success; no helper or VM remains. |
-| `wsr run FIXTURE --job overflow` | A step writes past the log cap: exit 1 with the reason, never success; no helper or VM remains. |
-| Altered or missing asset, missing helper, `needs`, 9 steps, unsupported syntax, no, several or an unknown `--job`, `timeout-minutes` above the deadline | Exit 1 with a specific error, before any VM starts and with no step output. |
+| `wsr run FIXTURE --job hang` | Exit 1 with the reason within 5 minutes plus the 10 s teardown allowance, never success; no helper or VM remains. |
+| `wsr run FIXTURE --job timeout` (`timeout-minutes: 1`, never ends) | Exit 1 naming the timeout, within 1 minute plus the teardown allowance; no helper or VM remains. |
+| `wsr run FIXTURE --job overflow` | A step writes past the log cap: exit 1 with a reason naming the log cap, even when the shell itself is killed by the limit; never success; no helper or VM remains. |
+| `wsr run FIXTURE --job boundary`, with a marker variable set in the host environment | Exit 0. The step finds the marker unset. Stderr carries the experimental and BusyBox notices. A test of the helper's VM configuration finds no network, shared-directory or disk device. |
+| Altered or missing asset, missing helper, `needs`, 9 steps, unsupported syntax, no, several or an unknown `--job`, `timeout-minutes` above 5 | Exit 1 with a specific error, before any VM starts and with no step output. |
 | `ubuntu-24.04` (its own file) | Same refusal. The decoder rejects a whole file containing another label, so this case cannot share a file. |
 | Linux host, checked on a Linux host | Same refusal, until a Linux backend exists. |
 
@@ -825,7 +830,9 @@ job's ordered scripts to a prepared initramfs held in memory. Linux
 [unpacks concatenated cpio archives](https://docs.kernel.org/driver-api/early-userspace/buffer-format.html), so
 the prepared image can stay pinned while only the scripts change, without `cpio` or a compiler on the host.
 Appending, rather than returning a separate archive, keeps the 4-byte alignment rule in one tested place.
-Write entries `script.1` to `script.8` as root-owned, mode 0444, with zero timestamps. Add no dependencies.
+Write entries `script.1` to `script.8` as root-owned regular files with `nlink` 1, mode 0444 and zero timestamps.
+Use zero for other unspecified numeric fields and end with a padded `TRAILER!!!`. Add no dependencies.
+The PR also updates the crate inventory and the sandbox README.
 Start from a stub that returns success unchanged, so these tests fail on assertions:
 
 - One script after a fixed base gives exact hand-written `newc` bytes, and repeating the call gives the same bytes.
