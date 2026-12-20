@@ -41,7 +41,7 @@ and runs its operations from the workspace root. It is a development helper, not
 - Private xtask also inherits the workspace version. Its Cargo metadata, Clap, and TOML editing
   dependencies inherit concrete requirements from `[workspace.dependencies]`.
 - The development toolchain tracks stable with rustfmt and Clippy. Product MSRV is declared in
-  the root manifest; currently Rust 1.85 with edition 2024. Private xtask requires Rust 1.86.
+  the root manifest; currently Rust 1.87 with edition 2024. Private xtask inherits it.
 - Default Cargo members are `crates/*`; xtask's explicit `--workspace` checks also include
   private `tools/xtask`. `wsr-bench` is also private and remains in workspace checks.
 - Publishable internal dependencies need both workspace paths and registry version requirements.

@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Require Rust 1.87
+
+- The product's minimum Rust version is now 1.87 (was 1.85), so a patched zstd decoder can be used
+  later. Private xtask inherits it. Nothing else changes.
+
 ### Print one literal step's script
 
 - `wsr run FILE --dry-run --literal-plan --print-script JOB:STEP` writes only that step's decoded

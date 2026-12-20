@@ -30,7 +30,7 @@ def main():
             (project / 'Cargo.toml').write_text(
                 '[workspace]\nmembers = ["crates/*"]\nresolver = "3"\n'
                 '[workspace.package]\nversion = "0.0.3"\nedition = "2024"\n'
-                'rust-version = "1.85"\nauthors = []\nlicense = "MIT"\n'
+                'rust-version = "1.87"\nauthors = []\nlicense = "MIT"\n'
                 'repository = "https://example.com"\nhomepage = "https://example.com"\n'
                 '[workspace.dependencies]\nfixture = { path = "crates/fixture", version = "0.0.3" }\n'
                 'clap = { version = "4.6.7", features = ["derive"] }\n'

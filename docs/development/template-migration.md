@@ -112,6 +112,10 @@ ShellCheck exceptions, to be reviewed on generator upgrades. `scripts/test-tooli
 CI job isolation, configured dist selection/installation, and dry-run/execute hook behavior in
 temporary fixtures without installs or uploads.
 
+On December 20, 2026, the product minimum moved from Rust 1.85 to **1.87**
+([D-037](../context/decisions.md#d-037--product-minimum-rust-187)), and private xtask now inherits it
+instead of declaring 1.86. The 1.85 and 1.86 statements above describe the October state.
+
 Optional tools are installed only on request:
 
 ```sh
