@@ -41,6 +41,12 @@ check on one ARM64 Mac, not a repeatable test, the pinned kernel booted this ima
 scripts appended: `passing` ran both steps and `smoke` stopped at step 2 with exit 29. `wsr run` still
 executes no jobs, and this is not isolation evidence.
 
+`read_pinned_file` in the same crate returns a file's bytes only if its SHA-256 equals a given 64-character
+lowercase pin and it has at most a given number of bytes. The final path component must be a regular file, not a
+link or FIFO; on Unix the open uses `O_NOFOLLOW | O_NONBLOCK`, and parent directories may be links. Elsewhere a
+swap between check and open is not prevented. It never downloads. Nothing calls it, `wsr run` still does not
+execute jobs, and it is not isolation evidence.
+
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over
 1 MiB before allocation and bad, truncated, unreadable or trailing input with fixed errors. Logs stay

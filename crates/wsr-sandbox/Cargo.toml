@@ -13,8 +13,12 @@ categories.workspace = true
 
 [dependencies]
 anyhow.workspace     = true
+sha2.workspace       = true
 wsr-cache.workspace  = true
 wsr-types.workspace  = true
 
+[target.'cfg(unix)'.dependencies]
+libc.workspace       = true
+
 [dev-dependencies]
-sha2.workspace       = true
+tempfile.workspace   = true
