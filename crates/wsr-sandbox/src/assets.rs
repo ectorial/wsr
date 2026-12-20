@@ -267,9 +267,9 @@ mod tests {
     }
 
     #[test]
-    fn a_zstd_block_that_expands_past_128_kib_is_refused() {
+    fn a_zstd_block_whose_sequences_expand_past_128_kib_is_refused() {
         // RUSTSEC-2026-0344: eight raw bytes, then a block that only repeats them `n` times, 65,539
-        // bytes plus `extra` each.
+        // bytes each, plus `extra` in both bytes of a 16-bit field, so 0xff adds 65,535.
         let frame = |n: u8, extra: u8| {
             let mut block = vec![0, n, 0x54, 0, 0, 52];
             block.resize(6 + 2 * usize::from(n), extra);

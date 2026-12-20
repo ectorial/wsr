@@ -853,7 +853,7 @@ inherits it instead of declaring 1.86. This amends the baseline recorded in the
 [tooling migration](../development/template-migration.md).
 
 **Why:** reading the pinned kernel archive needs a zstd decoder. `ruzstd` before 0.9.1 has RUSTSEC-2026-0344
-(a tiny input can exhaust memory), and 0.9.1 needs Rust 1.87. The decoder itself comes in a later PR.
+(a tiny input can exhaust memory), and 0.9.1 needs Rust 1.87. `kernel_from_archive` uses it.
 
 Rejected: staying on 1.85 with an affected version, which would block security updates even though WSR checks the
 archive's SHA-256 before decoding it; and the C-based `zstd` crate, which adds a C build dependency. Rust 1.87 was
