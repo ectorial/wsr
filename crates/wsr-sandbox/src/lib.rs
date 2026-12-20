@@ -57,8 +57,8 @@ pub fn guest_init() -> &'static [u8] {
 /// is listed so that its mode does not depend on the kernel's default. The same input always gives
 /// the same bytes, whose length is a multiple of 4.
 ///
-/// The inputs are not checked: the caller must verify their digests first, as
-/// [`base_image_from_archive`] does. This only builds bytes: it executes nothing and proves no
+/// The inputs are not checked: the caller must verify them first; [`base_image_from_archive`] does
+/// so through the archive's digest. This only builds bytes: it executes nothing and proves no
 /// isolation.
 ///
 /// # Panics
