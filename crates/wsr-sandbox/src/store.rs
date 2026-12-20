@@ -2,6 +2,7 @@
 
 use crate::assets::{BASE_IMAGE_SHA256, KERNEL_SHA256, MAX_KERNEL_BYTES};
 use crate::pinned_file::{PinnedFileError, read_pinned_file, sha256_hex};
+use anyhow::Context as _;
 use std::path::{Path, PathBuf};
 use std::{fmt, fs, io, io::Write as _};
 
@@ -96,6 +97,88 @@ fn asset_path(dir: &Path, sha256: &str) -> PathBuf {
     dir.join(format!("sha256-{sha256}"))
 }
 
+/// Loads the pinned ARM64 guest, downloading only missing assets via system curl.
+/// Each archive and its result are checked before publication. Damaged files are refused.
+/// A retry after a partial setup can reuse each successfully stored file offline.
+pub fn ensure_guest(dir: &Path) -> anyhow::Result<PreparedGuest> {
+    let kernel = ensure_asset(dir, KERNEL_SHA256, MAX_KERNEL_BYTES, || {
+        let archive = download(
+            "https://github.com/kata-containers/kata-containers/releases/download/4.4.0/kata-static-substrate-4.4.0-arm64.tar.zst",
+            crate::assets::KATA_BYTES,
+        )?;
+        Ok(crate::kernel_from_archive(archive.path())?)
+    })
+    .context("could not prepare the Kata 4.4.0 kernel")?;
+    let base_image = ensure_asset(dir, BASE_IMAGE_SHA256, MAX_BASE_IMAGE_BYTES, || {
+        let archive = download(
+            "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz",
+            crate::assets::ARCHIVE_BYTES,
+        )?;
+        Ok(crate::base_image_from_archive(archive.path())?)
+    })
+    .context("could not prepare the Alpine 3.25.1 base image")?;
+    Ok(PreparedGuest { kernel, base_image })
+}
+
+fn ensure_asset(
+    dir: &Path,
+    pin: &str,
+    limit: u64,
+    fetch: impl FnOnce() -> anyhow::Result<Vec<u8>>,
+) -> anyhow::Result<Vec<u8>> {
+    let path = asset_path(dir, pin);
+    match read_pinned_file(&path, pin, limit) {
+        Ok(bytes) => return Ok(bytes),
+        Err(PinnedFileError::Missing) => {}
+        Err(error) => return Err(error.into()),
+    }
+    store_guest_asset(dir, &fetch()?)?;
+    Ok(read_pinned_file(&path, pin, limit)?)
+}
+
+fn download(url: &str, size: u64) -> anyhow::Result<tempfile::NamedTempFile> {
+    use std::io::Read as _;
+    use std::process::{Command, Stdio};
+
+    let mut archive = tempfile::NamedTempFile::new()?;
+    let mut child = Command::new("/usr/bin/curl")
+        .env_clear()
+        .args([
+            "--disable",
+            "--silent",
+            "--fail",
+            "--location",
+            "--proto",
+            "=https",
+        ])
+        .args([
+            "--max-redirs",
+            "5",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "180",
+        ])
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .context("could not start /usr/bin/curl")?;
+    // Close the pipe before waiting, including on disk errors and oversized replies.
+    let mut body = child
+        .stdout
+        .take()
+        .expect("piped curl stdout")
+        .take(size + 1);
+    let copied = io::copy(&mut body, &mut archive);
+    drop(body);
+    let status = child.wait()?;
+    let bytes = copied?;
+    anyhow::ensure!(status.success(), "download failed ({status}) from {url}");
+    anyhow::ensure!(bytes == size, "unexpected archive size from {url}");
+    Ok(archive)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{PreparedGuestError::*, *};
@@ -120,6 +203,31 @@ mod tests {
         store_guest_asset(dir.path(), b"image").unwrap();
         let paths = [KERNEL, IMAGE].map(|pin| asset_path(dir.path(), pin));
         (dir, paths)
+    }
+
+    #[test]
+    fn only_missing_assets_are_fetched_and_rechecked() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        let fetch = || Ok(b"kernel".to_vec());
+        assert_eq!(ensure_asset(path, KERNEL, 6, fetch).unwrap(), b"kernel");
+        let offline = || panic!("unexpected download");
+        assert_eq!(ensure_asset(path, KERNEL, 6, offline).unwrap(), b"kernel");
+        fs::write(asset_path(path, KERNEL), b"bad").unwrap();
+        assert!(ensure_asset(path, KERNEL, 6, offline).is_err());
+        assert_eq!(fs::read(asset_path(path, KERNEL)).unwrap(), b"bad");
+    }
+
+    #[test]
+    fn a_failed_download_can_be_retried() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        assert!(ensure_asset(path, IMAGE, 5, || anyhow::bail!("offline")).is_err());
+        assert!(names(path).is_empty());
+        assert_eq!(
+            ensure_asset(path, IMAGE, 5, || Ok(b"image".to_vec())).unwrap(),
+            b"image"
+        );
     }
 
     #[test]

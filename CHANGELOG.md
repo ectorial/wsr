@@ -66,19 +66,21 @@
 ### Build the base image from the pinned archive
 
 - `wsr_sandbox::base_image_from_archive` builds the base image from a local copy of the pinned Alpine archive and
-  returns it only if it matches `BASE_IMAGE_SHA256`. It has no caller, and `wsr run` still executes no jobs.
+  returns it only if it matches `BASE_IMAGE_SHA256`.
 
 ### Read the guest kernel from the pinned archive
 
 - `wsr_sandbox::kernel_from_archive` returns the guest kernel from a local copy of the pinned Kata Containers
-  archive only if it matches `KERNEL_SHA256`. It has no caller, and `wsr run` still executes no jobs.
+  archive only if it matches `KERNEL_SHA256`.
 
 ### Store prepared guest files
 
 - `wsr_sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>`, through a temporary
-  file and a rename, private to the user on Unix. It has no caller, and `wsr run` still executes no jobs.
+  file and a rename, private to the user on Unix.
 - `wsr_sandbox::load_prepared_guest` loads the kernel and base image back only if both match their pins, and tells
   a guest that was never prepared from a damaged one. `PinnedFileError` has a new `Missing` variant for this.
+- `wsr_sandbox::ensure_guest` automatically downloads and verifies missing files and reuses cached
+  files offline. CLI integration is pending.
 
 ### Decode a job's guest results
 

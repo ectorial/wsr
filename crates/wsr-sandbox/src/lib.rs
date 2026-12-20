@@ -3,7 +3,7 @@
 //! the base image and one returns the guest kernel, and two that store such files on disk and
 //! load them back.
 //!
-//! Current status: nothing here executes anything, and nothing in WSR calls [`base_image`],
+//! Current status: the downloader invokes system curl, and nothing in WSR calls [`base_image`],
 //! [`append_job_scripts`], [`guest_init`], [`read_pinned_file`], [`read_tar_members`],
 //! [`read_tar_gz_members`], [`base_image_from_archive`], [`kernel_from_archive`],
 //! [`store_guest_asset`] or [`load_prepared_guest`] for a run yet.
@@ -20,7 +20,9 @@ pub use assets::{
 mod pinned_file;
 pub use pinned_file::{PinnedFileError, read_pinned_file};
 mod store;
-pub use store::{PreparedGuest, PreparedGuestError, load_prepared_guest, store_guest_asset};
+pub use store::{
+    PreparedGuest, PreparedGuestError, ensure_guest, load_prepared_guest, store_guest_asset,
+};
 mod tar;
 pub use tar::{TarError, read_tar_gz_members, read_tar_members};
 
