@@ -30,13 +30,13 @@ not execute jobs, and it is not isolation evidence.
 `wsr-sandbox` also carries the guest's prebuilt PID 1: `guest_init` returns a stripped static ARM64 build of
 [init.c](../../tools/guest-smoke/init.c), pinned by `GUEST_INIT_SHA256`, whose rustdoc gives the rebuild
 command. It links musl ([notice](../../crates/wsr-sandbox/guest/COPYRIGHT-musl)) and Zig runtime code
-([notice](../../crates/wsr-sandbox/guest/COPYRIGHT-zig)). The kernel, userland and PID 1 have separate pins; the base image is not yet pinned as a whole.
+([notice](../../crates/wsr-sandbox/guest/COPYRIGHT-zig)). The kernel, userland and PID 1 have separate pins.
 
 `base_image` in the same crate joins that PID 1 with BusyBox and its musl loader, passed in as bytes, into an
 uncompressed `newc` archive to which `append_job_scripts` can append a job: `bin`, `dev` and `lib`, the two
 files, the `sh` link and `init`, all root-owned with zero timestamps in a fixed order. The same input gives
-the same bytes. It does not check its inputs, so the caller must verify their digests. Nothing in WSR calls it:
-the smoke still builds its own image with `cpio`, and the image has no recorded digest yet. In a one-off manual
+the same bytes. It does not check its inputs, so the caller must verify their digests. No run uses it:
+the smoke still builds its own image with `cpio`. In a one-off manual
 check on one ARM64 Mac, not a repeatable test, the pinned kernel booted this image with the smoke workflow's
 scripts appended: `passing` ran both steps and `smoke` stopped at step 2 with exit 29. `wsr run` still
 executes no jobs, and this is not isolation evidence.
@@ -44,7 +44,7 @@ executes no jobs, and this is not isolation evidence.
 `read_pinned_file` in the same crate returns a file's bytes only if its SHA-256 equals a given 64-character
 lowercase pin and it has at most a given number of bytes. The final path component must be a regular file, not a
 link or FIFO; on Unix the open uses `O_NOFOLLOW | O_NONBLOCK`, and parent directories may be links. Elsewhere a
-swap between check and open is not prevented. It never downloads. Nothing calls it, `wsr run` still does not
+swap between check and open is not prevented. It never downloads. No run uses it, `wsr run` still does not
 execute jobs, and it is not isolation evidence.
 
 `read_tar_members` in the same crate returns the exact bytes of named regular files from an uncompressed tar stream, in
@@ -58,6 +58,11 @@ not isolation evidence.
 `read_tar_gz_members` does the same for a gzip archive held in memory. It decompresses to the end of the gzip stream
 within the total limit, so a truncated stream or a wrong checksum is refused. No run uses it, `wsr run` still
 executes no jobs, and it is not isolation evidence.
+
+`base_image_from_archive` joins these: it loads a local copy of the pinned Alpine 3.25.1 archive, builds `base_image`
+from its busybox and loader, and returns the image only if its SHA-256 is `BASE_IMAGE_SHA256`. A manual run on the
+real archive on December 20, 2026 gave that image; automated tests use a small synthetic archive. It downloads
+nothing. Nothing calls it, `wsr run` still executes no jobs, and it is not isolation evidence.
 
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over

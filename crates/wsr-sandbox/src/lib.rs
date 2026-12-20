@@ -1,15 +1,17 @@
 //! Component execution placeholder, plus three pure pieces of the planned guest image, a pinned
-//! file loader and a tar member reader, also for gzip.
+//! file loader, a tar member reader, also for gzip, and a builder that joins them.
 //!
 //! Current status: nothing here executes anything, and nothing in WSR calls [`base_image`],
-//! [`append_job_scripts`], [`guest_init`], [`read_pinned_file`], [`read_tar_members`] or
-//! [`read_tar_gz_members`] for a run yet.
+//! [`append_job_scripts`], [`guest_init`], [`read_pinned_file`], [`read_tar_members`],
+//! [`read_tar_gz_members`] or [`base_image_from_archive`] for a run yet.
 //! `wsr run` still does not execute jobs, and none of them is isolation evidence.
 //! Accepted design and open choices are recorded in the repository PLAN.md.
 //! This placeholder does not establish runtime support or security/compatibility guarantees.
 
 use std::fmt;
 
+mod assets;
+pub use assets::{BASE_IMAGE_SHA256, GuestAssetError, base_image_from_archive};
 mod pinned_file;
 pub use pinned_file::{PinnedFileError, read_pinned_file};
 mod tar;
@@ -55,8 +57,9 @@ pub fn guest_init() -> &'static [u8] {
 /// is listed so that its mode does not depend on the kernel's default. The same input always gives
 /// the same bytes, whose length is a multiple of 4.
 ///
-/// The inputs are not checked: the caller must verify their digests first. This only builds bytes:
-/// it executes nothing and proves no isolation, and WSR records no digest of the result yet.
+/// The inputs are not checked: the caller must verify them first; [`base_image_from_archive`] does
+/// so through the archive's digest. This only builds bytes: it executes nothing and proves no
+/// isolation.
 ///
 /// # Panics
 ///

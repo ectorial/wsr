@@ -79,14 +79,18 @@ pub fn read_pinned_file(
     if bytes.len() as u64 > max_bytes {
         return Err(TooLarge);
     }
-    let hex: String = Sha256::digest(&bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    if hex != sha256 {
+    if sha256_hex(&bytes) != sha256 {
         return Err(DigestMismatch);
     }
     Ok(bytes)
+}
+
+/// The SHA-256 of `bytes` in lowercase hexadecimal.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 #[cfg(test)]

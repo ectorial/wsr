@@ -762,7 +762,7 @@ memory, parallel jobs, Linux hosts and other runners were not measured, so this 
   `wsr-sandbox` commits a prebuilt PID 1 with its pin, so preparing a guest needs no compiler; the smoke's
   `test.sh` audits it by rebuilding `init.c`, so far on one Mac only. Rejected: building with `zig` on each
   host (a toolchain for every user), a release asset (another download and release step) and a no-libc Rust
-  rewrite (new unsafe code for the same result). The base image is not yet pinned as a whole. `wsr run` never
+  rewrite (new unsafe code for the same result). `BASE_IMAGE_SHA256` pins the base image as a whole. `wsr run` never
   downloads, which is narrower than D-027's routine acquisition and applies only to these guest assets.
 - Unsupported syntax, hosts or architectures and missing or altered assets are refused before boot. Nothing
   ever falls back to running on the host.
