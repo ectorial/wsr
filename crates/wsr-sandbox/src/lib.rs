@@ -1,7 +1,8 @@
-//! Component execution placeholder, plus two pure pieces of the planned guest image.
+//! Component execution placeholder, plus three pure pieces of the planned guest image.
 //!
-//! Current status: nothing here executes anything, and nothing calls [`append_job_scripts`] or
-//! [`guest_init`] yet. `wsr run` still does not execute jobs, and neither is isolation evidence.
+//! Current status: nothing here executes anything, and nothing in WSR calls [`base_image`],
+//! [`append_job_scripts`] or [`guest_init`] for a run yet. `wsr run` still does not execute jobs,
+//! and none of them is isolation evidence.
 //! Accepted design and open choices are recorded in the repository PLAN.md.
 //! This placeholder does not establish runtime support or security/compatibility guarantees.
 
@@ -35,6 +36,40 @@ pub const GUEST_INIT_SHA256: &str =
 /// check [`GUEST_INIT_SHA256`] itself.
 pub fn guest_init() -> &'static [u8] {
     include_bytes!("../guest/init-aarch64")
+}
+
+/// Builds the planned guest's base image: one uncompressed cpio `newc` archive, to which
+/// [`append_job_scripts`] can append a job.
+///
+/// It holds, in this order, the root directory, `bin`, `bin/busybox`, `bin/sh` (a symbolic link to
+/// `/bin/busybox`, as in Alpine), `dev` (where PID 1 mounts devtmpfs), `lib`,
+/// `lib/ld-musl-aarch64.so.1` and [`guest_init`] as `init`. All are root-owned with zero
+/// timestamps. Directories have mode 0755 and files 0555, since nothing may change them. The root
+/// is listed so that its mode does not depend on the kernel's default. The same input always gives
+/// the same bytes, whose length is a multiple of 4.
+///
+/// The inputs are not checked: the caller must verify their digests first. This only builds bytes:
+/// it executes nothing and proves no isolation, and WSR records no digest of the result yet.
+///
+/// # Panics
+///
+/// If an input is 4 GiB or larger, which a `newc` size field cannot express.
+pub fn base_image(busybox: &[u8], musl_loader: &[u8]) -> Vec<u8> {
+    const DIR: u32 = 0o040_755;
+    const FILE: u32 = 0o100_555;
+    const SYMLINK: u32 = 0o120_777;
+    let mut out = Vec::new();
+    // A directory has two links plus one per subdirectory.
+    append_entry(&mut out, ".", DIR, 5, b"");
+    append_entry(&mut out, "bin", DIR, 2, b"");
+    append_entry(&mut out, "bin/busybox", FILE, 1, busybox);
+    append_entry(&mut out, "bin/sh", SYMLINK, 1, b"/bin/busybox");
+    append_entry(&mut out, "dev", DIR, 2, b"");
+    append_entry(&mut out, "lib", DIR, 2, b"");
+    append_entry(&mut out, "lib/ld-musl-aarch64.so.1", FILE, 1, musl_loader);
+    append_entry(&mut out, "init", FILE, 1, guest_init());
+    append_entry(&mut out, "TRAILER!!!", 0, 0, b"");
+    out
 }
 
 /// A fixed refusal from [`append_job_scripts`]; `Display` gives each variant's meaning.
@@ -88,9 +123,9 @@ pub fn append_job_scripts(
     pad(initramfs);
     for (i, script) in scripts.iter().enumerate() {
         let name = format!("script.{}", i + 1);
-        append_entry(initramfs, &name, 0o100_444, 1, script.as_ref());
+        append_entry(initramfs, &name, 0o100_444, 1, script.as_ref().as_bytes());
     }
-    append_entry(initramfs, "TRAILER!!!", 0, 0, "");
+    append_entry(initramfs, "TRAILER!!!", 0, 0, b"");
     Ok(())
 }
 
@@ -99,10 +134,11 @@ fn pad(bytes: &mut Vec<u8>) {
 }
 
 /// One `newc` entry; the fields are `ino`, `mode`, `uid`, `gid`, `nlink`, `mtime`, `filesize`,
-/// device and rdev numbers, `namesize` and `check`, each as 8 hex digits.
-fn append_entry(out: &mut Vec<u8>, name: &str, mode: u32, nlink: u32, data: &str) {
-    // Lengths fit in `u32`: names are fixed and the caller bounds the data at 1 MiB.
-    let (size, namesize) = (data.len() as u32, name.len() as u32 + 1);
+/// device and rdev numbers, `namesize` and `check`, each as 8 hex digits. `data` is a file's
+/// contents, a symbolic link's target or, for a directory, empty.
+fn append_entry(out: &mut Vec<u8>, name: &str, mode: u32, nlink: u32, data: &[u8]) {
+    let size = u32::try_from(data.len()).expect("newc entry data must be under 4 GiB");
+    let namesize = name.len() as u32 + 1; // Names are short and fixed.
     #[rustfmt::skip]
     let fields = [0, mode, 0, 0, nlink, 0, size, 0, 0, 0, 0, namesize, 0];
     out.extend_from_slice(b"070701");
@@ -112,7 +148,7 @@ fn append_entry(out: &mut Vec<u8>, name: &str, mode: u32, nlink: u32, data: &str
     out.extend_from_slice(name.as_bytes());
     out.push(0);
     pad(out);
-    out.extend_from_slice(data.as_bytes());
+    out.extend_from_slice(data);
     pad(out);
 }
 
@@ -147,7 +183,7 @@ mod tests {
 
     /// Minimal independent newc reader: returns `(name, mode, nlink, data)` per entry before the
     /// trailer, starting at the first multiple of 4 at or after `start`, and checks the trailer
-    /// ends the image on a 4-byte boundary.
+    /// ends the image on a 4-byte boundary and every other field, uid and gid included, is zero.
     fn read_archive(image: &[u8], start: usize) -> Vec<(String, u32, u32, Vec<u8>)> {
         let hex = |at: usize| {
             u32::from_str_radix(std::str::from_utf8(&image[at..at + 8]).unwrap(), 16).unwrap()
@@ -159,6 +195,9 @@ mod tests {
             assert_eq!(&image[at..at + 6], b"070701");
             let field = |n: usize| hex(at + 6 + 8 * n);
             let (mode, nlink, size, namesize) = (field(1), field(4), field(6), field(11));
+            for n in [0, 2, 3, 5, 7, 8, 9, 10, 12] {
+                assert_eq!(field(n), 0, "field {n} of the entry at {at}");
+            }
             let name_at = at + 110;
             let name = &image[name_at..name_at + namesize as usize - 1];
             assert_eq!(image[name_at + namesize as usize - 1], 0);
@@ -171,6 +210,76 @@ mod tests {
             }
             entries.push((String::from_utf8(name.to_vec()).unwrap(), mode, nlink, data));
         }
+    }
+
+    #[test]
+    fn base_image_lists_exactly_the_guest_files() {
+        let (dir, file, link) = (0o040_755, 0o100_555, 0o120_777);
+        #[rustfmt::skip]
+        let expected: [(&str, u32, u32, &[u8]); 8] = [
+            (".", dir, 5, b""),
+            ("bin", dir, 2, b""),
+            ("bin/busybox", file, 1, b"\x7fBB\0\xff"),
+            ("bin/sh", link, 1, b"/bin/busybox"),
+            ("dev", dir, 2, b""),
+            ("lib", dir, 2, b""),
+            ("lib/ld-musl-aarch64.so.1", file, 1, b"loader"),
+            ("init", file, 1, guest_init()),
+        ];
+        let entries = read_archive(&base_image(b"\x7fBB\0\xff", b"loader"), 0);
+        let names: Vec<&str> = entries.iter().map(|e| e.0.as_str()).collect();
+        assert_eq!(names, expected.map(|e| e.0));
+        for ((name, mode, nlink, data), want) in entries.iter().zip(expected) {
+            assert_eq!((*mode, *nlink), (want.1, want.2), "{name}");
+            assert!(data == want.3, "contents of {name}");
+        }
+    }
+
+    #[test]
+    fn base_image_has_exact_directory_and_symlink_bytes() {
+        #[rustfmt::skip]
+        let directory = concat!(
+            "070701", "00000000", "000041ed", "00000000", "00000000", "00000002", "00000000",
+            "00000000", "00000000", "00000000", "00000000", "00000000", "00000004", "00000000",
+            "bin\0\0\0",
+        );
+        #[rustfmt::skip]
+        let symlink = concat!(
+            "070701", "00000000", "0000a1ff", "00000000", "00000000", "00000001", "00000000",
+            "0000000c", "00000000", "00000000", "00000000", "00000000", "00000007", "00000000",
+            "bin/sh\0\0\0\0", "/bin/busybox",
+        );
+        let image = base_image(b"busybox", b"loader");
+        for entry in [directory, symlink] {
+            let found = image
+                .windows(entry.len())
+                .filter(|w| *w == entry.as_bytes());
+            assert_eq!(found.count(), 1, "{entry:?}");
+        }
+    }
+
+    #[test]
+    fn base_image_repeats_and_ends_on_a_multiple_of_four() {
+        for len in 0..4 {
+            let (busybox, loader) = (vec![0xB0; len], vec![0x1D; 3 - len]);
+            let image = base_image(&busybox, &loader);
+            assert!(image.ends_with(b"TRAILER!!!\0\0\0\0"), "no trailer");
+            assert_eq!(image.len() % 4, 0);
+            assert!(image == base_image(&busybox, &loader), "not repeatable");
+        }
+    }
+
+    #[test]
+    fn job_scripts_append_to_the_base_image() {
+        let base = base_image(b"busybox", b"loader");
+        let mut image = base.clone();
+        append_job_scripts(&mut image, &["echo one\n", "exit 2\n"]).unwrap();
+        assert!(image.starts_with(&base), "base bytes changed");
+        assert_eq!(read_archive(&base, 0).len(), 8);
+        let scripts = read_archive(&image, base.len());
+        let names: Vec<&str> = scripts.iter().map(|e| e.0.as_str()).collect();
+        assert_eq!(names, ["script.1", "script.2"]);
+        assert_eq!(scripts[1].3, b"exit 2\n");
     }
 
     #[test]
