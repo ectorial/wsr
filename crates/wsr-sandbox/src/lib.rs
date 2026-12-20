@@ -15,10 +15,12 @@ pub const MAX_JOB_SCRIPT_BYTES: usize = 1 << 20;
 
 /// A fixed refusal from [`append_job_scripts`]; `Display` gives each variant's meaning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(missing_docs)]
 pub enum JobScriptsError {
+    /// The job has no scripts.
     NoScripts,
+    /// The job has more than [`MAX_JOB_SCRIPTS`] scripts.
     TooManyScripts,
+    /// The scripts total more than [`MAX_JOB_SCRIPT_BYTES`] bytes.
     TooLarge,
 }
 
@@ -41,7 +43,11 @@ impl std::error::Error for JobScriptsError {}
 /// root-owned regular files with mode 0444, one link and zero timestamps, then a padded
 /// `TRAILER!!!`. Zero scripts, more than [`MAX_JOB_SCRIPTS`] or more than
 /// [`MAX_JOB_SCRIPT_BYTES`] of script text are refused before the image is touched.
-/// This only builds bytes: it executes nothing and proves no isolation.
+///
+/// The base must already be a valid initramfs, uncompressed or in a compression the kernel
+/// supports; this function does not check that. Calling it twice on one buffer can leave
+/// higher-numbered scripts from the first call. It only builds bytes: it executes nothing and
+/// proves no isolation.
 pub fn append_job_scripts(
     initramfs: &mut Vec<u8>,
     scripts: &[impl AsRef<str>],
@@ -174,11 +180,15 @@ mod tests {
     #[test]
     fn invalid_jobs_are_refused_with_the_base_unchanged() {
         let base = vec![1, 2, 3, 4, 5];
-        let cases: [(Vec<String>, JobScriptsError); 3] = [
+        let cases: [(Vec<String>, JobScriptsError); 4] = [
             (vec![], JobScriptsError::NoScripts),
             (vec!["x".into(); 9], JobScriptsError::TooManyScripts),
             (
                 vec!["a".repeat(MAX_JOB_SCRIPT_BYTES + 1)],
+                JobScriptsError::TooLarge,
+            ),
+            (
+                vec!["a".repeat(MAX_JOB_SCRIPT_BYTES), "b".into()],
                 JobScriptsError::TooLarge,
             ),
         ];

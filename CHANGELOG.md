@@ -25,6 +25,11 @@
   failing step and check the exact results. Steps share no workspace, environment or outputs, and
   processes a step leaves running are not stopped. `wsr run` still executes nothing.
 
+### Append job scripts to a guest image
+
+- `wsr_sandbox::append_job_scripts` appends 1 to 8 scripts, at most 1 MiB in total, to an in-memory
+  initramfs. It has no caller, and `wsr run` still executes no jobs.
+
 ### Plan literal steps for arm64 Linux runners
 
 - `wsr run FILE --dry-run --literal-plan --check-linux --linux-arch arm64` accepts jobs that all use
