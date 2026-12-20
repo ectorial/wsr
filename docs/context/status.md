@@ -329,6 +329,11 @@ for delivery gates.
   A local fault injection with an invalid `PR_SET_NO_NEW_PRIVS` value confirmed child failure, an empty frame file, CLI refusal and clean
   shutdown. Other setup, exec and capture failures remain untested. Developer evidence only: no CI,
   arbitrary workload, job or workflow execution, grant enforcement or isolation evidence.
+- [x] `wsr-sandbox::append_job_scripts` appends a cpio `newc` archive of 1 to 8 ordered scripts (at most 1 MiB)
+  to an in-memory initramfs (D-036 next step). Unit tests cover exact hand-written bytes, repeatability, base
+  lengths 0 to 7 (zero padding, 4-byte start), ordered read-back with multibyte text, and refusals of 0, 9 and
+  over-1-MiB jobs with the base unchanged (December 19, 2026: red against a stub, green after). Not yet loaded by a
+  kernel; nothing calls it, executes anything or proves isolation, and `wsr run` still does not execute jobs.
 - [x] CI/release workflow definitions (their existence is not runtime feature coverage).
 - [x] Documentation distinguishes current scaffold, preserved prototype, accepted design, and proposals.
 

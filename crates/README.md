@@ -23,7 +23,7 @@ do not establish working subsystems. See [architecture](../docs/context/architec
 | [wsr-gha](../docs/provider/gha/README.md) | Built-in static source inspection; Component frontend remains planned |
 | [wsr-git](wsr-git/src/lib.rs) | hook integration placeholder |
 | [wsr-resolver](wsr-resolver/src/lib.rs) | action/artifact resolution placeholder |
-| [wsr-sandbox](wsr-sandbox/src/lib.rs) | component execution placeholder |
+| [wsr-sandbox](wsr-sandbox/src/lib.rs) | component execution placeholder; one pure helper appends job scripts to an initramfs image, executing nothing and called by nothing |
 | [wsr-shell](wsr-shell/src/lib.rs) | experimental encoder and decoder for one guest step result; no command launch or isolation |
 | [wsr-tracing](wsr-tracing/src/lib.rs) | logging/reporting placeholder |
 | [wsr-types](wsr-types/src/lib.rs) | early serializable types, legacy provider trait, and errors |
