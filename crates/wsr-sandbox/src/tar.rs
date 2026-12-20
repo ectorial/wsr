@@ -1,31 +1,122 @@
 //! Strict in-memory tar parsing for pinned guest archives.
 
 use std::fmt;
+use std::io::{self, Read, Write};
+
+const BLOCK: u64 = 512;
 
 /// A fixed refusal; it never contains archive contents or names.
 ///
 /// Only `ustar` headers, POSIX or GNU, with plain member types (`0` to `6` and NUL) are accepted.
 /// pax (`x`, `g`), GNU long name and link (`L`, `K`), sparse (`S`) and all other types, and a
 /// nonempty name prefix, are refused, because ignoring them could select a wrong name or size.
-/// So are base-256 sizes and links, directories or devices that claim data.
+/// So are base-256 sizes, links, directories or devices that claim data, and a regular file whose
+/// name ends with `/`, which tar tools treat as a directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TarError {
-    /// A header has a bad checksum, no `ustar` magic or an unusable size.
+pub enum TarError {
+    /// The stream could not be read.
+    Unreadable,
+    /// The stream ended before the two zero blocks that end an archive.
+    Truncated,
+    /// A header has a bad checksum, no `ustar` magic, an unusable size, or a regular file named
+    /// with a trailing slash.
     InvalidHeader,
     /// The archive uses a member type or a name prefix that this reader does not interpret.
     Unsupported,
+    /// A wanted name is a link, directory or device.
+    NotRegularFile,
+    /// A wanted name is not in the archive.
+    Missing,
+    /// A wanted name is in the archive twice.
+    Duplicate,
+    /// A wanted member is larger than `max_member`.
+    MemberTooLarge,
+    /// The archive needs more than `max_total` bytes to be read.
+    TotalTooLarge,
 }
 
 impl fmt::Display for TarError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::Unreadable => "the archive could not be read",
+            Self::Truncated => "the archive is truncated",
             Self::InvalidHeader => "the archive has an invalid header",
             Self::Unsupported => "the archive uses an unsupported tar feature",
+            Self::NotRegularFile => "a wanted member is not a regular file",
+            Self::Missing => "a wanted member is missing",
+            Self::Duplicate => "a wanted member appears twice",
+            Self::MemberTooLarge => "a wanted member is larger than the allowed size",
+            Self::TotalTooLarge => "the archive is larger than the allowed size",
         })
     }
 }
 
 impl std::error::Error for TarError {}
+
+/// Returns the bytes of exactly the regular files `names` from an uncompressed tar stream, in the
+/// order requested. Names match exactly, including a leading `./`, and are never used as paths.
+/// Any failure returns no bytes.
+///
+/// Each wanted member may have `max_member` bytes. At most `max_total` bytes are read in all, so a
+/// decompression bomb stops there. Memory grows with the bytes that arrive, not a claimed size.
+///
+/// Reading always continues to the end marker, two zero blocks, so later duplicates and truncation
+/// are noticed. Anything after the marker is neither read nor checked.
+///
+/// [`TarError`] lists the tar features that are refused anywhere in the archive, and why.
+pub fn read_tar_members<const N: usize>(
+    mut reader: impl Read,
+    names: [&str; N],
+    max_member: u64,
+    max_total: u64,
+) -> Result<[Vec<u8>; N], TarError> {
+    use TarError::*;
+    let mut left = max_total;
+    // Copies the next `len` bytes to `out`, never reading past the total limit.
+    let mut copy = |len: u64, out: &mut dyn Write| {
+        left = left.checked_sub(len).ok_or(TotalTooLarge)?;
+        match io::copy(&mut (&mut reader).take(len), out) {
+            Ok(copied) if copied == len => Ok(()),
+            Ok(_) => Err(Truncated),
+            Err(_) => Err(Unreadable),
+        }
+    };
+    let mut found = [const { None }; N];
+    loop {
+        let mut block = [0; 512];
+        copy(BLOCK, &mut &mut block[..])?;
+        if block == [0; 512] {
+            copy(BLOCK, &mut &mut block[..])?;
+            if block != [0; 512] {
+                return Err(InvalidHeader);
+            }
+            break;
+        }
+        let header = parse_header(&block)?;
+        let padded = header.size.next_multiple_of(BLOCK);
+        let Some(wanted) = names.iter().position(|n| n.as_bytes() == header.name) else {
+            copy(padded, &mut io::sink())?;
+            continue;
+        };
+        if !header.regular {
+            return Err(NotRegularFile);
+        }
+        if found[wanted].is_some() {
+            return Err(Duplicate);
+        }
+        if header.size > max_member {
+            return Err(MemberTooLarge);
+        }
+        let mut data = Vec::new();
+        copy(padded, &mut data)?;
+        data.truncate(header.size as usize);
+        found[wanted] = Some(data);
+    }
+    if found.iter().any(Option::is_none) {
+        return Err(Missing);
+    }
+    Ok(found.map(Option::unwrap_or_default))
+}
 
 /// What an accepted header says about its member.
 #[derive(Debug, PartialEq, Eq)]
@@ -39,10 +130,6 @@ struct Header<'a> {
 }
 
 /// Parses one member header. A zero block, which ends an archive, is not a header.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the follow-up `read_tar_members` will call it")
-)]
 fn parse_header(block: &[u8; 512]) -> Result<Header<'_>, TarError> {
     use TarError::*;
     // The checksum counts its own field as eight spaces.
@@ -111,6 +198,24 @@ mod tests {
     fn patched(mut entry: Vec<u8>, at: usize, bytes: &[u8]) -> Vec<u8> {
         entry[at..at + bytes.len()].copy_from_slice(bytes);
         seal(entry)
+    }
+
+    fn archive(entries: &[Vec<u8>]) -> Vec<u8> {
+        [entries.concat(), vec![0; 1024]].concat()
+    }
+
+    fn read<const N: usize>(tar: &[u8], names: [&str; N]) -> Result<[Vec<u8>; N], TarError> {
+        read_tar_members(tar, names, 4096, 1 << 20)
+    }
+
+    /// Returns one byte per read.
+    struct OneByte<'a>(&'a [u8]);
+
+    impl Read for OneByte<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let len = buf.len().min(1);
+            self.0.read(&mut buf[..len])
+        }
     }
 
     fn parse(entry: &[u8]) -> Result<Header<'_>, TarError> {
@@ -193,6 +298,106 @@ mod tests {
     fn extensions_are_refused() {
         for (i, case) in unsupported().iter().enumerate() {
             assert_eq!(parse(case), Err(Unsupported), "case {i}");
+        }
+    }
+
+    #[test]
+    fn members_come_back_exactly_in_the_requested_order() {
+        let tar = archive(&[
+            entry("./", b'5', b""),
+            entry("./other", b'0', &[b'o'; 700]),
+            entry("./lib/b", b'0', b"b\0\xff"),
+            entry("./bin/sh", b'2', b""),
+            entry("./bin/a", 0, b"a\n"),
+            entry("bin/a", b'0', b"not this one"),
+        ]);
+        let want = Ok([b"a\n".to_vec(), b"b\0\xff".to_vec()]);
+        let names = ["./bin/a", "./lib/b"];
+        assert_eq!(read(&tar, names), want);
+        let short = read_tar_members(OneByte(&tar), names, 4096, 1 << 20);
+        assert_eq!(short, want);
+    }
+
+    #[test]
+    fn sizes_around_block_padding_keep_the_next_member_aligned() {
+        for size in [0, 1, 511, 512, 513] {
+            let data = vec![7; size];
+            let tar = archive(&[entry("a", b'0', &data), entry("b", b'0', b"next")]);
+            assert_eq!(read(&tar, ["a", "b"]), Ok([data, b"next".to_vec()]));
+            assert_eq!(read(&tar, ["b"]), Ok([b"next".to_vec()]), "skipped {size}");
+        }
+    }
+
+    #[test]
+    fn a_wanted_member_must_be_one_regular_file() {
+        for kind in b'1'..=b'6' {
+            let tar = archive(&[entry("a", kind, b"")]);
+            assert_eq!(read(&tar, ["a"]), Err(NotRegularFile), "{kind}");
+        }
+        let a = entry("a", b'0', b"1");
+        assert_eq!(
+            read(&archive(std::slice::from_ref(&a)), ["a", "b"]),
+            Err(Missing)
+        );
+        assert_eq!(read(&archive(&[a.clone(), a]), ["a"]), Err(Duplicate));
+    }
+
+    #[test]
+    fn every_truncated_prefix_is_refused() {
+        let tar = archive(&[entry("a", b'0', b"1"), entry("b", b'0', b"2")]);
+        for len in 0..tar.len() {
+            assert_eq!(read(&tar[..len], ["a"]), Err(Truncated), "{len} bytes");
+        }
+        assert_eq!(read(&tar, ["a"]), Ok([b"1".to_vec()]));
+    }
+
+    #[test]
+    fn refused_headers_stop_the_reader_even_outside_wanted_members() {
+        let mut bad = invalid();
+        bad.push([vec![0; 512], entry("a", b'0', b"1")].concat()); // A lone zero block is not the end.
+        for (cases, error) in [(bad, InvalidHeader), (unsupported(), Unsupported)] {
+            for (i, case) in cases.into_iter().enumerate() {
+                let tar = archive(&[entry("b", b'0', b""), case]);
+                assert_eq!(read(&tar, ["b"]), Err(error), "case {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn both_limits_are_inclusive_and_bound_what_is_read() {
+        let tar = archive(&[entry("skip", b'0', &[1; 600]), entry("a", b'0', &[2; 5])]);
+        let total = tar.len() as u64;
+        let want = Ok([vec![2; 5]]);
+        assert_eq!(read_tar_members(&tar[..], ["a"], 5, total), want);
+        let over = read_tar_members(&tar[..], ["a"], 4, total);
+        assert_eq!(over, Err(MemberTooLarge));
+        for limit in 0..total {
+            let mut rest = &tar[..];
+            let over = read_tar_members(&mut rest, ["a"], 5, limit);
+            assert_eq!(over, Err(TotalTooLarge), "limit {limit}");
+            assert!((tar.len() - rest.len()) as u64 <= limit, "limit {limit}");
+        }
+        // The largest octal size is neither trusted nor able to overflow.
+        let huge = archive(&[patched(entry("a", b'0', b""), 124, &[b'7'; 12])]);
+        assert_eq!(read(&huge, ["a"]), Err(MemberTooLarge));
+        assert_eq!(read(&huge, ["b"]), Err(TotalTooLarge));
+        let unlimited = read_tar_members(&huge[..], ["a"], u64::MAX, u64::MAX);
+        assert_eq!(unlimited, Err(Truncated));
+    }
+
+    #[test]
+    fn a_read_error_is_refused() {
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::other("broken"))
+            }
+        }
+        let tar = entry("a", b'0', &[1; 600]);
+        for len in [0, 100, 512, 700] {
+            let reader = tar[..len].chain(Broken);
+            let result = read_tar_members(reader, ["a"], 4096, 1 << 20);
+            assert_eq!(result, Err(Unreadable), "after {len} bytes");
         }
     }
 }

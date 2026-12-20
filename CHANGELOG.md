@@ -48,6 +48,11 @@
 - `wsr_sandbox::read_pinned_file` returns a regular file's bytes only if their SHA-256 matches a pin and they
   fit a limit. It downloads nothing, has no caller, and `wsr run` still executes no jobs.
 
+### Read members of a tar archive
+
+- `wsr_sandbox::read_tar_members` returns named regular files from an uncompressed tar stream within size limits.
+  It does not decompress or download, has no caller, and `wsr run` still executes no jobs.
+
 ### Decode a job's guest results
 
 - `wsr_shell::read_guest_job_results` decodes a job's back-to-back guest frames, at most 4096 bytes per
