@@ -722,6 +722,97 @@ guest requirements a minimal image cannot satisfy. Fail closed when isolation is
 Enforce per-step grants inside the guest. Never expose the host Docker socket or daemon.
 Reject CPU mismatches until emulation is qualified. Measure cold start, warm start, peak memory and parallel job throughput before enabling reuse.
 Never share writable guest state across jobs. These are design choices pending implementation.
+[D-036](#d-036--execute-jobs-through-wsr-run-next) sets the delivery order and first execution scope.
+
+### D-036 — Execute jobs through `wsr run` next
+
+**Decision (December 19, 2026):** the next deliveries make `wsr run FILE --job ID` execute one job in one
+disposable Linux VM. Today that command, without `--dry-run`, still reports "not implemented yet"; everything
+below is planned. Pause new dry-run flags and new [guest smoke](../sandbox/README.md#current-scaffold) modes
+unless they unblock this path or fix a defect. This refines D-035; its VM boundary stands.
+
+**Why:** the preview already extracts ordered scripts and the smoke already runs them in a guest, but only
+through a shell harness and for one committed workflow. More flags or modes would not close that gap.
+At commit b14c29d, on an Apple M4 Max with macOS 27.3 and warm caches, five `workflow` runs took about 0.20 to
+0.23 s from starting the VM helper to a stopped guest. Whole `run.sh job` runs took 2.2 to 2.3 s, and 3.6 s the
+first time; that includes compiling the Swift helper (about 0.4 s) and a fixed 1 s sleep. Cold page cache,
+memory, parallel jobs, Linux hosts and other runners were not measured, so this supports no comparison.
+
+**Scope of the first version:**
+
+- Input is the existing literal-plan subset: one job without `needs`, up to 8 literal `sh` steps. A declared
+  `timeout-minutes` is enforced or refused, never ignored, and every run has an overall deadline. `--job` in the
+  preview also selects prerequisites; execution refuses them until jobs can run in order.
+- Each job gets a new VM. Add warm VMs or snapshots only if the measurements D-035 requires show a need.
+- The guest architecture must match the host. Apple silicon therefore runs `ubuntu-24.04-arm` jobs and refuses
+  `ubuntu-24.04`. The guest is BusyBox on a pinned kernel, not GitHub's Ubuntu image; the output says so.
+- Kernel, userland and the guest's PID 1 are prepared by an explicit command and pinned by SHA-256. PID 1 is
+  not pinned yet: the smoke compiles it on every run. `wsr run` never downloads, which is narrower than D-027's
+  routine acquisition and applies only to these guest assets.
+- Unsupported syntax, hosts or architectures and missing or altered assets are refused before boot. Nothing
+  ever falls back to running on the host.
+- Every run prints that execution is experimental. The guest gets no network, host files, environment or
+  credentials. Steps share one guest and one uid, so this is a temporary exception to the per-step separation
+  in D-016 and D-019. Until [roadmap gate 3](roadmap.md#3-prove-isolated-linux-system-execution) passes, run only
+  workflows you trust: booting a VM does not prove isolation.
+
+**Backend boundary:** `wsr-sandbox` takes a prepared guest, ordered scripts and limits, and returns one result
+per started step. The engine owns the plan and passes scripts in; no GHA or hypervisor type crosses the boundary.
+The macOS backend uses Virtualization.framework through a separate helper process that alone holds the
+virtualization entitlement.
+
+| Alternative | Tradeoff and migration cost |
+| --- | --- |
+| Separate signed helper (chosen for macOS) | Reuses the smoke's small Swift program, ad hoc signed. A helper crash cannot take down `wsr`. It adds a private protocol and a second file to build, sign and find; `cargo install` does not do that. |
+| Rust bindings inside `wsr` | One process and no protocol, but `wsr` itself needs the entitlement, so every `cargo install` must be signed again afterwards. It also adds unsafe bindings and Apple's run loop. The boundary lets us switch later by replacing only the macOS backend. |
+| Keep growing the smoke | No migration now, but each feature is written in shell first and again in Rust later. |
+| Warm VMs or snapshots | Could save part of a boot that already takes about 0.2 s, at the cost of state shared between jobs. |
+| Linux containers, or no VM | Simpler on Linux, but rejected by D-035 on developer machines. |
+
+On Linux the same boundary will sit on KVM. Cloud Hypervisor, Firecracker, QEMU and libkrun are candidates; none
+has been tried, so the choice stays open. It must boot pinned assets without root or Docker and return the same
+per-step results. Until then `wsr run` refuses Linux hosts. How releases ship and sign the macOS helper is also open.
+
+**Acceptance (planned behavior):** on an ARM64 Mac without Docker installed, with assets prepared and networking
+off. The fixtures use only `sh` builtins and are also run once on GitHub's `ubuntu-24.04-arm` as the reference.
+
+| Command | Required result |
+| --- | --- |
+| `wsr run FIXTURE --job pass` | Exit 0. Each step's stdout and stderr match the reference text. |
+| `wsr run FIXTURE --job fail` | Step 2 exits 29: steps 1 and 2 show their logs, step 3 never starts, stderr names step 2 and code 29, and `wsr` exits 1. |
+| `fail`, with a step that hangs or exceeds the log limit | Exit 1 with the reason, never success; no helper or VM remains. |
+| Altered or missing asset, missing helper, `ubuntu-24.04`, `needs`, 9 steps, unsupported syntax, Linux host | Exit 1 with a specific error, before any VM starts and with no step output. |
+
+Results keep stdout and stderr apart, so their relative order is not compared with GitHub's merged log.
+
+**Gaps after that, in order:**
+
+1. Raise the 4 KiB log cap per stream toward the decoder's 1 MiB per step, and keep the logs of finished steps
+   when a later one fails; today one overflow discards them all.
+2. A writable workspace shared by the job's steps.
+3. `env`, `GITHUB_ENV` and outputs.
+4. `bash` and a fuller userland, then more steps and `needs`.
+5. Network access, only with an explicit grant and after gate 3.
+
+Processes left running between steps are not a compatibility gap: GitHub's runner also
+[stops them only when the job ends](https://www.meziantou.net/how-to-keep-processes-running-after-a-github-action-job-ends.htm).
+They do conflict with D-016, which must be reconciled before gate 3.
+
+**Next step (worker A):** one PR of at most about 200 changed lines adds a function to `wsr-sandbox` that appends a
+job's ordered scripts to a prepared initramfs held in memory. Linux
+[unpacks concatenated cpio archives](https://docs.kernel.org/driver-api/early-userspace/buffer-format.html), so
+the prepared image can stay pinned while only the scripts change, without `cpio` or a compiler on the host.
+Appending, rather than returning a separate archive, keeps the 4-byte alignment rule in one tested place.
+Write entries `script.1` to `script.8` as root-owned, mode 0444, with zero timestamps. Add no dependencies.
+Start from a stub that returns success unchanged, so these tests fail on assertions:
+
+- One script after a fixed base gives exact hand-written `newc` bytes, and repeating the call gives the same bytes.
+- For base lengths 0 to 3 modulo 4, the base is kept, padding is zero and the archive starts on a multiple of 4.
+- Several scripts of different lengths, including multibyte text, read back in order through a small test reader.
+- No scripts, 9 scripts, or over 1 MiB in total is refused with the base unchanged; 8 scripts and exactly 1 MiB pass.
+
+This alone executes nothing. Then, one PR each: read a bounded stream of step results in Rust, prepare and pin the
+guest image with its PID 1, and connect the macOS helper to `wsr run`. The first two replace parts of `run.sh`.
 
 ## 3. Superseded or unconfirmed prior claims
 

@@ -2,7 +2,9 @@
 
 [D-035](../context/decisions.md#d-035--from-inspection-to-local-execution) requires a VM
 boundary for system jobs on developer machines. OCI containers run inside that boundary.
-Per-step grants still apply. This design has no implementation or isolation evidence yet.
+Per-step grants still apply. [D-036](../context/decisions.md#d-036--execute-jobs-through-wsr-run-next) plans the
+first execution through `wsr run`. Today only the developer smoke below boots a guest, on ARM64 macOS. `wsr`
+itself has no execution backend, and nothing here is isolation evidence yet.
 
 ```mermaid
 flowchart LR
