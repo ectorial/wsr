@@ -3,11 +3,8 @@
 //! the base image and one returns the guest kernel, and two that store such files on disk and
 //! load them back.
 //!
-//! Current status: the downloader invokes system curl, and nothing in WSR calls [`base_image`],
-//! [`append_job_scripts`], [`guest_init`], [`read_pinned_file`], [`read_tar_members`],
-//! [`read_tar_gz_members`], [`base_image_from_archive`], [`kernel_from_archive`],
-//! [`store_guest_asset`] or [`load_prepared_guest`] for a run yet.
-//! `wsr run` still does not execute jobs, and none of them is isolation evidence.
+//! On Apple silicon Macs, `wsr run` calls [`ensure_guest`] to verify cached guest files
+//! and fetch missing assets with system curl. Job execution and isolation remain unproven.
 //! Accepted design and open choices are recorded in the repository PLAN.md.
 //! This placeholder does not establish runtime support or security/compatibility guarantees.
 

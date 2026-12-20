@@ -17,8 +17,8 @@ pub struct RunArgs {
     #[arg(long)]
     pub dry_run: bool,
 
-    /// Select an exact job ID and its prerequisites (repeat for multiple jobs)
-    #[arg(long, value_name = "ID", requires = "dry_run")]
+    /// Select one job for automatic guest setup, or repeat with --dry-run to preview jobs and prerequisites
+    #[arg(long, value_name = "ID")]
     pub job: Vec<String>,
 
     /// Group the static preview by dependency depth, starting at layer 1

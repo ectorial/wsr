@@ -24,6 +24,7 @@ sha2.workspace        = true
 wsr-cli.workspace     = true
 wsr-engine.workspace  = true
 wsr-gha.workspace     = true
+wsr-sandbox.workspace = true
 wsr-shell.workspace   = true
 wsr-types.workspace   = true
 wasmparser.workspace  = true

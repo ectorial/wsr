@@ -142,9 +142,70 @@ fn write_timeouts(out: &mut String, job: &JobSummary) -> std::fmt::Result {
     rows.iter().try_for_each(|row| writeln!(out, "  {row}"))
 }
 
+fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
+    if args.job.is_empty() {
+        return super::not_implemented("run");
+    }
+    let [id] = args.job.as_slice() else {
+        anyhow::bail!("wsr run: select exactly one job with --job");
+    };
+    let file = args
+        .file
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("wsr run: --job requires a workflow file"))?;
+    anyhow::ensure!(
+        args.event.is_none()
+            && !args.verbose
+            && !args.yes
+            && matches!(args.format, OutputFormat::Human),
+        "wsr run: guest setup does not support --event, --verbose, --yes or --format gha"
+    );
+    super::inspect::report(file, "run", true, None, |summary, raw| {
+        let job = summary
+            .jobs
+            .iter()
+            .find(|job| job.id == *id)
+            .ok_or_else(|| anyhow::anyhow!("wsr run: unknown job"))?;
+        anyhow::ensure!(
+            job.needs.is_empty(),
+            "wsr run: jobs with needs are unsupported"
+        );
+        let plan = wsr_gha::literal_plan_arm64(raw).ok_or_else(|| {
+            anyhow::anyhow!("wsr run: expected literal sh steps on ubuntu-24.04-arm")
+        })?;
+        anyhow::ensure!(
+            plan.timeout(id)
+                .is_none_or(|time| time <= std::time::Duration::from_secs(300)),
+            "wsr run: job timeout exceeds 5 minutes"
+        );
+        let lengths = plan
+            .script_lens(id)
+            .ok_or_else(|| anyhow::anyhow!("wsr run: missing job scripts"))?;
+        anyhow::ensure!(
+            lengths.len() <= wsr_sandbox::MAX_JOB_SCRIPTS
+                && lengths.iter().sum::<usize>() <= wsr_sandbox::MAX_JOB_SCRIPT_BYTES,
+            "wsr run: expected at most 8 steps and 1 MiB of scripts"
+        );
+        anyhow::ensure!(
+            cfg!(all(target_os = "macos", target_arch = "aarch64")),
+            "wsr run: guest setup requires macOS on Apple silicon"
+        );
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .filter(|home| home.is_absolute())
+            .ok_or_else(|| anyhow::anyhow!("wsr run: guest setup requires an absolute HOME"))?;
+        let dir = home.join("Library/Application Support/wsr/guest");
+        wsr_sandbox::ensure_guest(&dir)
+            .map_err(|error| anyhow::anyhow!("wsr run: guest setup failed: {error:#}"))?;
+        anyhow::bail!(
+            "wsr run: verified the BusyBox guest; execution is not implemented yet, no job ran"
+        )
+    })
+}
+
 pub fn run(args: RunArgs) -> anyhow::Result<()> {
     if !args.dry_run {
-        return super::not_implemented("run");
+        return prepare_guest(args);
     }
     let file = args
         .file

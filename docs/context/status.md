@@ -347,22 +347,22 @@ for delivery gates.
   links and contents, hand-written directory and symlink headers, repeatability, 4-byte length and appending a
   job (December 19, 2026: red against a stub, green after). One manual boot per job on one ARM64 Mac, not a
   repeatable test, ran the pinned kernel on this image with scripts added by `append_job_scripts`:
-  `passing` gave exits 0 and 0; `smoke` gave 0 and 29 with no third result. No run uses it, `wsr run`
+  `passing` gave exits 0 and 0; `smoke` gave 0 and 29 with no third result. `wsr run`
   still does not execute jobs, and it is not isolation evidence.
 - [x] `wsr-sandbox::read_pinned_file` loads a guest asset only if its SHA-256 equals a lowercase pin and it fits a
   byte limit (D-036). Unit tests cover exact bytes, an empty file, one changed byte, truncation, the limit
   (`u64::MAX` included), a missing path, a directory, a symlink, a FIFO read under a bounded wait, and bad pins
   (December 20, 2026: red against a stub; mutations dropping the limit check, the digest check and link
-  refusal each failed one test). No run uses it, it downloads nothing, `wsr run` still does not execute jobs,
+  refusal each failed one test). It downloads nothing, `wsr run` still does not execute jobs,
   and it is not isolation evidence. Only Unix opens with `O_NOFOLLOW`.
 - [x] `wsr-sandbox::read_tar_members` returns named regular files from an uncompressed tar stream in memory (D-036).
   Unit tests cover exact bytes and order, padding, every truncated prefix, duplicates, refused headers and
   extensions, both limits and read errors. A manual run on December 20, 2026, fed by `zstd` and `gzip`, returned the
   pinned Kata kernel digest and `tar`'s Alpine busybox and loader bytes, and refused limits one byte lower; no test
-  covers them. No run uses it, it does not decompress or download, `wsr run` runs no jobs, and it is no isolation proof.
+  covers them. It does not decompress or download, `wsr run` runs no jobs, and it is no isolation proof.
 - [x] `wsr-sandbox::read_tar_gz_members` does the same for a gzip archive in memory, reading the stream to its end
   (D-036). Unit tests cover every truncated prefix, corrupt magic, data, checksum and length, and both limits, also
-  for bytes after the end marker (December 20, 2026: red against a stub, green after). No run uses it, it
+  for bytes after the end marker (December 20, 2026: red against a stub, green after). It
   downloads nothing, `wsr run` still does not execute jobs, and it is not isolation evidence.
 - [x] `wsr-sandbox::base_image_from_archive` builds the base image in memory from a local copy of the pinned Alpine
   archive and returns it only if it matches `BASE_IMAGE_SHA256` (D-036). Unit tests use a small synthetic archive:
@@ -390,7 +390,8 @@ for delivery gates.
   December 20, 2026 failed on missing files before implementation and passed after, covering retry,
   verified reuse and refusal of damaged files. A manual cold download into a temporary directory returned
   the pinned 18,883,072-byte kernel and 1,660,740-byte image, then a warm call returned identical bytes.
-  CLI integration and job execution remain pending.
+  On Apple silicon macOS, `wsr run FILE --job ID` calls this after validation.
+  Job execution remains pending.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe

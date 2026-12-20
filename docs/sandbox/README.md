@@ -35,8 +35,7 @@ command. It links musl ([notice](../../crates/wsr-sandbox/guest/COPYRIGHT-musl))
 `base_image` in the same crate joins that PID 1 with BusyBox and its musl loader, passed in as bytes, into an
 uncompressed `newc` archive to which `append_job_scripts` can append a job: `bin`, `dev` and `lib`, the two
 files, the `sh` link and `init`, all root-owned with zero timestamps in a fixed order. The same input gives
-the same bytes. It does not check its inputs, so the caller must verify their digests. No run uses it:
-the smoke still builds its own image with `cpio`. In a one-off manual
+the same bytes. It does not check its inputs, so the caller must verify their digests. The smoke still builds its own image with `cpio`. In a one-off manual
 check on one ARM64 Mac, not a repeatable test, the pinned kernel booted this image with the smoke workflow's
 scripts appended: `passing` ran both steps and `smoke` stopped at step 2 with exit 29. `wsr run` still
 executes no jobs, and this is not isolation evidence.
@@ -44,7 +43,7 @@ executes no jobs, and this is not isolation evidence.
 `read_pinned_file` in the same crate returns a file's bytes only if its SHA-256 equals a given 64-character
 lowercase pin and it has at most a given number of bytes. The final path component must be a regular file, not a
 link or FIFO; on Unix the open uses `O_NOFOLLOW | O_NONBLOCK`, and parent directories may be links. Elsewhere a
-swap between check and open is not prevented. It never downloads. No run uses it, `wsr run` still does not
+swap between check and open is not prevented. It never downloads. `wsr run` still does not
 execute jobs, and it is not isolation evidence.
 
 `read_tar_members` in the same crate returns the exact bytes of named regular files from an uncompressed tar stream, in
@@ -52,11 +51,11 @@ memory and within a limit per member and in total. It reads through the end mark
 name prefixes and base-256 sizes rather than guess. A manual run on December 20, 2026, fed by `zstd` and `gzip`,
 returned the pinned Kata 4.4.0 kernel digest (an 18,883,072-byte member, 103,440,384 bytes read through the end marker)
 and the same Alpine busybox and loader bytes as `tar`, and refused limits one byte lower. No automated test covers the
-real archives. The function does not decompress or download. No run uses it, `wsr run` still executes no jobs, and it is
+real archives. The function does not decompress or download. `wsr run` still executes no jobs, and it is
 not isolation evidence.
 
 `read_tar_gz_members` does the same for a gzip archive held in memory. It decompresses to the end of the gzip stream
-within the total limit, so a truncated stream or a wrong checksum is refused. No run uses it, `wsr run` still
+within the total limit, so a truncated stream or a wrong checksum is refused. `wsr run` still
 executes no jobs, and it is not isolation evidence.
 
 `base_image_from_archive` joins these: it loads a local copy of the pinned Alpine 3.25.1 archive, builds `base_image`
@@ -83,7 +82,7 @@ executes no jobs, and it is not isolation evidence.
 an empty environment and configuration disabled, using fixed upstream HTTPS URLs, up to five redirects
 and 180 seconds per archive. The temporary archive is bounded to its pinned size plus one probe byte.
 Each archive and output must match its pin before storage. A retry reuses successful writes. A damaged
-file causes an error. The CLI does not yet call this function.
+file causes an error. On Apple silicon Macs, `wsr run FILE --job ID` calls this after validation.
 
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over

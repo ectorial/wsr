@@ -445,17 +445,84 @@ fn dry_run_job_rejects_unknown_id_and_invalid_workflow_before_stdout() {
 }
 
 #[test]
-fn job_selection_requires_dry_run() {
+fn job_selection_requires_an_id() {
     let dir = tempfile::tempdir().unwrap();
-    for args in [
-        &["run", "flow.yml", "--job", "build"][..],
-        &["run", "--job"][..],
-    ] {
+    for args in [&["run", "--job"][..], &["run", "flow.yml", "--job"][..]] {
         let output = invoke(args, dir.path());
         assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
         assert!(output.stdout.is_empty());
         assert!(!String::from_utf8_lossy(&output.stderr).starts_with("error: wsr "));
     }
+}
+
+#[test]
+fn guest_setup_follows_validation_and_skips_previews() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("flow.yml");
+    let workflow = include_str!("../../../tools/guest-smoke/workflow.yml");
+    fs::write(&file, workflow).unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_wsr"))
+            .arg("run")
+            .arg(&file)
+            .args(args)
+            .env("HOME", "relative")
+            .output()
+            .unwrap()
+    };
+    let refusal = |args: &[&str], reason: &str| {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(reason),
+            "{output:?}"
+        );
+    };
+    assert!(run(&["--job", "passing", "--dry-run"]).status.success());
+    refusal(&["--job", "unknown"], "unknown job");
+    refusal(&["--job", "passing", "--job", "smoke"], "exactly one");
+    refusal(&["--job", "passing", "--yes"], "--yes");
+    let job = &["--job", "passing"];
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        refusal(job, "absolute HOME");
+        let cache = dir.path().join("Library/Application Support/wsr/guest");
+        fs::create_dir_all(&cache).unwrap();
+        let kernel = cache.join(format!("sha256-{}", wsr_sandbox::KERNEL_SHA256));
+        fs::write(&kernel, "damaged").unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
+            .arg("run")
+            .arg(&file)
+            .args(job)
+            .env("HOME", dir.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("guest setup failed"));
+        assert_eq!(fs::read(kernel).unwrap(), b"damaged");
+    } else {
+        refusal(job, "Apple silicon");
+    }
+    for (change, reason) in [
+        ("    needs: smoke", "needs"),
+        ("    timeout-minutes: 6", "5 minutes"),
+    ] {
+        fs::write(
+            &file,
+            workflow.replace("  passing:", &format!("  passing:\n{change}")),
+        )
+        .unwrap();
+        refusal(job, reason);
+    }
+    let too_many = "      - run: echo ok\n".repeat(9);
+    fs::write(
+        &file,
+        workflow.replace("      - run: |", &format!("{too_many}      - run: |")),
+    )
+    .unwrap();
+    refusal(job, "at most 8 steps");
+    fs::write(&file, workflow.replace("ubuntu-24.04-arm", "ubuntu-24.04")).unwrap();
+    refusal(job, "ubuntu-24.04-arm");
 }
 
 #[test]
