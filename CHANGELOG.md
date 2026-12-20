@@ -38,7 +38,8 @@
 ### Append job scripts to a guest image
 
 - `wsr_sandbox::append_job_scripts` appends 1 to 8 scripts, at most 1 MiB in total, to an in-memory
-  initramfs. It has no caller, and `wsr run` still executes no jobs.
+  initramfs. After verification, `wsr run FILE --job ID` prepares the selected steps in order and
+  reports their count. It exits nonzero without saving the modified image or running the job.
 
 ### Ship a pinned guest PID 1
 

@@ -21,6 +21,7 @@ help/version, shared types, and CLI contract tests exist. `wsr inspect <file>` n
 `wsr verify-guest-result < result.bin` checks a captured guest frame and reports its declared exit code and log sizes without displaying the logs.
 On Apple silicon Macs, `wsr run FILE --job ID` automatically downloads and verifies missing Linux
 guest files for a supported ARM64 shell job. Later attempts reuse the verified cache offline.
+WSR adds the selected scripts to the guest image in memory only and reports the step count.
 Setup ends with a nonzero exit because the VM launcher is still pending. Workflow execution, permission enforcement,
 hook installation and Component providers are not implemented.
 
