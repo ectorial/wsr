@@ -41,8 +41,8 @@ impl std::error::Error for PinnedFileError {}
 /// block, and again on the opened file. On Unix the open also uses `O_NOFOLLOW` and `O_NONBLOCK`.
 /// Parent directories may be links. On other platforms nothing stops the final component from
 /// being swapped for a link between the check and the open. It reads at most `max_bytes + 1` bytes
-/// and never sizes a buffer from file metadata. It does not download anything, and a match proves
-/// where the bytes came from, not isolation.
+/// and never sizes a buffer from file metadata. It does not download anything, and a match shows
+/// only that the bytes equal the pinned ones, not their origin, safety or isolation.
 pub fn read_pinned_file(
     path: &Path,
     sha256: &str,
