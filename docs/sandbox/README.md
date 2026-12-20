@@ -70,6 +70,12 @@ frame, so WSR checks both; WSR also lowers its window limit from 128 MiB to the 
 real archive on December 20, 2026 gave the pinned kernel; automated tests use synthetic frames. It downloads nothing.
 Nothing calls it, `wsr run` still executes no jobs, and it is not isolation evidence.
 
+`store_guest_asset` keeps such a result on disk: it writes bytes into a directory the caller names, as `sha256-<hex>`,
+through a synced temporary file in that directory and a rename. It replaces an existing file or symbolic link, and
+refuses a directory there. On Unix new directories get mode 0700 and files 0600. The same user can still change the
+files, so a loader must check digests. Nothing calls it, `wsr run` still executes no jobs, and it is not isolation
+evidence.
+
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over
 1 MiB before allocation and bad, truncated, unreadable or trailing input with fixed errors. Logs stay
