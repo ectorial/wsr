@@ -64,6 +64,12 @@ from its busybox and loader, and returns the image only if its SHA-256 is `BASE_
 real archive on December 20, 2026 gave that image; automated tests use a small synthetic archive. It downloads
 nothing. Nothing calls it, `wsr run` still executes no jobs, and it is not isolation evidence.
 
+`kernel_from_archive` does the same for the kernel in a local copy of the pinned Kata 4.4.0 archive, and returns it only
+if its SHA-256 is `KERNEL_SHA256`. The `ruzstd` decoder neither compares the zstd checksum nor refuses data after the
+frame, so WSR checks both; WSR also lowers its window limit from 128 MiB to the archive's 4 MiB. A manual run on the
+real archive on December 20, 2026 gave the pinned kernel; automated tests use synthetic frames. It downloads nothing.
+Nothing calls it, `wsr run` still executes no jobs, and it is not isolation evidence.
+
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over
 1 MiB before allocation and bad, truncated, unreadable or trailing input with fixed errors. Logs stay

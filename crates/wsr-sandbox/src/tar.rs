@@ -132,10 +132,21 @@ pub fn read_tar_gz_members<const N: usize>(
     max_member: u64,
     max_total: u64,
 ) -> Result<[Vec<u8>; N], TarError> {
-    // One byte over the limit tells a longer stream from one that ends there.
-    let mut tar = GzDecoder::new(gzip).take(max_total.saturating_add(1));
-    let members = read_tar_members(&mut tar, names, max_member, max_total)?;
     // gzip's checksum is verified only at the stream's end.
+    read_whole_tar(GzDecoder::new(gzip), names, max_member, max_total)
+}
+
+/// [`read_tar_members`], but also reads what follows the end marker, to the end of `reader`, within
+/// `max_total`.
+pub(crate) fn read_whole_tar<const N: usize>(
+    reader: impl Read,
+    names: [&str; N],
+    max_member: u64,
+    max_total: u64,
+) -> Result<[Vec<u8>; N], TarError> {
+    // One byte over the limit tells a longer stream from one that ends there.
+    let mut tar = reader.take(max_total.saturating_add(1));
+    let members = read_tar_members(&mut tar, names, max_member, max_total)?;
     io::copy(&mut tar, &mut io::sink()).map_err(|_| TarError::Unreadable)?;
     if tar.limit() == 0 {
         return Err(TarError::TotalTooLarge);

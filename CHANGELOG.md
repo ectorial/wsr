@@ -68,6 +68,11 @@
 - `wsr_sandbox::base_image_from_archive` builds the base image from a local copy of the pinned Alpine archive and
   returns it only if it matches `BASE_IMAGE_SHA256`. It has no caller, and `wsr run` still executes no jobs.
 
+### Read the guest kernel from the pinned archive
+
+- `wsr_sandbox::kernel_from_archive` returns the guest kernel from a local copy of the pinned Kata Containers
+  archive only if it matches `KERNEL_SHA256`. It has no caller, and `wsr run` still executes no jobs.
+
 ### Decode a job's guest results
 
 - `wsr_shell::read_guest_job_results` decodes a job's back-to-back guest frames, at most 4096 bytes per

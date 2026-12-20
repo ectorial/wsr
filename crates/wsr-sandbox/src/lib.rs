@@ -1,9 +1,10 @@
 //! Component execution placeholder, plus three pure pieces of the planned guest image, a pinned
-//! file loader, a tar member reader, also for gzip, and a builder that joins them.
+//! file loader, a tar member reader, also for gzip, and two functions that join them: one builds
+//! the base image and one returns the guest kernel.
 //!
 //! Current status: nothing here executes anything, and nothing in WSR calls [`base_image`],
 //! [`append_job_scripts`], [`guest_init`], [`read_pinned_file`], [`read_tar_members`],
-//! [`read_tar_gz_members`] or [`base_image_from_archive`] for a run yet.
+//! [`read_tar_gz_members`], [`base_image_from_archive`] or [`kernel_from_archive`] for a run yet.
 //! `wsr run` still does not execute jobs, and none of them is isolation evidence.
 //! Accepted design and open choices are recorded in the repository PLAN.md.
 //! This placeholder does not establish runtime support or security/compatibility guarantees.
@@ -11,7 +12,9 @@
 use std::fmt;
 
 mod assets;
-pub use assets::{BASE_IMAGE_SHA256, GuestAssetError, base_image_from_archive};
+pub use assets::{
+    BASE_IMAGE_SHA256, GuestAssetError, KERNEL_SHA256, base_image_from_archive, kernel_from_archive,
+};
 mod pinned_file;
 pub use pinned_file::{PinnedFileError, read_pinned_file};
 mod tar;

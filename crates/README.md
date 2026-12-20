@@ -23,7 +23,7 @@ do not establish working subsystems. See [architecture](../docs/context/architec
 | [wsr-gha](../docs/provider/gha/README.md) | Built-in static source inspection; Component frontend remains planned |
 | [wsr-git](wsr-git/src/lib.rs) | hook integration placeholder |
 | [wsr-resolver](wsr-resolver/src/lib.rs) | action/artifact resolution placeholder |
-| [wsr-sandbox](wsr-sandbox/src/lib.rs) | component execution placeholder; pure helpers build a base guest image, append job scripts to it and return the pinned prebuilt guest PID 1; one loads a file only if it matches its pin; one reads named files from a tar stream, uncompressed or gzip; one builds the pinned base image from the pinned Alpine archive; executes nothing and called by nothing |
+| [wsr-sandbox](wsr-sandbox/src/lib.rs) | component execution placeholder; pure helpers build a base guest image, append job scripts to it and return the pinned prebuilt guest PID 1; one loads a file only if it matches its pin; one reads named files from a tar stream, uncompressed or gzip; one builds the pinned base image from the pinned Alpine archive; one returns the pinned kernel from the pinned Kata archive; executes nothing and called by nothing |
 | [wsr-shell](wsr-shell/src/lib.rs) | experimental encoder and decoders for one guest step result or one job's frames; no command launch, caller or isolation |
 | [wsr-tracing](wsr-tracing/src/lib.rs) | logging/reporting placeholder |
 | [wsr-types](wsr-types/src/lib.rs) | early serializable types, legacy provider trait, and errors |
