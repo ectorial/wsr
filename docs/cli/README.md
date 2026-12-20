@@ -171,6 +171,13 @@ diagnostics or usage/help to stderr.
 
 `run` defines an optional file and `--event`, `--dry-run`, `--job`, `--layers`, `--max-parallel`, `--steps`, `--timeouts`, `--longest-chain`, `--check-linux`, `--linux-arch`, `--check-action-pins`, `--check-docker-pins`, `--check-shells`, `--check-static-graph`, `--source-sha256`, `--literal-plan`, `--check-plan`, `--plan-sha256`, `--max-job-minutes`, `--print-script`, `--verbose`, `--yes`, and `--format`.
 Workflow paths are `PathBuf` values, and `--format` accepts only `human` (default) or `gha`.
+On Apple silicon macOS, `wsr run tools/guest-smoke/workflow.yml --job passing` demonstrates
+automatic setup. Select one independent job with up to eight literal `sh` steps in an ARM64 workflow.
+After validation, WSR uses system curl to fetch missing Kata and Alpine archives (about 42 MB combined)
+and verifies the archives and derived files. It stores the kernel and base image under
+`~/Library/Application Support/wsr/guest`. A retry reuses verified files offline and refuses damaged files.
+The command exits nonzero after setup until the VM launcher is available. Dry runs stay offline.
+
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.
 Each completed listing appends newly ready dependents in identifier order. Declared `needs`
@@ -178,7 +185,7 @@ retain order and repetitions. This is not a schedule. Each job flags unevaluated
 whole-strategy expressions, matrices and reusable calls. The same source validation and size warning as inspection apply. No repository
 configuration, provider bootstrap or execution is involved. Preview requires an explicit file
 and rejects `--event`, `--verbose`, `--yes` and `--format gha` before reading it. `--yes` does
-not grant access. `--job ID` requires `--dry-run` (Clap exits 2 otherwise) and limits the preview to
+not grant access. In previews, `--job ID` limits the output to
 the exact, case-sensitive job and its transitive `needs`, in the same order with the same flags.
 Repeat the flag to preview several targets together, for example
 `wsr run workflow.yml --dry-run --job build --job lint`. Shared prerequisites and duplicate

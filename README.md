@@ -19,7 +19,9 @@ help/version, shared types, and CLI contract tests exist. `wsr inspect <file>` n
 [small static GHA source subset](docs/cli/README.md#static-workflow-inspection) without executing it.
 `wsr run <file> --dry-run` previews static job dependencies. `wsr list` prints the workflow files in `.github/workflows`. `wsr status` counts those files and reports whether `wsr.toml` exists, without reading either. `wsr verify-provider --sha256 HEX < artifact` checks only an artifact's SHA-256 digest, offline, without loading it; add `--component --max-bytes N` to also validate the matching bytes as a WebAssembly Component binary. `wsr verify-plan < plan.json` checks only the structure of an experimental compiler plan, without executing it.
 `wsr verify-guest-result < result.bin` checks a captured guest frame and reports its declared exit code and log sizes without displaying the logs.
-Plain `run` and the other seven paths remain placeholders. Workflow execution, permission enforcement,
+On Apple silicon Macs, `wsr run FILE --job ID` automatically downloads and verifies missing Linux
+guest files for a supported ARM64 shell job. Later attempts reuse the verified cache offline.
+Setup ends with a nonzero exit because the VM launcher is still pending. Workflow execution, permission enforcement,
 hook installation and Component providers are not implemented.
 
 Substantial unpublished prototype code is preserved in a local July 29 stash. It includes

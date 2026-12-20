@@ -788,6 +788,7 @@ dependencies = [
  "wsr-cli",
  "wsr-engine",
  "wsr-gha",
+ "wsr-sandbox",
  "wsr-shell",
  "wsr-types",
 ]

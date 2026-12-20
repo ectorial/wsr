@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Prepare Linux guest files automatically
+
+- On Apple silicon Macs, `wsr run FILE --job ID` fetches missing guest files for supported ARM64 shell jobs
+  and verifies cached files offline. Dry runs stay offline. Job execution remains unavailable.
+
 ### Require Rust 1.87
 
 - The product's minimum Rust version is now 1.87 (was 1.85), so a patched zstd decoder can be used
@@ -45,23 +50,22 @@
 ### Build the base guest image
 
 - `wsr_sandbox::base_image` builds a deterministic in-memory initramfs from BusyBox, its musl loader and the
-  pinned PID 1. The caller verifies the inputs. No run uses it, and
-  `wsr run` still executes no jobs.
+  pinned PID 1. The caller verifies the inputs.
 
 ### Load a pinned guest file
 
 - `wsr_sandbox::read_pinned_file` returns a regular file's bytes only if their SHA-256 matches a pin and they
-  fit a limit. It downloads nothing, no run uses it, and `wsr run` still executes no jobs.
+  fit a limit. It downloads nothing.
 
 ### Read members of a tar archive
 
 - `wsr_sandbox::read_tar_members` returns named regular files from an uncompressed tar stream within size limits.
-  It does not decompress or download, no run uses it, and `wsr run` still executes no jobs.
+  It does not decompress or download.
 
 ### Read members of a gzip tar archive
 
 - `wsr_sandbox::read_tar_gz_members` does the same for a gzip archive in memory, and refuses a truncated stream
-  or a wrong checksum. It downloads nothing, no run uses it, and `wsr run` still executes no jobs.
+  or a wrong checksum. It downloads nothing.
 
 ### Build the base image from the pinned archive
 
@@ -80,7 +84,7 @@
 - `wsr_sandbox::load_prepared_guest` loads the kernel and base image back only if both match their pins, and tells
   a guest that was never prepared from a damaged one. `PinnedFileError` has a new `Missing` variant for this.
 - `wsr_sandbox::ensure_guest` automatically downloads and verifies missing files and reuses cached
-  files offline. CLI integration is pending.
+  files offline.
 
 ### Decode a job's guest results
 
