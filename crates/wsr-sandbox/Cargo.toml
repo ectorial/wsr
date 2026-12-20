@@ -16,11 +16,9 @@ anyhow.workspace     = true
 flate2.workspace     = true
 ruzstd.workspace     = true
 sha2.workspace       = true
+tempfile.workspace   = true
 wsr-cache.workspace  = true
 wsr-types.workspace  = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace       = true
-
-[dev-dependencies]
-tempfile.workspace   = true

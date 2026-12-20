@@ -73,6 +73,11 @@
 - `wsr_sandbox::kernel_from_archive` returns the guest kernel from a local copy of the pinned Kata Containers
   archive only if it matches `KERNEL_SHA256`. It has no caller, and `wsr run` still executes no jobs.
 
+### Store prepared guest files
+
+- `wsr_sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>`, through a temporary
+  file and a rename, private to the user on Unix. It has no caller, and `wsr run` still executes no jobs.
+
 ### Decode a job's guest results
 
 - `wsr_shell::read_guest_job_results` decodes a job's back-to-back guest frames, at most 4096 bytes per
