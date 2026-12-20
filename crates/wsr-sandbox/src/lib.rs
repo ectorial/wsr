@@ -1,7 +1,7 @@
-//! Component execution placeholder, plus one pure byte helper for the planned guest image.
+//! Component execution placeholder, plus two pure pieces of the planned guest image.
 //!
-//! Current status: nothing here executes anything, and nothing calls [`append_job_scripts`] yet.
-//! `wsr run` still does not execute jobs, and this helper is not isolation evidence.
+//! Current status: nothing here executes anything, and nothing calls [`append_job_scripts`] or
+//! [`guest_init`] yet. `wsr run` still does not execute jobs, and neither is isolation evidence.
 //! Accepted design and open choices are recorded in the repository PLAN.md.
 //! This placeholder does not establish runtime support or security/compatibility guarantees.
 
@@ -12,6 +12,30 @@ pub const MAX_JOB_SCRIPTS: usize = 8;
 
 /// Most script bytes one job may carry in total, excluding the base image: 1 MiB.
 pub const MAX_JOB_SCRIPT_BYTES: usize = 1 << 20;
+
+/// SHA-256 of [`guest_init`], in lowercase hexadecimal.
+///
+/// The file is `tools/guest-smoke/init.c` built with zig 0.17.1. To rebuild it, run this from the
+/// repository root, then update this pin and `init_sha` in `tools/guest-smoke/run.sh`:
+///
+/// ```text
+/// zig cc -target aarch64-linux-musl -static -Os -s \
+///     -o crates/wsr-sandbox/guest/init-aarch64 tools/guest-smoke/init.c
+/// ```
+///
+/// `tools/guest-smoke/test.sh` repeats that build in two directories with separate caches and
+/// compares the bytes. This has been checked on one ARM64 Mac only, not on other hosts.
+pub const GUEST_INIT_SHA256: &str =
+    "977f1e1d2040b14136185a83923bdf882a9753f49a0a40317c9d66e64c5e3eb6";
+
+/// The planned guest's prebuilt PID 1: a stripped static ARM64 Linux executable.
+///
+/// It statically links musl and Zig runtime code, whose notices are in `guest/COPYRIGHT-musl` and
+/// `guest/COPYRIGHT-zig`. This only returns bytes; a caller that reads the file from elsewhere must
+/// check [`GUEST_INIT_SHA256`] itself.
+pub fn guest_init() -> &'static [u8] {
+    include_bytes!("../guest/init-aarch64")
+}
 
 /// A fixed refusal from [`append_job_scripts`]; `Display` gives each variant's meaning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +119,31 @@ fn append_entry(out: &mut Vec<u8>, name: &str, mode: u32, nlink: u32, data: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest as _, Sha256};
+
+    #[test]
+    fn guest_init_matches_its_pin() {
+        let digest = Sha256::digest(guest_init());
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hex, GUEST_INIT_SHA256);
+    }
+
+    #[test]
+    fn guest_init_is_a_static_arm64_elf_executable() {
+        let elf = guest_init();
+        // ELF magic, 64-bit class, little-endian data.
+        assert_eq!(elf.get(..6), Some(&b"\x7fELF\x02\x01"[..]));
+        let half = |at: usize| u16::from_le_bytes(elf[at..at + 2].try_into().unwrap());
+        assert_eq!(half(16), 2, "e_type is ET_EXEC");
+        assert_eq!(half(18), 183, "e_machine is EM_AARCH64");
+        let phoff = u64::from_le_bytes(elf[32..40].try_into().unwrap()) as usize;
+        let (phentsize, phnum) = (half(54) as usize, half(56) as usize);
+        assert!(phnum > 0, "no program headers");
+        for at in (0..phnum).map(|i| phoff + i * phentsize) {
+            let p_type = u32::from_le_bytes(elf[at..at + 4].try_into().unwrap());
+            assert_ne!(p_type, 3, "PT_INTERP would need a dynamic loader");
+        }
+    }
 
     /// Minimal independent newc reader: returns `(name, mode, nlink, data)` per entry before the
     /// trailer, starting at the first multiple of 4 at or after `start`, and checks the trailer

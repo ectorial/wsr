@@ -27,6 +27,11 @@ ordered scripts (1 to 8, at most 1 MiB in total) to a prepared initramfs held in
 jobs are refused with the image unchanged. It executes nothing, nothing calls it yet, `wsr run` still does
 not execute jobs, and it is not isolation evidence.
 
+`wsr-sandbox` also carries the guest's prebuilt PID 1: `guest_init` returns a stripped static ARM64 build of
+[init.c](../../tools/guest-smoke/init.c), pinned by `GUEST_INIT_SHA256`, whose rustdoc gives the rebuild
+command. It links musl ([notice](../../crates/wsr-sandbox/guest/COPYRIGHT-musl)) and Zig runtime code
+([notice](../../crates/wsr-sandbox/guest/COPYRIGHT-zig)). Only the smoke below boots it. The kernel, userland and PID 1 have separate pins; the base image is not yet pinned as a whole.
+
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over
 1 MiB before allocation and bad, truncated, unreadable or trailing input with fixed errors. Logs stay
@@ -67,15 +72,18 @@ memfd stdout and stderr (4 KiB each; `RLIMIT_FSIZE` stops either past 4097 bytes
 child clears supplementary groups, sets real, effective and saved gid and uid to 65534 and sets
 `no_new_privs`; after redirecting stdio it closes every descriptor above 2 with Linux `close_range`
 (no fallback; failure sends no frame). PID 1 stays root to report and power off. PID 1 waits for its
-normal exit and encodes code and raw logs as one frame on a dedicated virtio console for
+exit and, if normal, encodes code and raw logs as one frame on a dedicated virtio console for
 `wsr verify-guest-result`, with `--expect-exit` set to the fixture's code (0, 1, 29, 37 or 43); overflow
 passes no code and must still be refused as malformed. Privilege drop or exec failure, abnormal exit,
-capture or console setup errors and overflow send no frame, which the host refuses. No network,
+capture or console setup errors and overflow send no frame, which the host refuses. PID 1 names an overflow
+on the console even if the limit's `SIGXFSZ` killed the child. No network,
 share, disk, input or host workload; a 20 s watchdog, output bounds and a teardown check
 apply. `test.sh` covers ok, failing, hanging, mixed, credentials, descriptors, shell, workflow, job and overflow
 guests, corrupted kernel and userland copies, a missing userland and failed or empty script extraction
 refused before boot, refused `prepare`
-overrides and cache reuse without a download. Mixed compares the exact frame
+overrides and cache reuse without a download. It also rebuilds `init.c` in two directories with separate
+empty caches, compares both with the committed PID 1 and checks that an altered or missing one is refused
+before boot. Mixed compares the exact frame
 (exit 37, distinct binary stdout and stderr) with independent expected bytes. Overflow checks that an
 8 KiB write is cut at 4097 bytes and refused without a frame; credentials has the child itself check
 every id, empty groups, `no_new_privs` and `EPERM` for regaining uid or gid 0, and must exit 0 with
@@ -115,7 +123,7 @@ environment or outputs, and background processes a step leaves are not stopped b
 the same uid. No other workflow, job or step can be chosen, and `wsr run` itself still executes nothing. This
 is a developer smoke on ARM64 macOS, not isolation evidence, Linux-host support or GitHub compatibility.
 
-The smoke needs `zig`, a prior `cargo build --locked -p wsr` and, for preparation only, `curl` and `zstd`;
+The smoke needs `zig` (for `child.c`; `test.sh` needs exactly 0.17.1 to rebuild PID 1), a prior `cargo build --locked -p wsr` and, for preparation only, `curl` and `zstd`;
 scratch, caches, the kernel and the userland stay in `target/`.
 
 ## Accepted design — planned

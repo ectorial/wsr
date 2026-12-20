@@ -32,4 +32,4 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - run: echo "complete before the overflow"
-      - run: busybox head -c 8192 /dev/zero
+      - run: while :; do echo "past the cap"; done

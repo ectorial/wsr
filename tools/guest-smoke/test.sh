@@ -184,17 +184,52 @@ else
     printf 'FAIL: missing userland exit %s\n%s\n' "$code" "$out"
     status=1
 fi
+# The committed PID 1 must be exactly what init.c builds, in either directory and from an empty cache.
+committed=crates/wsr-sandbox/guest/init-aarch64
+for dir in one second; do
+    build=$scratch/$dir
+    setup mkdir "$build"
+    setup cp "$here/init.c" "$build/init.c"
+    if ZIG_GLOBAL_CACHE_DIR=$build/cache ZIG_LOCAL_CACHE_DIR=$build/cache \
+        zig cc -target aarch64-linux-musl -static -Os -s -o "$build/init" "$build/init.c" &&
+        cmp "$build/init" "$here/../../$committed"; then
+        echo "ok: committed init rebuilds in directory $dir"
+    else
+        echo "FAIL: committed init differs from init.c built by zig $(zig version); it needs 0.17.1"
+        status=1
+    fi
+done
 # Workflow and job modes must refuse a failed or empty extraction before anything is built or booted. The
 # workflow has no override, so these run a scratch copy of the harness; zig and swiftc only record.
 tree=$scratch/tree
-setup mkdir -p "$tree/tools" "$tree/target/debug" "$tree/target/guest-smoke"
+setup mkdir -p "$tree/tools" "$tree/target/debug" "$tree/target/guest-smoke/cache" "$tree/${committed%/*}"
+setup cp "$here/../../$committed" "$tree/$committed"
 setup cp -R "$here" "$tree/tools/guest-smoke"
-setup ln -s "$smoke/cache" "$tree/target/guest-smoke/cache"
+# Links only the pinned assets: swiftc rejects one cache at two paths.
+setup ln -s "$smoke"/cache/kata-* "$smoke"/cache/alpine-* "$tree/target/guest-smoke/cache"
 for tool in zig swiftc; do
     printf '#!/bin/sh\ntouch "%s/built"\nexit 1\n' "$scratch" > "$scratch/bin/$tool" ||
         { echo "FAIL: setup: $tool recorder"; exit 1; }
     setup chmod +x "$scratch/bin/$tool"
 done
+# An altered or missing PID 1 is refused in the scratch tree before anything is built or booted.
+refuses_init() {
+    out=$(PATH="$scratch/bin:$PATH" "$tree/tools/guest-smoke/run.sh" ok 2>&1)
+    code=$?
+    if [ "$code" = 2 ] && [ "$out" = "$2" ] && [ ! -e "$scratch/built" ]; then
+        echo "ok: $1 init"
+    else
+        printf 'FAIL: %s init exit %s\n%s\n' "$1" "$code" "$out"
+        status=1
+    fi
+    rm -f "$scratch/built"
+}
+setup dd if=/dev/zero of="$tree/$committed" bs=1 count=1 conv=notrunc 2>/dev/null
+refuses_init altered "kernel sha256: verified
+init sha256: mismatch; refusing to boot"
+setup rm "$tree/$committed"
+refuses_init missing "init: missing $tree/$committed"
+setup cp "$here/../../$committed" "$tree/$committed"
 # refuses NAME REASON [MODE]: REASON must appear on stderr, so a refusal for another cause does not pass.
 refuses() {
     out=$(PATH="$scratch/bin:$PATH" "$tree/tools/guest-smoke/run.sh" "${3:-workflow}" 2>"$scratch/stderr")
@@ -230,6 +265,17 @@ later "job: more steps than the bound" "job: more than 8 steps" 'echo "echo more
 # The host must refuse any job stream but the exact one. Stand-in tools replace the build and the VM, which
 # returns a chosen stream; the first case proves that they pass the right one.
 setup ln -sf "$smoke/../debug/wsr" "$tree/target/debug/wsr"
+# First, in a real guest: a step killed without passing the output bound must also send no frame.
+setup sed 's/- run: echo "step one.*/- run: kill -9 $$/' "$here/workflow.yml" > "$tree/tools/guest-smoke/workflow.yml"
+out=$("$tree/tools/guest-smoke/run.sh" job 2>&1)
+code=$?
+if [ "$code" = 1 ] && printf '%s\n' "$out" | grep -qxF "console: kernel ran /init and it started" &&
+    printf '%s\n' "$out" | grep -qxF "job stream: frame 1 missing or truncated"; then
+    echo "ok: killed step sends no frame"
+else
+    printf 'FAIL: killed step exit %s\n%s\n' "$code" "$out"
+    status=1
+fi
 setup cp "$here/workflow.yml" "$tree/tools/guest-smoke/workflow.yml"
 # shellcheck disable=SC2016 # The stand-in expands these, not this script.
 { printf '#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\ncp "%s/vm" "$2"\n' "$scratch" > "$scratch/bin/zig" &&

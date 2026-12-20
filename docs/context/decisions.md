@@ -758,10 +758,12 @@ memory, parallel jobs, Linux hosts and other runners were not measured, so this 
 - Each job gets a new VM. Add warm VMs or snapshots only if the measurements D-035 requires show a need.
 - The guest architecture must match the host. Apple silicon therefore runs `ubuntu-24.04-arm` jobs and refuses
   `ubuntu-24.04`. The guest is BusyBox on a pinned kernel, not GitHub's Ubuntu image; the output says so.
-- Kernel, userland and the guest's PID 1 are prepared by an explicit command and pinned by SHA-256. PID 1 is
-  not pinned yet: the smoke compiles it on every run, so today preparing it needs `zig` on the host. How the
-  prepare command will obtain a pinned PID 1 is open. `wsr run` never downloads, which is narrower than
-  D-027's routine acquisition and applies only to these guest assets.
+- Kernel, userland and the guest's PID 1 are prepared by an explicit command and pinned by SHA-256.
+  `wsr-sandbox` commits a prebuilt PID 1 with its pin, so preparing a guest needs no compiler; the smoke's
+  `test.sh` audits it by rebuilding `init.c`, so far on one Mac only. Rejected: building with `zig` on each
+  host (a toolchain for every user), a release asset (another download and release step) and a no-libc Rust
+  rewrite (new unsafe code for the same result). The base image is not yet pinned as a whole. `wsr run` never
+  downloads, which is narrower than D-027's routine acquisition and applies only to these guest assets.
 - Unsupported syntax, hosts or architectures and missing or altered assets are refused before boot. Nothing
   ever falls back to running on the host.
 - Every run prints that execution is experimental, isolation is unproven and only trusted workflows should be
