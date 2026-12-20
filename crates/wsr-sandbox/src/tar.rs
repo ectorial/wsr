@@ -59,10 +59,11 @@ fn parse_header(block: &[u8; 512]) -> Result<Header<'_>, TarError> {
     }
     let regular = matches!(kind, 0 | b'0');
     let size = octal(&block[124..136]).ok_or(InvalidHeader)?;
-    if !regular && size != 0 {
+    let name = block[..100].split(|&b| b == 0).next().unwrap_or_default();
+    // Tar tools treat a regular file named with a trailing slash as a directory.
+    if (!regular && size != 0) || (regular && name.ends_with(b"/")) {
         return Err(InvalidHeader);
     }
-    let name = block[..100].split(|&b| b == 0).next().unwrap_or_default();
     Ok(Header {
         name,
         regular,
@@ -134,13 +135,18 @@ mod tests {
             cases.push(patched(a(), 124, size));
         }
         cases.push(entry("dir", b'5', b"a directory has no data"));
+        // Tar tools treat a regular file named with a trailing slash as a directory.
+        cases.extend([b'0', 0].map(|kind| entry("dir/", kind, b"1")));
         cases
     }
 
     /// Members that use extensions.
     fn unsupported() -> Vec<Vec<u8>> {
         let mut cases: Vec<_> = b"xgLKS7".iter().map(|&k| entry("x", k, b"1")).collect();
-        cases.push(patched(entry("a", b'0', b"1"), 345, b"prefix"));
+        let a = || entry("a", b'0', b"1");
+        cases.push(patched(a(), 345, b"prefix"));
+        // The reserved span is checked from its first byte to its last.
+        cases.extend([345, 499].map(|at| patched(a(), at, b"\x01")));
         cases
     }
 
@@ -159,6 +165,21 @@ mod tests {
         // The largest octal size cannot overflow.
         let huge = patched(entry("a", b'0', b""), 124, &[b'7'; 12]);
         assert_eq!(parse(&huge).map(|h| h.size), Ok((1 << 36) - 1));
+    }
+
+    #[test]
+    fn a_full_width_name_is_read_whole() {
+        let name = "a".repeat(100);
+        let full = patched(entry(&name, b'0', b"1"), 100, b"0000644\0");
+        assert_eq!(parse(&full).map(|h| h.name), Ok(name.as_bytes()));
+    }
+
+    #[test]
+    fn posix_magic_and_padded_sizes_are_accepted() {
+        let posix = patched(entry("a", b'0', b"1"), 257, b"ustar\x0000");
+        assert_eq!(parse(&posix).map(|h| h.size), Ok(1));
+        let padded = patched(entry("a", b'0', b"abc"), 124, b"          3 ");
+        assert_eq!(parse(&padded).map(|h| h.size), Ok(3));
     }
 
     #[test]
