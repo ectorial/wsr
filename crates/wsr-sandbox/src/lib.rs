@@ -14,6 +14,10 @@ mod assets;
 pub use assets::{
     BASE_IMAGE_SHA256, GuestAssetError, KERNEL_SHA256, base_image_from_archive, kernel_from_archive,
 };
+#[cfg(unix)]
+mod boot;
+#[cfg(unix)]
+pub use boot::BootFiles;
 mod pinned_file;
 pub use pinned_file::{PinnedFileError, read_pinned_file};
 mod store;

@@ -87,6 +87,12 @@ and 180 seconds per archive. The temporary archive is bounded to its pinned size
 Each archive and output must match its pin before storage. A retry reuses successful writes. A damaged
 file causes an error. On Apple silicon Macs, `wsr run FILE --job ID` calls this after validation.
 
+After assembly, `BootFiles::stage` writes the verified kernel and job initramfs to separate files
+(mode at most 0600) in a fresh directory (at most 0700) under `/tmp`, ignoring `TMPDIR`.
+The scripts never enter the asset cache. Dropping the guard attempts cleanup even on error.
+A crash or failed removal can leave scripts on disk. The paths offer no protection against
+the same user. The CLI stops before invoking a VM helper.
+
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over
 1 MiB before allocation and bad, truncated, unreadable or trailing input with fixed errors. Logs stay

@@ -155,6 +155,15 @@ fn assemble_job(
     Ok(scripts.len())
 }
 
+#[cfg(unix)]
+fn stage_job(guest: &wsr_sandbox::PreparedGuest, count: usize) -> anyhow::Result<String> {
+    let _files = wsr_sandbox::BootFiles::stage(&guest.kernel, &guest.base_image)
+        .map_err(|error| anyhow::anyhow!("wsr run: staging guest boot files failed: {error}"))?;
+    anyhow::bail!(
+        "wsr run: verified the BusyBox guest and staged boot files (steps: {count}); execution is not implemented yet, no VM started and no job ran"
+    )
+}
+
 fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
     if args.job.is_empty() {
         return super::not_implemented("run");
@@ -211,9 +220,15 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
         let mut guest = wsr_sandbox::ensure_guest(&dir)
             .map_err(|error| anyhow::anyhow!("wsr run: guest setup failed: {error:#}"))?;
         let count = assemble_job(plan, id, &mut guest.base_image)?;
-        anyhow::bail!(
-            "wsr run: verified the BusyBox guest and prepared the job in memory (steps: {count}); execution is not implemented yet, no job ran"
-        )
+        #[cfg(unix)]
+        {
+            stage_job(&guest, count)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = count;
+            unreachable!("guest setup requires macOS on Apple silicon")
+        }
     })
 }
 
@@ -731,4 +746,18 @@ jobs:
     wsr_sandbox::append_job_scripts(&mut expected, &["echo z", "echo a"]).unwrap();
     assert_eq!(assemble_job(plan, "chosen", &mut image).unwrap(), 2);
     assert_eq!(image, expected);
+}
+
+#[cfg(unix)]
+#[test]
+fn staging_stops_before_vm_launch() {
+    let guest = wsr_sandbox::PreparedGuest {
+        kernel: b"kernel".to_vec(),
+        base_image: b"private script".to_vec(),
+    };
+    let error = stage_job(&guest, 2).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "wsr run: verified the BusyBox guest and staged boot files (steps: 2); execution is not implemented yet, no VM started and no job ran"
+    );
 }
