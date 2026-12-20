@@ -30,6 +30,11 @@
 - `wsr_sandbox::append_job_scripts` appends 1 to 8 scripts, at most 1 MiB in total, to an in-memory
   initramfs. It has no caller, and `wsr run` still executes no jobs.
 
+### Decode a job's guest results
+
+- `wsr_shell::read_guest_job_results` decodes a job's back-to-back guest frames, at most 4096 bytes per
+  stream, stopping at the first nonzero exit. It has no caller, and `wsr run` still executes no jobs.
+
 ### Plan literal steps for arm64 Linux runners
 
 - `wsr run FILE --dry-run --literal-plan --check-linux --linux-arch arm64` accepts jobs that all use

@@ -334,6 +334,12 @@ for delivery gates.
   lengths 0 to 7 (zero padding, 4-byte start), ordered read-back with multibyte text, and refusals of 0, 9 and
   over-1-MiB jobs with the base unchanged (December 19, 2026: red against a stub, green after). Not yet loaded by a
   kernel; nothing calls it, executes anything or proves isolation, and `wsr run` still does not execute jobs.
+- [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
+  frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
+  on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe
+  byte, both limits refused before payload, bad headers, reader failures and a frame inside a log (December 19,
+  2026: red against a stub, green after; two mutations caught). No index, authenticity, deadline or helper exit
+  check; nothing calls it, `wsr run` still does not execute jobs, and it is not isolation evidence.
 - [x] CI/release workflow definitions (their existence is not runtime feature coverage).
 - [x] Documentation distinguishes current scaffold, preserved prototype, accepted design, and proposals.
 
