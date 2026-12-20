@@ -176,7 +176,9 @@ automatic setup. Select one independent job with up to eight literal `sh` steps 
 After validation, WSR uses system curl to fetch missing Kata and Alpine archives (about 42 MB combined)
 and verifies the archives and derived files. It stores the kernel and base image under
 `~/Library/Application Support/wsr/guest`. A retry reuses verified files offline and refuses damaged files.
-The command exits nonzero after setup until the VM launcher is available. Dry runs stay offline.
+WSR appends only the selected job's scripts in step order to the verified image in memory. It reports
+the prepared step count and exits nonzero without starting a VM or saving the modified image.
+Dry runs stay offline.
 
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.
 Jobs appear after their prerequisites. Initially ready jobs enter the queue in identifier order.

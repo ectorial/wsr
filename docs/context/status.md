@@ -332,8 +332,10 @@ for delivery gates.
 - [x] `wsr-sandbox::append_job_scripts` appends a cpio `newc` archive of 1 to 8 ordered scripts (at most 1 MiB)
   to an in-memory initramfs (D-036 next step). Unit tests cover exact hand-written bytes, repeatability, base
   lengths 0 to 7 (zero padding, 4-byte start), ordered read-back with multibyte text, and refusals of 0, 9 and
-  over-1-MiB jobs with the base unchanged (December 19, 2026: red against a stub, green after). Nothing in WSR
-  calls it, executes anything or proves isolation, and `wsr run` still does not execute jobs.
+  over-1-MiB jobs with the base unchanged (December 19, 2026: red against a stub, green after). On December 20,
+  2026, `wsr run` connected this to the verified base image after setup. An offline Rust test failed
+  against a stub (0 steps instead of 2), then passed with the exact expected image for the selected
+  job in source order. The CLI validation and offline preview regression passed. No VM or job ran.
 - [x] `wsr-sandbox::guest_init` returns a committed, SHA-256-pinned static ARM64 PID 1 (D-036). Unit tests check
   the digest and an ELF64 little-endian AArch64 executable without `PT_INTERP`. The smoke boots it in every mode
   and refuses an altered or missing copy before building; `test.sh` rebuilds it identically in two directories

@@ -142,6 +142,19 @@ fn write_timeouts(out: &mut String, job: &JobSummary) -> std::fmt::Result {
     rows.iter().try_for_each(|row| writeln!(out, "  {row}"))
 }
 
+fn assemble_job(
+    mut plan: wsr_gha::LiteralPlan,
+    id: &str,
+    image: &mut Vec<u8>,
+) -> anyhow::Result<usize> {
+    let scripts = plan
+        .take_scripts(id)
+        .ok_or_else(|| anyhow::anyhow!("wsr run: missing job scripts"))?;
+    wsr_sandbox::append_job_scripts(image, &scripts)
+        .map_err(|error| anyhow::anyhow!("wsr run: guest image assembly failed: {error}"))?;
+    Ok(scripts.len())
+}
+
 fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
     if args.job.is_empty() {
         return super::not_implemented("run");
@@ -195,10 +208,11 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
             .filter(|home| home.is_absolute())
             .ok_or_else(|| anyhow::anyhow!("wsr run: guest setup requires an absolute HOME"))?;
         let dir = home.join("Library/Application Support/wsr/guest");
-        wsr_sandbox::ensure_guest(&dir)
+        let mut guest = wsr_sandbox::ensure_guest(&dir)
             .map_err(|error| anyhow::anyhow!("wsr run: guest setup failed: {error:#}"))?;
+        let count = assemble_job(plan, id, &mut guest.base_image)?;
         anyhow::bail!(
-            "wsr run: verified the BusyBox guest; execution is not implemented yet, no job ran"
+            "wsr run: verified the BusyBox guest and prepared the job in memory (steps: {count}); execution is not implemented yet, no job ran"
         )
     })
 }
@@ -695,4 +709,26 @@ fn preview(
         writeln!(out, "Longest chain by job count: {}", chain.join(" -> "))?;
     }
     Ok(out)
+}
+
+#[test]
+fn assembles_only_selected_scripts_in_step_order() {
+    let plan = wsr_gha::literal_plan_arm64(
+        b"on: push
+defaults: {run: {shell: sh}}
+jobs:
+  other:
+    runs-on: ubuntu-24.04-arm
+    steps: [{run: echo excluded}]
+  chosen:
+    runs-on: ubuntu-24.04-arm
+    steps: [{run: echo z}, {run: echo a}]
+",
+    )
+    .unwrap();
+    let mut image = b"base".to_vec();
+    let mut expected = image.clone();
+    wsr_sandbox::append_job_scripts(&mut expected, &["echo z", "echo a"]).unwrap();
+    assert_eq!(assemble_job(plan, "chosen", &mut image).unwrap(), 2);
+    assert_eq!(image, expected);
 }
