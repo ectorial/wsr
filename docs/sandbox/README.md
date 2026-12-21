@@ -91,7 +91,12 @@ After assembly, `BootFiles::stage` writes the verified kernel and job initramfs 
 (mode at most 0600) in a fresh directory (at most 0700) under `/tmp`, ignoring `TMPDIR`.
 The scripts never enter the asset cache. Dropping the guard attempts cleanup even on error.
 A crash or failed removal can leave scripts on disk. The paths offer no protection against
-the same user. The CLI stops before invoking a VM helper.
+the same user. On Apple silicon builds from this repository, the same directory also receives the VM
+helper (mode 0500): `wsr-sandbox`'s build script compiles `crates/wsr-sandbox/helper/vm.swift` and ad hoc
+signs it with `vm.entitlements`, so users need no toolchain or manual signing at run time. The smoke
+uses the same files. Without `swiftc`, or unless host and target are both Apple silicon, nothing
+is embedded and `wsr run` refuses setup.
+The CLI stops before invoking the helper.
 
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over

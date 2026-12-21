@@ -133,8 +133,8 @@ fi
 zig cc -target aarch64-linux-musl -static -Os -o "$run/root/child" "$here/child.c"
 chmod 0555 "$run/root/init" "$run/root/child"  # The unprivileged uid PID 1 drops to must run child.
 (cd "$run/root" && find . | cpio -o -H newc -R 0:0 --quiet > "$run/root.cpio")  # Root-owned initramfs.
-swiftc -swift-version 5 -O -module-cache-path "$cache/swift" -o "$run/vm" "$here/vm.swift"
-codesign --force --sign - --entitlements "$here/vm.entitlements" "$run/vm" 2>/dev/null
+swiftc -swift-version 5 -O -module-cache-path "$cache/swift" -o "$run/vm" "$here/../../crates/wsr-sandbox/helper/vm.swift"
+codesign --force --sign - --entitlements "$here/../../crates/wsr-sandbox/helper/vm.entitlements" "$run/vm" 2>/dev/null
 services_before=$(pgrep -f "$vm_service" | wc -l)
 status=0
 "$run/vm" "$run/kernel" "$run/root.cpio" "$run" "$guest" || status=$?

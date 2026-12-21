@@ -57,6 +57,20 @@ pub fn guest_init() -> &'static [u8] {
     include_bytes!("../guest/init-aarch64")
 }
 
+/// The VM helper `wsr run` stages beside the boot files: `helper/vm.swift`, compiled and ad hoc
+/// signed with the virtualization entitlement when built natively on Apple silicon, including by
+/// `cargo install`. `None` on other hosts or targets, or when `swiftc` or `codesign` fails.
+pub fn vm_helper() -> Option<&'static [u8]> {
+    #[cfg(wsr_vm_helper)]
+    {
+        Some(include_bytes!(concat!(env!("OUT_DIR"), "/vm")))
+    }
+    #[cfg(not(wsr_vm_helper))]
+    {
+        None
+    }
+}
+
 /// Builds the planned guest's base image: one uncompressed cpio `newc` archive, to which
 /// [`append_job_scripts`] can append a job.
 ///
