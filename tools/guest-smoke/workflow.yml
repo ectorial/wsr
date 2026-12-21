@@ -33,3 +33,26 @@ jobs:
     steps:
       - run: echo "complete before the overflow"
       - run: while :; do echo "past the cap"; done
+  # Only D-036 guest commands; the CLI's unit tests check that they are admitted.
+  builtins:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - run: |
+          true
+          echo ready
+          echo failed >&2
+          exit 0
+          echo never printed
+      - run: exit 29
+      - run: echo never printed
+  builtin-false:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - run: |
+          false
+          echo never printed
+  # Control: an applet name that is not a shell builtin must not resolve through PATH=/bin.
+  unresolved:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - run: id
