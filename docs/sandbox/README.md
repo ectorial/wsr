@@ -97,6 +97,8 @@ signs it with `vm.entitlements`, so users need no toolchain or manual signing at
 uses the same files. Without `swiftc`, or unless host and target are both Apple silicon, nothing
 is embedded and `wsr run` refuses setup after admission and host checks, before the guest cache or any download.
 The CLI stops before invoking the helper.
+`supervise_helper` will bound the helper's lifetime: a status first seen at or after its deadline is
+reported as none, and a running helper is killed and reaped. A failed kill returns an error instead. Whether killing the helper also stops the VM has not been tested.
 
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over
