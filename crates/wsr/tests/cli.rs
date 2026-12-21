@@ -516,7 +516,12 @@ fn guest_setup_follows_validation_and_skips_previews() {
     }
     fs::write(&file, admitted).unwrap();
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        refusal(job, "absolute HOME");
+        // Same build as the binary: without swiftc no helper is embedded and setup stops first.
+        let setup = match wsr_sandbox::vm_helper() {
+            Some(_) => ["absolute HOME", "guest setup failed"],
+            None => ["no signed VM helper"; 2],
+        };
+        refusal(job, setup[0]);
         let cache = dir.path().join("Library/Application Support/wsr/guest");
         fs::create_dir_all(&cache).unwrap();
         let kernel = cache.join(format!("sha256-{}", wsr_sandbox::KERNEL_SHA256));
@@ -529,7 +534,10 @@ fn guest_setup_follows_validation_and_skips_previews() {
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(1));
-        assert!(String::from_utf8_lossy(&output.stderr).contains("guest setup failed"));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(setup[1]),
+            "{output:?}"
+        );
         assert_eq!(fs::read(kernel).unwrap(), b"damaged");
     } else {
         refusal(job, "Apple silicon");

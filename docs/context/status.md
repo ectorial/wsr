@@ -410,6 +410,9 @@ for delivery gates.
   entitlement and that the staged helper runs to its usage error (December 21, 2026, one Apple M4 Max: red
   against a `None` stub, then green). Nothing launches it yet. The package includes both helper sources. Cross builds, other
   hosts and Macs without `swiftc` embed no helper; how releases ship and sign it stays open (D-036).
+- [x] `wsr run` refuses a build without the helper after admission and host checks, before HOME, cache access or
+  download. A unit test injects no helper and a recording preparation step (December 21, 2026, one Apple M4 Max:
+  red with preparation called, then green). A helper-less dogfood build left an empty HOME untouched; previews stay offline.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe

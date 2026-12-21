@@ -23,6 +23,7 @@ On Apple silicon Macs, `wsr run FILE --job ID` automatically downloads and verif
 guest files for an ARM64 shell job limited to [literal guest commands](docs/cli/README.md#guest-commands). Later attempts reuse the verified cache offline.
 WSR stages the kernel, guest image with the selected scripts and its built-in signed VM helper in a private temporary directory
 under `/tmp` and reports the step count. Cleanup runs on scope exit. A forced stop may leave scripts on disk.
+A build without that helper refuses before touching the guest cache or network.
 Setup ends with a nonzero exit because the VM launcher is still pending. Workflow execution, permission enforcement,
 hook installation and Component providers are not implemented.
 

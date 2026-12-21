@@ -95,7 +95,7 @@ the same user. On Apple silicon builds from this repository, the same directory 
 helper (mode 0500): `wsr-sandbox`'s build script compiles `crates/wsr-sandbox/helper/vm.swift` and ad hoc
 signs it with `vm.entitlements`, so users need no toolchain or manual signing at run time. The smoke
 uses the same files. Without `swiftc`, or unless host and target are both Apple silicon, nothing
-is embedded and `wsr run` refuses setup.
+is embedded and `wsr run` refuses setup after admission and host checks, before the guest cache or any download.
 The CLI stops before invoking the helper.
 
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
