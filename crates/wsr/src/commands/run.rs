@@ -197,10 +197,11 @@ fn assemble_job(scripts: &[String], image: &mut Vec<u8>) -> anyhow::Result<usize
 }
 
 #[cfg(unix)]
-fn stage_job(guest: &wsr_sandbox::PreparedGuest, count: usize) -> anyhow::Result<String> {
-    let helper = wsr_sandbox::vm_helper().ok_or_else(|| {
-        anyhow::anyhow!("wsr run: this build has no signed VM helper; build wsr from the repository with Xcode command line tools")
-    })?;
+fn stage_job(
+    guest: &wsr_sandbox::PreparedGuest,
+    helper: &[u8],
+    count: usize,
+) -> anyhow::Result<String> {
     let _files = wsr_sandbox::BootFiles::stage(&guest.kernel, &guest.base_image, helper)
         .map_err(|error| anyhow::anyhow!("wsr run: staging guest boot files failed: {error}"))?;
     anyhow::bail!(
@@ -257,24 +258,39 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
             cfg!(all(target_os = "macos", target_arch = "aarch64")),
             "wsr run: guest setup requires macOS on Apple silicon"
         );
-        let home = std::env::var_os("HOME")
-            .map(std::path::PathBuf::from)
-            .filter(|home| home.is_absolute())
-            .ok_or_else(|| anyhow::anyhow!("wsr run: guest setup requires an absolute HOME"))?;
-        let dir = home.join("Library/Application Support/wsr/guest");
-        let mut guest = wsr_sandbox::ensure_guest(&dir)
-            .map_err(|error| anyhow::anyhow!("wsr run: guest setup failed: {error:#}"))?;
-        let count = assemble_job(&scripts, &mut guest.base_image)?;
-        #[cfg(unix)]
-        {
-            stage_job(&guest, count)
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = count;
-            unreachable!("guest setup requires macOS on Apple silicon")
-        }
+        setup_job(&scripts, wsr_sandbox::vm_helper(), || {
+            let home = std::env::var_os("HOME")
+                .map(std::path::PathBuf::from)
+                .filter(|home| home.is_absolute())
+                .ok_or_else(|| anyhow::anyhow!("wsr run: guest setup requires an absolute HOME"))?;
+            let dir = home.join("Library/Application Support/wsr/guest");
+            wsr_sandbox::ensure_guest(&dir)
+                .map_err(|error| anyhow::anyhow!("wsr run: guest setup failed: {error:#}"))
+        })
     })
+}
+
+/// Runs after admission and host gates; `prepare` locates the cache and downloads missing files,
+/// so a build without the helper is refused first.
+fn setup_job(
+    scripts: &[String],
+    helper: Option<&[u8]>,
+    prepare: impl FnOnce() -> anyhow::Result<wsr_sandbox::PreparedGuest>,
+) -> anyhow::Result<String> {
+    let helper = helper.ok_or_else(|| {
+        anyhow::anyhow!("wsr run: this build has no signed VM helper; build wsr from the repository with Xcode command line tools")
+    })?;
+    let mut guest = prepare()?;
+    let count = assemble_job(scripts, &mut guest.base_image)?;
+    #[cfg(unix)]
+    {
+        stage_job(&guest, helper, count)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (helper, count);
+        unreachable!("guest setup requires macOS on Apple silicon")
+    }
 }
 
 pub fn run(args: RunArgs) -> anyhow::Result<()> {
@@ -803,13 +819,26 @@ fn staging_stops_before_vm_launch() {
         kernel: b"kernel".to_vec(),
         base_image: b"private script".to_vec(),
     };
-    let error = stage_job(&guest, 2).unwrap_err().to_string();
-    let expected = if wsr_sandbox::vm_helper().is_some() {
+    let error = stage_job(&guest, b"vm", 2).unwrap_err();
+    assert_eq!(
+        error.to_string(),
         "wsr run: verified the BusyBox guest and staged boot files and the signed VM helper (steps: 2); execution is not implemented yet, no VM started and no job ran"
-    } else {
+    );
+}
+
+#[test]
+fn missing_helper_refuses_before_guest_preparation() {
+    let mut prepared = false;
+    let error = setup_job(&["true".to_owned()], None, || {
+        prepared = true;
+        anyhow::bail!("cache or network touched")
+    })
+    .unwrap_err();
+    assert!(!prepared, "{error}");
+    assert_eq!(
+        error.to_string(),
         "wsr run: this build has no signed VM helper; build wsr from the repository with Xcode command line tools"
-    };
-    assert_eq!(error, expected);
+    );
 }
 
 // The smoke's job-builtins and job-builtin-false modes run these admitted jobs on the pinned guest sh.
