@@ -394,7 +394,13 @@ for delivery gates.
   the pinned 18,883,072-byte kernel and 1,660,740-byte image, then a warm call returned identical bytes.
   On Apple silicon macOS, `wsr run FILE --job ID` calls this after validation.
 - [x] Before guest setup, the CLI checks every selected script against the D-036 command grammar.
-  Offline previews still accept richer literal scripts. Guest builtin verification and VM launch remain pending.
+  Offline previews still accept richer literal scripts. VM launch from `wsr run` remains pending.
+- [x] The guest smoke's `job-builtins`, `job-builtin-false` and `job-unresolved` modes run `true`, `false`,
+  `exit N` and `echo TEXT` (with ` >&2`) on the pinned BusyBox `sh -e` with `PATH=/bin`, whose only entries
+  are `busybox` and `sh`. Exact frames: exit 0 with `ready` and `failed` on separate streams, then `exit 29`
+  stopping the job; `false` exits 1; the control `id` exits 127 as not found. A unit test checks that the first
+  two jobs pass the D-036 grammar. December 20, 2026, one Apple M4 Max: red (unknown mode, missing jobs), then
+  green. Proves only these lines in this guest, not `wsr run` execution, Ubuntu compatibility or isolation.
 - [x] After assembly, `wsr run` stages the verified kernel and job initramfs via `wsr-sandbox::BootFiles`.
   Unix tests cover exact bytes, private modes, concurrent guards and cleanup on drop and partial failure.
   The command still returns an error before VM launch. Job execution remains pending.

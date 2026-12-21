@@ -97,6 +97,33 @@ stdout bytes: 0
 stderr bytes: 11
 frame: exact expected bytes
 $gone"
+# D-036 builtins on the pinned BusyBox sh. /bin holds only busybox and sh, so PATH cannot supply them;
+# unresolved shows that a non-builtin applet name is not found there either.
+expect job-builtins 0 "$(job_boot builtins 3)
+guest result: valid experimental frame
+exit code: 0
+stdout bytes: 6
+stderr bytes: 7
+guest result: valid experimental frame
+exit code: 29
+stdout bytes: 0
+stderr bytes: 0
+frame: exact expected bytes
+$gone"
+expect job-builtin-false 0 "$(job_boot builtin-false 1)
+guest result: valid experimental frame
+exit code: 1
+stdout bytes: 0
+stderr bytes: 0
+frame: exact expected bytes
+$gone"
+expect job-unresolved 0 "$(job_boot unresolved 1)
+guest result: valid experimental frame
+exit code: 127
+stdout bytes: 0
+stderr bytes: 33
+frame: exact expected bytes
+$gone"
 # A later step's capture error withholds the finished first step's frame too.
 expect job-overflow 1 "$(job_boot overflow 2)
 console: guest refused output over bound; no frame

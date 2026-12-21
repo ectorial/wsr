@@ -1,7 +1,8 @@
 #!/bin/sh
-# Opt-in ARM64 macOS developer smoke: boots a fixed synthetic Linux guest. MODE: ok|fail|mixed|credentials|descriptors|shell|workflow|job|job-pass|job-overflow|overflow|hang.
+# Opt-in ARM64 macOS developer smoke: boots a fixed synthetic Linux guest. MODE: ok|fail|mixed|credentials|descriptors|shell|workflow|job|job-pass|job-overflow|job-builtins|job-builtin-false|job-unresolved|overflow|hang.
 # Workflow mode runs only step smoke:2 of the fixed workflow.yml, as extracted by "wsr run --print-script".
-# The job modes run every step of its fixed job smoke, passing or overflow in one boot, until one fails.
+# The job modes run every step of its fixed job smoke, passing, overflow, builtins, builtin-false or unresolved
+# in one boot, until one fails.
 # No other workflow, job or step is accepted.
 # "run.sh prepare" fetches the pinned Kata Containers guest kernel and the pinned Alpine userland that
 # only shell, workflow and job modes use, once each; boots reuse them offline and recheck their SHA-256 each time. Never redistributed; see docs/sandbox/README.md.
@@ -27,7 +28,7 @@ init_src=$root/crates/wsr-sandbox/guest/init-aarch64
 init_sha=977f1e1d2040b14136185a83923bdf882a9753f49a0a40317c9d66e64c5e3eb6
 vm_service=com.apple.Virtualization.VirtualMachine
 sha() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
-case $mode in ok | fail | mixed | credentials | descriptors | shell | workflow | job | job-pass | job-overflow | overflow | hang | prepare) ;; *) echo "usage: run.sh [prepare|ok|fail|mixed|credentials|descriptors|shell|workflow|job|job-pass|job-overflow|overflow|hang]" >&2; exit 2 ;; esac
+case $mode in ok | fail | mixed | credentials | descriptors | shell | workflow | job | job-pass | job-overflow | job-builtins | job-builtin-false | job-unresolved | overflow | hang | prepare) ;; *) echo "usage: run.sh [prepare|ok|fail|mixed|credentials|descriptors|shell|workflow|job|job-pass|job-overflow|job-builtins|job-builtin-false|job-unresolved|overflow|hang]" >&2; exit 2 ;; esac
 guest=$mode  # What PID 1 is told; workflow mode differs from shell mode only in where /script comes from.
 job=  # The job modes' job in workflow.yml; PID 1 is also told how many steps it has.
 case $mode in
@@ -35,6 +36,7 @@ case $mode in
     job) job=smoke ;;
     job-pass) job=passing ;;
     job-overflow) job=overflow ;;
+    job-builtins | job-builtin-false | job-unresolved) job=${mode#job-} ;;
 esac
 steps_max=8  # Same bound as init.c.
 # extract JOB:STEP FILE: writes that step's script and returns wsr's status. Callers refuse an empty FILE.
@@ -188,6 +190,9 @@ if [ "$status" = 0 ]; then
     case $mode in
         job) verify_job 0 29 ;;
         job-pass) verify_job 0 0 ;;
+        job-builtins) verify_job 0 29 ;;
+        job-builtin-false) verify_job 1 ;;
+        job-unresolved) verify_job 127 ;;
         *) "$root/target/debug/wsr" verify-guest-result "$@" < "$run/result.bin" ;;
     esac || {
         status=$?
@@ -210,6 +215,9 @@ case $mode in
         frame=$frame'WSR\001\035\000\000\000\046\000\000\000\020step two: total 21\nfrom Linux aarch64\nstep two stderr\n'
         ;;
     job-pass) frame='WSR\001\000\000\000\000\013\000\000\000\000first kept\nWSR\001\000\000\000\000\000\000\000\000\013last unset\n' ;;
+    job-builtins) frame='WSR\001\000\000\000\000\006\000\000\000\007ready\nfailed\nWSR\001\035\000\000\000\000\000\000\000\000' ;;
+    job-builtin-false) frame='WSR\001\001\000\000\000\000\000\000\000\000' ;;
+    job-unresolved) frame='WSR\001\177\000\000\000\000\000\000\000\041/script.1: line 1: id: not found\n' ;;
     *) frame= ;;
 esac
 if [ "$status" = 0 ] && [ -n "$frame" ]; then

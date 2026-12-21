@@ -807,6 +807,16 @@ fn staging_stops_before_vm_launch() {
     );
 }
 
+// The smoke's job-builtins and job-builtin-false modes run these admitted jobs on the pinned guest sh.
+#[test]
+fn guest_smoke_builtin_jobs_are_admitted() {
+    let workflow = include_bytes!("../../../../tools/guest-smoke/workflow.yml");
+    let admitted = |id| admitted_scripts(wsr_gha::literal_plan_arm64(workflow).unwrap(), id);
+    assert_eq!(admitted("builtins").unwrap().len(), 3);
+    assert_eq!(admitted("builtin-false").unwrap().len(), 1);
+    assert!(admitted("unresolved").is_err());
+}
+
 #[test]
 fn guest_command_boundaries() {
     for script in [
