@@ -94,6 +94,13 @@
 - `wsr_sandbox::ensure_guest` automatically downloads and verifies missing files and reuses cached
   files offline.
 
+### Bound the VM helper's lifetime
+
+- `wsr_sandbox::supervise_helper` starts the VM helper with stdin closed and waits up to a deadline. A status
+  first seen at or after it returns none, so a timeout never reads as success; a running helper is killed and
+  reaped. A failed kill returns an error and may leave the helper running. It has no caller,
+  and `wsr run` still starts no VM.
+
 ### Decode a job's guest results
 
 - `wsr_shell::read_guest_job_results` decodes a job's back-to-back guest frames, at most 4096 bytes per

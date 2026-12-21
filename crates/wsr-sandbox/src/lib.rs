@@ -24,6 +24,8 @@ mod store;
 pub use store::{
     PreparedGuest, PreparedGuestError, ensure_guest, load_prepared_guest, store_guest_asset,
 };
+mod supervise;
+pub use supervise::supervise_helper;
 mod tar;
 pub use tar::{TarError, read_tar_gz_members, read_tar_members};
 
