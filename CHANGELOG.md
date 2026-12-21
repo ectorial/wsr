@@ -7,6 +7,9 @@
 - On Apple silicon Macs, `wsr run FILE --job ID` fetches missing guest files for supported ARM64 shell jobs
   and verifies cached files offline. It stages the kernel and job image in private temporary files
   and removes them on return. Dry runs stay offline. Job execution remains unavailable.
+- Native Apple silicon builds, including `cargo install`, embed the VM helper, compiled and ad hoc signed with the
+  virtualization entitlement at build time, and `wsr run FILE --job ID` stages it with the boot files.
+  It is not launched yet. Builds without it refuse guest setup.
 
 ### Require Rust 1.87
 

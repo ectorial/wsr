@@ -198,10 +198,13 @@ fn assemble_job(scripts: &[String], image: &mut Vec<u8>) -> anyhow::Result<usize
 
 #[cfg(unix)]
 fn stage_job(guest: &wsr_sandbox::PreparedGuest, count: usize) -> anyhow::Result<String> {
-    let _files = wsr_sandbox::BootFiles::stage(&guest.kernel, &guest.base_image)
+    let helper = wsr_sandbox::vm_helper().ok_or_else(|| {
+        anyhow::anyhow!("wsr run: this build has no signed VM helper; build wsr from the repository with Xcode command line tools")
+    })?;
+    let _files = wsr_sandbox::BootFiles::stage(&guest.kernel, &guest.base_image, helper)
         .map_err(|error| anyhow::anyhow!("wsr run: staging guest boot files failed: {error}"))?;
     anyhow::bail!(
-        "wsr run: verified the BusyBox guest and staged boot files (steps: {count}); execution is not implemented yet, no VM started and no job ran"
+        "wsr run: verified the BusyBox guest and staged boot files and the signed VM helper (steps: {count}); execution is not implemented yet, no VM started and no job ran"
     )
 }
 
@@ -800,11 +803,13 @@ fn staging_stops_before_vm_launch() {
         kernel: b"kernel".to_vec(),
         base_image: b"private script".to_vec(),
     };
-    let error = stage_job(&guest, 2).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "wsr run: verified the BusyBox guest and staged boot files (steps: 2); execution is not implemented yet, no VM started and no job ran"
-    );
+    let error = stage_job(&guest, 2).unwrap_err().to_string();
+    let expected = if wsr_sandbox::vm_helper().is_some() {
+        "wsr run: verified the BusyBox guest and staged boot files and the signed VM helper (steps: 2); execution is not implemented yet, no VM started and no job ran"
+    } else {
+        "wsr run: this build has no signed VM helper; build wsr from the repository with Xcode command line tools"
+    };
+    assert_eq!(error, expected);
 }
 
 // The smoke's job-builtins and job-builtin-false modes run these admitted jobs on the pinned guest sh.

@@ -404,6 +404,12 @@ for delivery gates.
 - [x] After assembly, `wsr run` stages the verified kernel and job initramfs via `wsr-sandbox::BootFiles`.
   Unix tests cover exact bytes, private modes, concurrent guards and cleanup on drop and partial failure.
   The command still returns an error before VM launch. Job execution remains pending.
+- [x] On Apple silicon, `wsr-sandbox`'s build script compiles `crates/wsr-sandbox/helper/vm.swift`, ad hoc signs it
+  with only the virtualization entitlement and embeds it; `wsr run` stages it as mode 0500 beside the boot files
+  and refuses setup in a build without it. A macOS ARM64 unit test checks `codesign --verify --strict`, the
+  entitlement and that the staged helper runs to its usage error (December 21, 2026, one Apple M4 Max: red
+  against a `None` stub, then green). Nothing launches it yet. The package includes both helper sources. Cross builds, other
+  hosts and Macs without `swiftc` embed no helper; how releases ship and sign it stays open (D-036).
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe
