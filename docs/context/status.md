@@ -419,9 +419,17 @@ for delivery gates.
   further bound. Unit tests use host `true`, `false` and `sleep` as stand-ins: exact codes, a kill within 5 s of a
   100 ms deadline, `ps` no longer listing either child, and an already reaped success with a zero deadline
   returning none (December 21, 2026, one Apple M4 Max: red against a single non-killing poll, then green; red
-  again for the late status, then green; removing the reap is caught). A failed kill is untested. Nothing calls it;
-  whether the VM stops with the helper and step-versus-job process lifetime (WSR-04) are untested. It is not
-  isolation evidence.
+  again for the late status, then green; removing the reap is caught). A failed kill is untested. Only
+  `BootFiles::run_helper` calls it; whether the VM stops with the helper and step-versus-job process lifetime
+  (WSR-04) are untested. It is not isolation evidence.
+- [x] `wsr-sandbox::BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT job N` with an empty
+  environment under `supervise_helper`. Only exit 0 reads `result.bin`, up to the helper's 13 + 1 MiB bound; a
+  missing or larger file is an error, another exit is a failure with its code and a missed deadline a timeout.
+  Unit tests stage `/bin/sh` stand-ins: exact arguments and empty `HOME`, exit 124, a missing result, the bound
+  and one byte over, and a hang killed at 100 ms. On macOS ARM64 the real signed helper, given a one-byte kernel,
+  exits 1 (December 21, 2026, one Apple M4 Max: red against a stub returning a failure, then green; removing
+  `env_clear` or the bound is caught). No guest boots in these tests. `wsr run` does not call it, results are not
+  decoded, and descendants of a killed helper are not killed (WSR-04). It is not isolation evidence.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe

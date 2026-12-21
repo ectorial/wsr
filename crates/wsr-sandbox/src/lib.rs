@@ -17,7 +17,7 @@ pub use assets::{
 #[cfg(unix)]
 mod boot;
 #[cfg(unix)]
-pub use boot::BootFiles;
+pub use boot::{BootFiles, HelperOutcome};
 mod pinned_file;
 pub use pinned_file::{PinnedFileError, read_pinned_file};
 mod store;
