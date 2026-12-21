@@ -18,7 +18,7 @@ pub enum HelperOutcome {
     Stopped(Vec<u8>),
     /// Any other exit: its code (124 watchdog, 3 output bound, 1 error), or none for a signal.
     Failed(Option<i32>),
-    /// No status before the deadline; the helper was killed and reaped.
+    /// No status observed before the deadline; a still-running helper was killed and reaped.
     TimedOut,
 }
 
@@ -53,10 +53,12 @@ impl BootFiles {
         Ok(files)
     }
 
-    /// Runs the staged helper for a job of `steps` scripts and waits at most `deadline`, with an
+    /// Runs the staged helper for a job of `steps` scripts and uses a status deadline of `deadline`, with an
     /// empty environment, stdin closed, stdout discarded and stderr inherited. Results are read only
-    /// after exit 0; a missing or oversized result file is an error, never success. Not tested:
-    /// whether killing the helper stops its VM, and the helper's descendants are not killed.
+    /// after exit 0; a missing or oversized result file is an error, never success. As in
+    /// [`crate::supervise_helper`], an exit first observed at or after the deadline is a timeout.
+    /// Reaping after SIGKILL and reading the result file have no time bound. Not tested: whether
+    /// killing the helper stops its VM, and the helper's descendants are not killed.
     pub fn run_helper(&self, steps: NonZeroUsize, deadline: Duration) -> io::Result<HelperOutcome> {
         let out = self.0.path().join("out");
         fs::create_dir(&out)?;
@@ -155,15 +157,36 @@ mod tests {
         let usage = Command::new(&helper).output().unwrap();
         assert_eq!(usage.status.code(), Some(1));
         assert!(String::from_utf8_lossy(&usage.stderr).starts_with("vm: usage"));
-        // A one-byte kernel cannot boot: the real helper must report failure, never a stop.
+        // A missing kernel is refused before any VM is configured: exit 1, never a stop.
+        fs::remove_file(files.kernel()).unwrap();
+        let dir = files.0.path();
+        let missing = Command::new(&helper)
+            .args([files.kernel(), files.initramfs(), dir.into()])
+            .arg("job 1")
+            .output()
+            .unwrap();
+        assert_eq!(missing.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&missing.stderr);
+        let expected = format!("vm: cannot read {}\n", files.kernel().display());
+        assert_eq!(stderr, expected);
         let outcome = files.run_helper(NonZeroUsize::MIN, Duration::from_secs(30));
         assert_eq!(outcome.unwrap(), HelperOutcome::Failed(Some(1)));
     }
 
+    // On Linux a child forked concurrently by another test can briefly hold the new helper open
+    // (ETXTBSY); each retry restages, since a run consumes its output directory.
     fn run_fake(script: &str, deadline: Duration) -> io::Result<HelperOutcome> {
         let helper = format!("#!/bin/sh\n{script}\n");
-        let files = BootFiles::stage(b"K", b"I", helper.as_bytes()).unwrap();
-        files.run_helper(NonZeroUsize::new(2).unwrap(), deadline)
+        for _ in 0..100 {
+            let files = BootFiles::stage(b"K", b"I", helper.as_bytes()).unwrap();
+            match files.run_helper(NonZeroUsize::new(2).unwrap(), deadline) {
+                Err(error) if error.kind() == io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                result => return result,
+            }
+        }
+        panic!("staged stand-in stayed busy");
     }
 
     #[test]

@@ -101,7 +101,9 @@
   reaped. A failed kill returns an error and may leave the helper running.
 - `wsr_sandbox::BootFiles::run_helper` launches the staged helper for a job with an empty environment under
   that deadline. It returns the raw guest results only after the helper exits 0. A missing or oversized result
-  file is an error, and other exits and timeouts carry no results. `wsr run` does not call it and still starts no VM.
+  file is an error, and other exits and timeouts carry no results. An exit first seen at or after the deadline
+  counts as a timeout. `wsr run` does not call it and still starts no VM.
+- The VM helper now refuses an unreadable kernel or initramfs with exit 1 before configuring a VM.
 
 ### Decode a job's guest results
 

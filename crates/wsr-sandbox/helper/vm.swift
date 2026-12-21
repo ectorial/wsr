@@ -5,6 +5,8 @@ import Virtualization
 let args = CommandLine.arguments
 func fail(_ message: String) -> Never { fputs("vm: \(message)\n", stderr); exit(1) }
 guard args.count == 5 else { fail("usage: vm KERNEL INITRAMFS OUT_DIR MODE") }
+// Missing boot files fail here, before any VM is configured or started.
+for path in args[1...2] where !FileManager.default.isReadableFile(atPath: path) { fail("cannot read \(path)") }
 
 // Collects one serial port into memory on the main queue, dropping and flagging bytes past `limit`.
 final class Capture {
