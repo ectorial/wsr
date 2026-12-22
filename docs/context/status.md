@@ -360,8 +360,8 @@ for delivery gates.
 - [x] `wsr-sandbox::read_tar_members` returns named regular files from an uncompressed tar stream in memory (D-036).
   Unit tests cover exact bytes and order, padding, every truncated prefix, duplicates, refused headers and
   extensions, both limits and read errors. A manual run on December 20, 2026, fed by `zstd` and `gzip`, returned the
-  pinned Kata kernel digest and `tar`'s Alpine busybox and loader bytes, and refused limits one byte lower; no test
-  covers them. It does not decompress or download, `wsr run` runs no jobs, and it is no isolation proof.
+  pinned Kata kernel digest and `tar`'s Alpine busybox and loader bytes, and refused limits one byte lower. Only the
+  opt-in `tests/vm_boot.rs` reads the real Alpine archive; no test reads the real Kata archive. It does not decompress or download, `wsr run` runs no jobs, and it is no isolation proof.
 - [x] `wsr-sandbox::read_tar_gz_members` does the same for a gzip archive in memory, reading the stream to its end
   (D-036). Unit tests cover every truncated prefix, corrupt magic, data, checksum and length, and both limits, also
   for bytes after the end marker (December 20, 2026: red against a stub, green after). It
@@ -370,7 +370,7 @@ for delivery gates.
   archive and returns it only if it matches `BASE_IMAGE_SHA256` (D-036). Unit tests use a small synthetic archive:
   the pinned synthetic image, a truncated stream, a bad checksum, both limits, a missing member and wrong archive and
   image digests (December 20, 2026: red against a stub, green after). A manual run on the real archive gave the pinned
-  image, 1,660,740 bytes; no test covers it. `wsr run` still does not execute jobs, and it is not
+  image, 1,660,740 bytes; only the opt-in `tests/vm_boot.rs` builds it from the real archive. `wsr run` still does not execute jobs, and it is not
   isolation evidence.
 - [x] `wsr-sandbox::kernel_from_archive` returns the guest kernel in memory from a local copy of the pinned Kata 4.4.0
   zstd archive only if it matches `KERNEL_SHA256` (D-036). Unit tests use synthetic frames: every truncated prefix, a
@@ -436,11 +436,15 @@ for delivery gates.
   pin the bound (red when either side drifts by one byte). The opt-in `tests/vm_boot.rs`, run only with
   `--ignored` after `run.sh prepare`, boots the pinned guest (December 22, 2026, one Apple M4 Max, three green
   runs): a two-step job stops with exact frames, including `Linux aarch64`, in under 1 s. A 6 s deadline on a
-  looping step returns a timeout within 8 s. Exactly one new VM service PID appeared and used at least 3 s of
-  CPU, against 0.29 s for an idle guest, and that PID exited within 5 s. Red: leaving the helper running kept
-  that PID alive, skipping SIGKILL waited 20 s for the watchdog, a 100 ms deadline saw no VM, and an idle guest
-  failed the CPU check. Other hosts and kills during boot are untested. `wsr run` does not call it, results are
-  not decoded, and descendants of a killed helper are not killed (WSR-04). It is not isolation evidence.
+  looping step returns a timeout within 8 s. Exactly one new VM service PID (matched by executable name)
+  appeared, was in the last listing that finished before the helper's return (begun 0.09 to 0.35 s earlier;
+  under 1 s required) and was gone within 5 s after it. Its CPU time of at least 3 s, against about 0.3 s for an
+  idle guest, is the only sign the guest was in the loop. Red: leaving the helper running kept that PID alive,
+  skipping SIGKILL waited 20 s for the watchdog, a 100 ms deadline saw no VM, an idle guest failed the CPU check,
+  and `vm.swift` edits stopping the VM at 4 s or 5 s while the helper lived on failed the listing check (the
+  previous test passed the 5 s edit). A panic in place of the helper call failed after 21 s instead of hanging.
+  Other hosts and kills during boot are untested. `wsr run` does not call it, results are not decoded, and
+  descendants of a killed helper are not killed (WSR-04). It is not isolation evidence.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe

@@ -22,7 +22,7 @@ pub enum HelperOutcome {
     TimedOut,
 }
 
-/// Private boot paths for one job. Dropping the guard removes the directory and both files
+/// Private boot paths for one job. Dropping the guard removes the directory and all three files
 /// on a best-effort basis. A killed process may leave scripts on disk.
 pub struct BootFiles(TempDir);
 
@@ -58,9 +58,10 @@ impl BootFiles {
     /// after exit 0; a missing or oversized result file is an error, never success. As in
     /// [`crate::supervise_helper`], an exit first observed at or after the deadline is a timeout.
     /// Reaping after SIGKILL and reading the result file have no time bound. The helper's
-    /// descendants are not killed. The opt-in `tests/vm_boot.rs` showed on one Apple M4 Max
-    /// (December 22, 2026) that a kill during a looping step also ended the launchd-started VM
-    /// service within 5 s; other hosts and other moments of a kill are untested.
+    /// descendants are not killed. On one Apple M4 Max (December 22, 2026) the opt-in
+    /// `tests/vm_boot.rs` observed the launchd-started VM service in the last `ps` listing before a
+    /// deadline kill (begun under 1 s earlier) and gone within 5 s after it; its CPU time suggests the guest was in its
+    /// looping step. Other hosts and other moments of a kill are untested.
     ///
     /// Call this once per staged [`BootFiles`]: a second call fails because the output directory already
     /// exists, even after a failed or timed-out run. Stage again to retry.

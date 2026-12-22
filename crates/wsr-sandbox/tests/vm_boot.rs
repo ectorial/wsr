@@ -1,6 +1,7 @@
 //! Opt-in boots of the pinned guest through [`BootFiles::run_helper`] (WSR-04), ARM64 macOS only.
 //! They need the files `tools/guest-smoke/run.sh prepare` caches; run them with
-//! `cargo test -p wsr-sandbox --test vm_boot -- --ignored`.
+//! `cargo test -p wsr-sandbox --test vm_boot -- --ignored`. They assume no other VM starts meanwhile:
+//! one would make the "exactly one new VM service" checks fail.
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
 use std::collections::BTreeMap;
@@ -33,18 +34,22 @@ fn stage(scripts: &[&str]) -> BootFiles {
 /// CPU seconds of each running Virtualization.framework VM service, by process ID.
 fn services() -> BTreeMap<u32, f64> {
     let ps = Command::new("/bin/ps")
-        .args(["-Ao", "pid=,time=,command="])
+        .args(["-Aww", "-o", "pid=,time=,comm="])
         .output()
         .unwrap();
     // Otherwise a failed listing would look like a stopped VM.
     assert!(ps.status.success() && !ps.stdout.is_empty(), "{ps:?}");
     let mut found = BTreeMap::new();
     for line in String::from_utf8(ps.stdout).unwrap().lines() {
-        let mut fields = line.split_whitespace();
-        let (Some(pid), Some(time)) = (fields.next(), fields.next()) else {
+        // The executable path, the last field, may contain spaces.
+        let Some((pid, rest)) = line.trim_start().split_once(' ') else {
             continue;
         };
-        if fields.any(|word| word.contains("com.apple.Virtualization.VirtualMachine")) {
+        let Some((time, path)) = rest.trim_start().split_once(' ') else {
+            continue;
+        };
+        let name = Path::new(path.trim_start()).file_name();
+        if name.is_some_and(|name| name == "com.apple.Virtualization.VirtualMachine") {
             // `[[hours:]minutes:]seconds.hundredths`.
             let cpu = time.split(':').fold(0.0, |total, part| {
                 total * 60.0 + part.parse::<f64>().unwrap()
@@ -55,50 +60,83 @@ fn services() -> BTreeMap<u32, f64> {
     found
 }
 
-/// Runs the job, sampling VM services every 50 ms. Returns its outcome, how long it took, and the
-/// CPU seconds last seen for each service not running before.
-fn run(
-    files: &BootFiles,
-    steps: usize,
-    deadline: Duration,
-) -> (HelperOutcome, Duration, BTreeMap<u32, f64>) {
+/// Whether `ps` still lists `pid`, whatever its command.
+fn listed(pid: u32) -> bool {
+    let ps = Command::new("/bin/ps")
+        .args(["-o", "pid=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    match ps.status.code() {
+        Some(0) => true,
+        Some(1) if ps.stdout.is_empty() => false,
+        _ => panic!("{ps:?}"),
+    }
+}
+
+/// One run: its outcome, how long it took, when the helper returned, when the last listing that
+/// finished before that return started, and for each VM service not running before, its CPU
+/// seconds and the start of the last listing that included it.
+struct Run {
+    outcome: HelperOutcome,
+    elapsed: Duration,
+    returned: Instant,
+    last: Instant,
+    seen: BTreeMap<u32, (f64, Instant)>,
+}
+
+/// Runs the job, listing VM services every 50 ms. The watcher also stops 5 s after the deadline,
+/// so a panic in `run_helper` cannot hang the test.
+fn run(files: &BootFiles, steps: usize, deadline: Duration) -> Run {
     let before = services();
     let done = AtomicBool::new(false);
+    let start = Instant::now();
     thread::scope(|scope| {
         let watcher = scope.spawn(|| {
-            let mut seen = BTreeMap::new();
-            while !done.load(Ordering::Relaxed) {
-                seen.extend(
-                    services()
-                        .into_iter()
-                        .filter(|(pid, _)| !before.contains_key(pid)),
-                );
+            let (mut seen, mut last) = (BTreeMap::new(), start);
+            while !done.load(Ordering::Relaxed)
+                && start.elapsed() < deadline + Duration::from_secs(5)
+            {
+                let at = Instant::now();
+                for (pid, cpu) in services() {
+                    if !before.contains_key(&pid) {
+                        seen.insert(pid, (cpu, at));
+                    }
+                }
+                if !done.load(Ordering::Relaxed) {
+                    last = at;
+                }
                 thread::sleep(Duration::from_millis(50));
             }
-            seen
+            (seen, last)
         });
-        let start = Instant::now();
         let outcome = files.run_helper(NonZeroUsize::new(steps).unwrap(), deadline);
-        let elapsed = start.elapsed();
+        let returned = Instant::now();
         done.store(true, Ordering::Relaxed);
-        (outcome.unwrap(), elapsed, watcher.join().unwrap())
+        let (seen, last) = watcher.join().unwrap();
+        let (outcome, elapsed) = (outcome.unwrap(), returned - start);
+        Run {
+            outcome,
+            elapsed,
+            returned,
+            last,
+            seen,
+        }
     })
 }
 
-/// The one new VM service this run saw, which must exit within 5 s.
-fn sole_service_exits(seen: &BTreeMap<u32, f64>) -> (u32, f64) {
-    let [(&pid, &cpu)] = seen.iter().collect::<Vec<_>>()[..] else {
-        panic!("expected exactly one new VM service, saw {seen:?}");
+/// The one new VM service this run saw, which must exit within 5 s of the helper's return.
+fn sole_service_exits(run: &Run) -> (u32, f64, Instant) {
+    let [(&pid, &(cpu, at))] = run.seen.iter().collect::<Vec<_>>()[..] else {
+        panic!("expected exactly one new VM service, saw {:?}", run.seen);
     };
-    let start = Instant::now();
-    while services().contains_key(&pid) {
+    while listed(pid) {
         assert!(
-            start.elapsed() < Duration::from_secs(5),
+            run.returned.elapsed() < Duration::from_secs(5),
             "VM service {pid} still running"
         );
         thread::sleep(Duration::from_millis(50));
     }
-    (pid, cpu)
+    (pid, cpu, at)
 }
 
 #[test]
@@ -106,16 +144,12 @@ fn sole_service_exits(seen: &BTreeMap<u32, f64>) -> (u32, f64) {
 fn helper_boots_the_guest_and_returns_its_frames() {
     let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
     let files = stage(&["echo one\n", "busybox uname -sm\necho two >&2\n"]);
-    let (outcome, elapsed, seen) = run(&files, 2, Duration::from_secs(15));
+    let run = run(&files, 2, Duration::from_secs(15));
     // Two WSR v1 frames, as wsr-shell documents them: exit code 0, then big-endian log lengths.
     let frames = b"WSR\x01\x00\x00\x00\x00\x04\x00\x00\x00\x00one\n\
         WSR\x01\x00\x00\x00\x00\x0e\x00\x00\x00\x04Linux aarch64\ntwo\n";
-    assert_eq!(
-        outcome,
-        HelperOutcome::Stopped(frames.to_vec()),
-        "after {elapsed:?}"
-    );
-    sole_service_exits(&seen);
+    assert_eq!(run.outcome, HelperOutcome::Stopped(frames.to_vec()));
+    sole_service_exits(&run);
 }
 
 #[test]
@@ -124,10 +158,21 @@ fn deadline_kill_stops_the_vm() {
     let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
     let files = stage(&["while :; do :; done\n"]);
     // Well under the helper's own 20 s watchdog, which would otherwise stop the VM itself.
-    let (outcome, elapsed, seen) = run(&files, 1, Duration::from_secs(6));
-    assert_eq!(outcome, HelperOutcome::TimedOut);
-    assert!(elapsed < Duration::from_secs(8), "killed after {elapsed:?}");
-    let (pid, cpu) = sole_service_exits(&seen);
+    let run = run(&files, 1, Duration::from_secs(6));
+    assert_eq!(run.outcome, HelperOutcome::TimedOut);
+    assert!(
+        run.elapsed < Duration::from_secs(8),
+        "killed after {:?}",
+        run.elapsed
+    );
+    let (pid, cpu, at) = sole_service_exits(&run);
+    // Alive up to the kill: the last listing that finished before the helper returned, begun under
+    // 1 s before that return, still included it. A later listing may miss a VM already stopping.
+    let (seen, last) = (run.returned - at, run.returned - run.last);
+    assert!(
+        at >= run.last && last < Duration::from_secs(1),
+        "VM service {pid} last seen {seen:?}, last full listing {last:?} before the return"
+    );
     // An idle or still booting guest uses little CPU; only the looping step keeps its vCPU busy.
     assert!(cpu >= 3.0, "VM service {pid} used only {cpu} s of CPU");
 }
