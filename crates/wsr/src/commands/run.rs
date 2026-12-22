@@ -234,7 +234,7 @@ fn stage_job(
         }
         Ok(HelperOutcome::Failed(Some(3))) => {
             anyhow::bail!(
-                "wsr run: guest output exceeded a VM helper bound: 256 KiB of console log or 1 MiB of results"
+                "wsr run: guest output exceeded a VM helper bound: 256 KiB of console log or about 1 MiB of results"
             )
         }
         Ok(HelperOutcome::Failed(Some(code))) => {
@@ -962,7 +962,7 @@ fn unusable_runs_fail_without_step_output() {
     let cases: [(&[u8], _, _, _); 9] = [
         (&ok, "exec sleep 30", 100, "the job timed out after 100ms"),
         (&ok, "exit 124", 10_000, "the job timed out: the VM helper's watchdog stopped the guest"),
-        (&ok, "exit 3", 10_000, "guest output exceeded a VM helper bound: 256 KiB of console log or 1 MiB of results"),
+        (&ok, "exit 3", 10_000, "guest output exceeded a VM helper bound: 256 KiB of console log or about 1 MiB of results"),
         (&frame(0, &[b'x'; 4097], b""), "", 10_000, "a step exceeded the 4096-byte limit for stdout or stderr"),
         (&ok, "exit 1", 10_000, "the VM helper failed with exit code 1"),
         (&ok, "kill -9 $$", 10_000, "the VM helper was killed by a signal"),

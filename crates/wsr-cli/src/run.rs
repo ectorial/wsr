@@ -17,7 +17,7 @@ pub struct RunArgs {
     #[arg(long)]
     pub dry_run: bool,
 
-    /// Select one job for automatic guest setup, or repeat with --dry-run to preview jobs and prerequisites
+    /// Select one job to run in a VM on Apple silicon (experimental), or repeat with --dry-run to preview jobs and prerequisites
     #[arg(long, value_name = "ID")]
     pub job: Vec<String>,
 
