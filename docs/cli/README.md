@@ -648,9 +648,18 @@ non-string directories fail before stdout (`jobs.b.steps[1].env.A: expected a st
 boolean`). A whole-mapping expression, an expression in a key, a number/boolean key or a null value
 (the pinned reader converts it to an empty string) is valid GHA that is reported as unsupported. Placement is checked before contents.
 
+Every `env`, `with` and `secrets` mapping in the workflow (workflow, job, step and container `env`;
+step `with`; reusable-call `with` and `secrets`) shares one budget of twice the workflow source size.
+It counts decoded keys and values as matrices do, so printed output can be somewhat larger because
+of per-entry formatting. A workflow with no aliases never exceeds it; YAML aliases repeating large
+values past it are reported as unsupported (`env, with and secrets values expand beyond twice the
+workflow source size through YAML aliases; not inspected yet`) without echoing them. This bounds
+retained values, not the YAML parser's own memory use, and `outputs`, `if`, `name` and other
+aliased text remain unbounded.
+
 ### Workflow and job environment and run defaults
 
-Workflow-level and job-level `env` follow the step `env` rules above and render, unindented or
+Workflow-level and job-level `env` follow the step `env` rules above, including the shared alias budget, and render, unindented or
 under the job, as `Env (not bound):`. `defaults.run` at either level accepts only `shell` and
 `working-directory` strings and renders as source data; a job's values are never merged with the
 workflow's and nothing is applied to any step:

@@ -225,6 +225,96 @@ fn inspect_accepts_small_aliased_and_large_literal_run_scripts() {
     }
 }
 
+// `env`, `with` and `secrets` values repeated through aliases share one bound, without echoing them.
+#[test]
+fn inspect_rejects_alias_amplified_env_and_with_without_echo() {
+    let big = format!("s3cret-{}", "x".repeat(10_000));
+    let half = format!("s3cret-{}", "x".repeat(6_000));
+    let jobs: String = (0..10).map(|i| format!("  j{i}: *j\n")).collect();
+    let job = |body: String| format!("jobs:\n  a: &j\n    {body}\n{jobs}");
+    let step = |inputs: String, copies: usize| {
+        let aliases = "\n      - *s".repeat(copies);
+        format!(
+            "jobs:\n  a:\n    runs-on: linux\n    steps:\n      - &s {{uses: actions/checkout@v4, {inputs}}}{aliases}\n"
+        )
+    };
+    for (workflow, route) in [
+        (
+            step(format!("env: {{K: '{big}'}}"), 4),
+            "jobs.a.steps[3].env",
+        ),
+        (
+            step(format!("with: {{K: '{big}'}}"), 4),
+            "jobs.a.steps[3].with",
+        ),
+        (
+            job(format!(
+                "runs-on: linux\n    env: {{K: '{big}'}}\n    steps:\n      - run: echo"
+            )),
+            ".env",
+        ),
+        (
+            job(format!(
+                "runs-on: linux\n    container: {{image: x, env: {{K: '{big}'}}}}\n    steps:\n      - run: echo"
+            )),
+            ".container.env",
+        ),
+        (
+            job(format!(
+                "uses: ./.github/workflows/c.yml\n    with: {{K: '{big}'}}"
+            )),
+            ".with",
+        ),
+        (
+            job(format!(
+                "uses: ./.github/workflows/c.yml\n    secrets: {{K: '{big}'}}"
+            )),
+            ".secrets",
+        ),
+        (
+            format!(
+                "env: &e {{K: '{big}'}}\njobs:\n  j0: {{runs-on: linux, env: *e, steps: [{{run: echo}}]}}\n  j1: {{runs-on: linux, env: *e, steps: [{{run: echo}}]}}\n"
+            ),
+            "jobs.j1.env",
+        ),
+        (
+            step(format!("env: {{K: '{half}'}}, with: {{K: '{half}'}}"), 2),
+            "jobs.a.steps[3].env",
+        ),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("ci.yml"), with_on(workflow)).unwrap();
+        let output = inspect(directory.path(), "ci.yml");
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            stderr.contains(&format!("{route}: env, with and secrets values expand beyond twice the workflow source size through YAML aliases; not inspected yet")),
+            "{stderr}"
+        );
+        assert!(
+            !stderr.contains("s3cret") && stderr.len() < 1_000,
+            "{stderr}"
+        );
+    }
+}
+
+// Small aliased env and with values, and large literal ones, stay within the bound.
+#[test]
+fn inspect_accepts_small_aliased_and_large_literal_env_and_with() {
+    let large = "x".repeat(10_000);
+    let escaped = format!("x{}x", "\\L".repeat(5_000));
+    for workflow in [
+        "env: &e {A: b}\njobs:\n  a: &j\n    runs-on: linux\n    env: *e\n    steps:\n      - &s {uses: actions/checkout@v4, env: *e, with: {k: v}}\n      - *s\n      - *s\n  b: *j\n".to_owned(),
+        format!("jobs:\n  a:\n    runs-on: linux\n    env: {{A: '{large}'}}\n    steps:\n      - uses: actions/checkout@v4\n        env: {{A: '{large}'}}\n        with: {{B: \"{escaped}\"}}\n"),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("ci.yml"), with_on(workflow)).unwrap();
+        let output = inspect(directory.path(), "ci.yml");
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+    }
+}
+
 #[test]
 fn inspect_diagnoses_invalid_or_unsupported_source_without_partial_output() {
     let directory = tempfile::tempdir().unwrap();

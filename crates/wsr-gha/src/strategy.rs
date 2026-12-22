@@ -87,7 +87,7 @@ fn scalar(route: &str, value: Value, boolean: bool) -> Result<SourceText, Error>
 /// charged its decoded length (at most 1.5 times its source, via `\L`/`\P`) and every other node,
 /// empty string or null 1, so a literal matrix costs at most twice its source bytes (D-032: no size
 /// cap); a costlier one is alias amplification, and is not rendered.
-fn within(value: &Value, budget: &mut usize) -> bool {
+pub(crate) fn within(value: &Value, budget: &mut usize) -> bool {
     let size = match value {
         Value::String(text) => text.len().max(1),
         _ => 1,

@@ -7,6 +7,7 @@ use wsr_types::inspection::{SourceText, StepValue};
 use crate::NON_STRING;
 use crate::diagnostic::Error;
 
+const AMPLIFIED: &str = "env, with and secrets values expand beyond twice the workflow source size through YAML aliases; not inspected yet";
 const EXPRESSION: &str = "expression is unevaluated; dynamic inspection is not supported yet";
 
 // The pinned schema's `step-env`/`step-with`: nonempty string keys, unique ignoring case, and loose
@@ -15,6 +16,14 @@ pub(crate) fn decode(
     route: &str,
     value: serde_yaml::Value,
 ) -> Result<BTreeMap<String, StepValue>, Error> {
+    // A mapping is charged whole before it is consumed, like a matrix, so aliases cannot amplify it.
+    if matches!(value, serde_yaml::Value::Mapping(_)) {
+        let mut budget = crate::INPUTS.get();
+        if !crate::strategy::within(&value, &mut budget) {
+            return Err(Error::unsupported(route, AMPLIFIED));
+        }
+        crate::INPUTS.set(budget);
+    }
     let entries = match value {
         serde_yaml::Value::Mapping(entries) => entries,
         serde_yaml::Value::String(text) if text.contains("${{") => {
