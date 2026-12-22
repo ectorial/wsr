@@ -420,19 +420,27 @@ for delivery gates.
   100 ms deadline, `ps` no longer listing either child, and an already reaped success with a zero deadline
   returning none (December 21, 2026, one Apple M4 Max: red against a single non-killing poll, then green; red
   again for the late status, then green; removing the reap is caught). A failed kill is untested. Only
-  `BootFiles::run_helper` calls it; whether the VM stops with the helper and step-versus-job process lifetime
-  (WSR-04) are untested. It is not isolation evidence.
+  `BootFiles::run_helper` calls it; the VM-stop check is under `run_helper` below, and step-versus-job process
+  lifetime (WSR-04) is untested. It is not isolation evidence.
 - [x] `wsr-sandbox::BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT job N` with an empty
   environment under `supervise_helper`. Only exit 0 reads `result.bin`, up to the helper's 13 + 1 MiB bound; a
   missing or larger file is an error, another exit is a failure with its code, and an exit first seen at or after
   the deadline a timeout. Reaping after SIGKILL and reading the file have no time bound. Unit tests stage
   `/bin/sh` stand-ins, restaged up to 100 times on Linux `ETXTBSY` (that retry not triggered on macOS): exact
-  arguments and empty `HOME`, exit 124, a missing result, the bound and one byte over, and a hang killed at 100 ms.
+  arguments and empty `HOME`, exit 124, a missing result, the bound and one byte over, and a hang reported as a
+  timeout under a 100 ms deadline (neither the kill nor its timing is asserted there).
   On macOS ARM64 the real signed helper refuses a missing kernel with exit 1 and an exact `vm: cannot read` message,
   now checked in Swift before any VM is configured (December 21, 2026, one Apple M4 Max: red against a stub
   returning a failure, then green; removing `env_clear` or the bound is caught; the Swift check was red with a VM
-  start error, then green). No guest boots in these tests. `wsr run` does not call it, results are not
-  decoded, and descendants of a killed helper are not killed (WSR-04). It is not isolation evidence.
+  start error, then green). No guest boots in these unit tests. A literal 1,048,589 and the `vm.swift` source
+  pin the bound (red when either side drifts by one byte). The opt-in `tests/vm_boot.rs`, run only with
+  `--ignored` after `run.sh prepare`, boots the pinned guest (December 22, 2026, one Apple M4 Max, three green
+  runs): a two-step job stops with exact frames, including `Linux aarch64`, in under 1 s. A 6 s deadline on a
+  looping step returns a timeout within 8 s. Exactly one new VM service PID appeared and used at least 3 s of
+  CPU, against 0.29 s for an idle guest, and that PID exited within 5 s. Red: leaving the helper running kept
+  that PID alive, skipping SIGKILL waited 20 s for the watchdog, a 100 ms deadline saw no VM, and an idle guest
+  failed the CPU check. Other hosts and kills during boot are untested. `wsr run` does not call it, results are
+  not decoded, and descendants of a killed helper are not killed (WSR-04). It is not isolation evidence.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe
