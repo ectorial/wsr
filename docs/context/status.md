@@ -394,7 +394,7 @@ for delivery gates.
   the pinned 18,883,072-byte kernel and 1,660,740-byte image, then a warm call returned identical bytes.
   On Apple silicon macOS, `wsr run FILE --job ID` calls this after validation.
 - [x] Before guest setup, the CLI checks every selected script against the D-036 command grammar.
-  Offline previews still accept richer literal scripts. VM launch from `wsr run` remains pending.
+  Offline previews still accept richer literal scripts.
 - [x] The guest smoke's `job-builtins`, `job-builtin-false` and `job-unresolved` modes run `true`, `false`,
   `exit N` and `echo TEXT` (with ` >&2`) on the pinned BusyBox `sh -e` with `PATH=/bin`, whose only entries
   are `busybox` and `sh`. Exact frames: exit 0 with `ready` and `failed` on separate streams, then `exit 29`
@@ -403,7 +403,10 @@ for delivery gates.
   green. Proves only these lines in this guest, not `wsr run` execution, Ubuntu compatibility or isolation.
 - [x] After assembly, `wsr run` stages the verified kernel and job initramfs via `wsr-sandbox::BootFiles`.
   Unix tests cover exact bytes, private modes, concurrent guards and cleanup on drop and partial failure.
-  The command still returns an error before VM launch. Job execution remains pending.
+- [x] On Apple silicon `wsr run FILE --job ID` boots the job via `run_helper` and decodes it with `read_guest_job_results`.
+  `/bin/sh` stand-in unit tests cover pass, failure, stream separation, both timeouts, both output bounds, helper failures, bad
+  results and failing writes (December 22, 2026, one Apple M4 Max: red against the old refusal, then green). Dogfood: an `echo` job
+  exited 0; an `exit 29` job showed only started steps' logs and exited 1. The 20 s watchdog still overrides longer timeouts. Not Ubuntu compatibility or isolation evidence.
 - [x] On Apple silicon, `wsr-sandbox`'s build script compiles `crates/wsr-sandbox/helper/vm.swift`, ad hoc signs it
   with only the virtualization entitlement and embeds it; `wsr run` stages it as mode 0500 beside the boot files
   and refuses setup in a build without it. A macOS ARM64 unit test checks `codesign --verify --strict`, the
@@ -443,14 +446,14 @@ for delivery gates.
   skipping SIGKILL waited 20 s for the watchdog, a 100 ms deadline saw no VM, an idle guest failed the CPU check,
   and `vm.swift` edits stopping the VM at 4 s or 5 s while the helper lived on failed the listing check (the
   previous test passed the 5 s edit). A panic in place of the helper call failed after 21 s instead of hanging.
-  Other hosts and kills during boot are untested. `wsr run` does not call it, results are not decoded, and
+  Other hosts and kills during boot are untested. `wsr run` now calls it, and
   descendants of a killed helper are not killed (WSR-04). It is not isolation evidence.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
   on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe
   byte, both limits refused before payload, bad headers, reader failures and a frame inside a log (December 19,
   2026: red against a stub, green after; two mutations caught). No index, authenticity, deadline or helper exit
-  check; nothing calls it, `wsr run` still does not execute jobs, and it is not isolation evidence.
+  check; `wsr run` calls it only after the helper exits 0, and it is not isolation evidence.
 - [x] CI/release workflow definitions (their existence is not runtime feature coverage).
 - [x] Documentation distinguishes current scaffold, preserved prototype, accepted design, and proposals.
 

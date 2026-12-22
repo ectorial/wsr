@@ -7,16 +7,18 @@
   are unaffected. This limits printed values, not the YAML parser's memory use, and aliased `outputs`,
   `if` and `name` text is still unbounded.
 
-### Prepare Linux guest files automatically
+### Prepare Linux guest files and run one job
 
 - Before guest setup, `wsr run FILE --job ID` now rejects scripts outside the limited
   `true`, `false`, `exit N` and `echo TEXT` grammar. Offline previews are unchanged.
 - On Apple silicon Macs, `wsr run FILE --job ID` fetches missing guest files for supported ARM64 shell jobs
   and verifies cached files offline. It stages the kernel and job image in private temporary files
-  and removes them on return. Dry runs stay offline. Job execution remains unavailable.
+  and removes them on return. Dry runs stay offline. It then boots the job in a disposable BusyBox VM, passes step
+  output through and exits 1 when a step fails, times out or exceeds an output limit. Experimental: not GitHub's
+  Ubuntu image, isolation unproven, every job stopped after 20 s. Run only trusted workflows; other hosts stay refused.
 - Native Apple silicon builds, including `cargo install`, embed the VM helper, compiled and ad hoc signed with the
   virtualization entitlement at build time, and `wsr run FILE --job ID` stages it with the boot files.
-  It is not launched yet. Builds without it refuse guest setup after the command and host checks, before
+  Builds without it refuse guest setup after the command and host checks, before
   touching the guest cache or network.
 
 ### Require Rust 1.87

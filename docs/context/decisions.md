@@ -737,8 +737,8 @@ first executable plan, and temporarily relaxes per-step grants for `wsr run`.
 ### D-036 — Execute jobs through `wsr run` next
 
 **Decision (December 19, 2026):** the next deliveries make `wsr run FILE --job ID` execute one job in one
-disposable Linux VM. As of #180, selecting a supported job prepares and stages boot files, then exits 1.
-Execution remains planned. Pause new dry-run flags and new
+disposable Linux VM. A supported literal-command job now runs on Apple silicon, but the VM helper's 20 s watchdog
+still overrides longer timeouts and the acceptance table below is not yet passed in full. Pause new dry-run flags and new
 [guest smoke](../sandbox/README.md#current-scaffold) modes unless they unblock this path or fix a defect.
 This refines D-035 and keeps its VM boundary. For this path only, it supersedes D-031's "no execution rights"
 and D-035's rule that the preview cannot authorize execution: the built-in compiler may supply the literal plan

@@ -2,7 +2,7 @@
 //!
 //! Current status: no command is launched and no isolation is implemented. This crate only
 //! encodes and decodes one step result, or one job's back-to-back results, in the byte format a
-//! future Linux guest (D-035) might send.
+//! Linux guest (D-035) sends.
 //! Decoding establishes neither trust in its sender nor runtime, VM or security guarantees.
 //! Accepted design and open choices are recorded in the repository PLAN.md.
 
@@ -222,7 +222,7 @@ pub fn read_guest_step_result<R: Read>(mut reader: R) -> Result<GuestStepResult,
 /// Not guaranteed: frames carry no index, so order and authenticity are unproven; a step controls
 /// its own logs and exit code; a valid stream can accompany a timed-out VM helper, so the caller
 /// must separately require that the helper exited successfully; and reads block with no deadline.
-/// Nothing calls this and it is not isolation evidence.
+/// `wsr run` calls this only after the VM helper exits 0. It is not isolation evidence.
 pub fn read_guest_job_results<R: Read>(
     mut reader: R,
     steps: NonZeroUsize,

@@ -35,7 +35,7 @@ pub use run::{LinuxArch, OutputFormat, RunArgs};
 #[command(
     name = "wsr",
     about = "A pre-alpha local CI CLI scaffold",
-    after_help = "Inspect summarizes workflows. Run --dry-run previews static dependencies. Run FILE --job ID automatically prepares the guest on Apple silicon. Other operational commands are not implemented yet.",
+    after_help = "Inspect summarizes workflows. Run --dry-run previews static dependencies. Run FILE --job ID prepares the guest and runs the job in a VM on Apple silicon (experimental). Other operational commands are not implemented yet.",
     version,
     arg_required_else_help = true
 )]
@@ -50,7 +50,7 @@ pub enum Cmd {
     /// Set up a repository (not implemented yet)
     Init,
 
-    /// Preview dependencies with --dry-run or download missing guest files for a selected ARM64 job on Apple silicon (execution not implemented yet)
+    /// Preview dependencies with --dry-run or run one selected literal-command ARM64 job in a VM on Apple silicon (experimental)
     Run(RunArgs),
 
     /// Manage workflow watching (not implemented yet)

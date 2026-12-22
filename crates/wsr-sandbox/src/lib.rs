@@ -4,7 +4,7 @@
 //! load them back.
 //!
 //! On Apple silicon Macs, `wsr run` calls [`ensure_guest`] to verify cached guest files
-//! and fetch missing assets with system curl. Job execution and isolation remain unproven.
+//! and fetch missing assets with system curl, then boots the job with `BootFiles::run_helper`. Isolation remains unproven.
 //! Accepted design and open choices are recorded in the repository PLAN.md.
 //! This placeholder does not establish runtime support or security/compatibility guarantees.
 

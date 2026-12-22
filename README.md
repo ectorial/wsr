@@ -22,10 +22,10 @@ help/version, shared types, and CLI contract tests exist. `wsr inspect <file>` n
 On Apple silicon Macs, `wsr run FILE --job ID` automatically downloads and verifies missing Linux
 guest files for an ARM64 shell job limited to [literal guest commands](docs/cli/README.md#guest-commands). Later attempts reuse the verified cache offline.
 WSR stages the kernel, guest image with the selected scripts and its built-in signed VM helper in a private temporary directory
-under `/tmp` and reports the step count. Cleanup runs on scope exit. A forced stop may leave scripts on disk.
-A build without that helper refuses before touching the guest cache or network.
-Setup ends with a nonzero exit because the VM launcher is still pending. Workflow execution, permission enforcement,
-hook installation and Component providers are not implemented.
+under `/tmp`, boots a disposable VM and passes step stdout and stderr through; a failing step makes `wsr` exit 1.
+This experimental path runs one literal-command job in a BusyBox guest, not GitHub's Ubuntu image; isolation is unproven,
+so run only trusted workflows. The VM helper still stops every job after 20 s. Cleanup runs on scope exit; a forced stop may leave scripts on disk.
+Builds without the helper and other hosts are refused before any download. Other workflow execution, permission enforcement, hook installation and Component providers are not implemented.
 
 Substantial unpublished prototype code is preserved in a local July 29 stash. It includes
 inspection/planning, source snapshots, a development command backend, and GitHub adapter work.
