@@ -143,6 +143,8 @@ thread_local! {
     static SCRIPTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     // Decoded `needs` charge units left for the workflow (`needs::charge`), separate from scripts.
     static NEEDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    // Decoded `env`, `with` and `secrets` mapping charge units left for the workflow (`step_inputs::decode`).
+    static INPUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// A run script classified as it is decoded; its text is never retained.
@@ -233,6 +235,7 @@ pub fn inspect(raw: &[u8]) -> Result<WorkflowSummary, Error> {
     // Shared by every run script, so step and job aliases are bounded like matrices (B-32).
     SCRIPTS.set(raw.len().saturating_mul(2));
     NEEDS.set(raw.len().saturating_mul(2));
+    INPUTS.set(raw.len().saturating_mul(2));
     let decoded = diagnostic::decode::<Fields<Workflow>>(raw);
     CALLS.take();
     CALL.set(None);
