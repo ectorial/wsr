@@ -1,7 +1,7 @@
 //! Binary library root for wsr.
 //!
 //! Argument parsing, help/version, dispatch, and static workflow inspection are implemented.
-//! Workflow execution is not implemented.
+//! Only `wsr run FILE --job ID` executes: one literal-command job in a VM, experimentally.
 //!
 //! `crates/wsr` is the entry point to the wsr command-line interface.
 //! The Rust API exposed here is not considered public — it exists solely to
@@ -29,9 +29,10 @@
 //! ```
 //!
 //! CLI argument types live in `wsr-cli`. Inspection and dependency previews read the explicit file; other
-//! operational handlers remain placeholders. No execution subsystems are initialized.
+//! operational handlers remain placeholders, except that single-job run on Apple silicon.
 
 use std::ffi::OsString;
+use std::io::Write as _;
 use std::process::ExitCode;
 
 use clap::Parser;
@@ -52,7 +53,7 @@ pub fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     match commands::run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("error: {error}");
+            let _ = writeln!(std::io::stderr(), "error: {error}");
             ExitCode::FAILURE
         }
     }

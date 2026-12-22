@@ -27,8 +27,8 @@ not choose Wasmtime, Wasmer, WASIX, a WASI version, or a measured startup time.
 `wsr-sandbox` has a pure function, `append_job_scripts`, which appends a cpio `newc` archive of a job's
 ordered scripts (1 to 8, at most 1 MiB in total) to a prepared initramfs held in memory, as
 `script.1` to `script.8`, mode 0444 and root-owned, after zero padding to a multiple of 4 bytes. Invalid
-jobs are refused with the image unchanged. It executes nothing. `wsr run` calls it before staging but still
-does not execute jobs, and it is not isolation evidence.
+jobs are refused with the image unchanged. It executes nothing. `wsr run` calls it before staging and booting
+the job; that is not isolation evidence.
 
 `wsr-sandbox` also carries the guest's prebuilt PID 1: `guest_init` returns a stripped static ARM64 build of
 [init.c](../../tools/guest-smoke/init.c), pinned by `GUEST_INIT_SHA256`, whose rustdoc gives the rebuild
@@ -96,18 +96,19 @@ helper (mode 0500): `wsr-sandbox`'s build script compiles `crates/wsr-sandbox/he
 signs it with `vm.entitlements`, so users need no toolchain or manual signing at run time. The smoke
 uses the same files. Without `swiftc`, or unless host and target are both Apple silicon, nothing
 is embedded and `wsr run` refuses setup after admission and host checks, before the guest cache or any download.
-The CLI stops before invoking the helper.
 `supervise_helper` will bound the helper's lifetime: a status first seen at or after its deadline is
 reported as none, and a running helper is killed and reaped. A failed kill returns an error instead.
 `BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT job N` with an empty environment
 under that deadline and returns the raw, untrusted `result.bin` only after exit 0. A missing file or one over
 the helper's 13 + 1 MiB bound is an error; other exits and timeouts carry no results. An exit first seen at or
 after the deadline is a timeout; reaping after SIGKILL and reading the file have no time bound. The helper refuses
-an unreadable kernel or initramfs before configuring a VM. `wsr run` does not call it yet.
+an unreadable kernel or initramfs before configuring a VM. `wsr run` calls it with the job's `timeout-minutes`,
+otherwise 5 minutes; the helper's own 20 s watchdog currently stops the VM first.
 The opt-in `crates/wsr-sandbox/tests/vm_boot.rs` (`cargo test -p wsr-sandbox --test vm_boot -- --ignored`,
 after `run.sh prepare`) boots the pinned guest through `run_helper`. On one Apple M4 Max (December 22, 2026)
 a two-step job returned its exact frames. For a deadline kill, the test observed the VM service, which launchd
-starts, in the last `ps` listing before the kill (begun under 1 s earlier) and gone within 5 s after it. That the guest was then in its looping
+starts, in the last `ps` listing before the kill (begun under 1 s earlier) and gone within 5 s of the helper call's
+return; a VM that stopped by itself at that moment would look the same. That the guest was then in its looping
 step is inferred from the service's CPU time. Other hosts and kills at other moments, such as during boot, are untested.
 
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
@@ -123,13 +124,12 @@ and mapping write or flush failures to a fixed error; a partial frame must be di
 closes the dedicated stream for end of stream and owns any deadline. On Unix, a deadline variant
 writes an owned socket, rechecking an absolute deadline before every write, then shuts down its
 write side for end of stream; a stalled receiver is refused, and part or all of the frame may
-already have been sent on any error. Nothing calls either yet, and neither proves a guest or VM.
+already have been sent on any error. Neither proves a guest or VM.
 `read_guest_job_results` decodes one job's back-to-back frames: `steps` frames, or fewer ending at the
 first nonzero exit, then end of stream. Each stream is limited to 4096 bytes (mirroring `init.c`), and
 any error returns no results. Frames carry no index, so order and authenticity are unproven; a step
 controls its own logs and exit code; the caller must separately require the VM helper to have exited
-successfully; there is no deadline. It has no caller, `wsr run` still does not execute jobs, and it is
-not isolation evidence.
+successfully; there is no deadline. `wsr run` calls it only after the helper exits 0. It is not isolation evidence.
 
 The opt-in [guest smoke](../../tools/guest-smoke/run.sh) boots one fixed synthetic Linux guest on
 ARM64 macOS (Virtualization.framework, ad hoc signed helper with only the virtualization entitlement)

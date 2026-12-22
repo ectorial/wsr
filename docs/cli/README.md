@@ -195,8 +195,12 @@ and before redirection. Richer scripts such as the smoke harness examples remain
 After validation, WSR uses system curl to fetch missing Kata and Alpine archives (about 42 MB combined)
 and verifies the archives and derived files. It stores the kernel and base image under
 `~/Library/Application Support/wsr/guest`. A retry reuses verified files offline and refuses damaged files.
-WSR appends only the selected job's scripts in step order to the verified image in memory. It reports
-the prepared step count and exits nonzero without starting a VM or saving the modified image.
+WSR appends only the selected job's scripts in step order to the verified image in memory, without saving it, and boots it in a
+disposable VM after warning on stderr that execution is experimental, isolation is unproven and the guest is BusyBox on a pinned kernel,
+not GitHub's Ubuntu image. Step stdout and stderr pass through byte for byte in step order; WSR's own messages, prefixed `warning: wsr run:`
+or `error: wsr run:`, go only to stderr. A failing step stops the job, stderr names the 1-based step and its code, and `wsr` exits 1.
+A timeout (`timeout-minutes`, otherwise 5 minutes, but the VM helper stops every job after 20 s), over 4096 bytes on one stream of a step,
+the 1 MiB result bound, a helper failure or unusable results exit 1 with a reason and no step output. Output lost other than to a closed pipe also exits 1.
 Dry runs stay offline.
 
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.

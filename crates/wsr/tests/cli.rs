@@ -40,6 +40,15 @@ fn smoke_remaining_operational_subcommands_have_the_same_placeholder_contract() 
 }
 
 #[test]
+#[rustfmt::skip]
+fn closed_stderr_keeps_the_failure_exit() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = Command::new(env!("CARGO_BIN_EXE_wsr")).arg("run").stderr(writer).status().unwrap();
+    assert_eq!(status.code(), Some(1));
+}
+
+#[test]
 fn valid_options_and_nonexistent_paths_still_reach_placeholders() {
     let directory = tempfile::tempdir().unwrap();
     for (args, command) in [

@@ -136,6 +136,8 @@ fn sole_service_exits(run: &Run) -> (u32, f64, Instant) {
         );
         thread::sleep(Duration::from_millis(50));
     }
+    let t = run.returned.elapsed();
+    assert!(t < Duration::from_secs(5), "VM {pid} gone after {t:?}");
     (pid, cpu, at)
 }
 

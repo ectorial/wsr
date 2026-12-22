@@ -1,6 +1,6 @@
 [package]
 name        = "wsr"
-description = "A pre-alpha local CI CLI scaffold; workflow execution is not implemented"
+description = "A pre-alpha local CI CLI scaffold; runs only literal-command jobs, experimentally, on Apple silicon"
 version.workspace    = true
 edition.workspace    = true
 rust-version.workspace = true
