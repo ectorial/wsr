@@ -99,6 +99,11 @@ is embedded and `wsr run` refuses setup after admission and host checks, before 
 The CLI stops before invoking the helper.
 `supervise_helper` will bound the helper's lifetime: a status first seen at or after its deadline is
 reported as none, and a running helper is killed and reaped. A failed kill returns an error instead. Whether killing the helper also stops the VM has not been tested.
+`BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT job N` with an empty environment
+under that deadline and returns the raw, untrusted `result.bin` only after exit 0. A missing file or one over
+the helper's 13 + 1 MiB bound is an error; other exits and timeouts carry no results. An exit first seen at or
+after the deadline is a timeout; reaping after SIGKILL and reading the file have no time bound. The helper refuses
+an unreadable kernel or initramfs before configuring a VM. `wsr run` does not call it yet.
 
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over

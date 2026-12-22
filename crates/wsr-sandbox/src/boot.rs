@@ -1,8 +1,26 @@
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::num::NonZeroUsize;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 use tempfile::TempDir;
+
+/// Most bytes the helper keeps from the guest's result port: `vm.swift`'s own bound.
+const MAX_RESULT_BYTES: u64 = 13 + (1 << 20);
+
+/// How one [`BootFiles::run_helper`] call ended (D-036). Only `Stopped` carries results.
+#[derive(Debug, PartialEq, Eq)]
+pub enum HelperOutcome {
+    /// The helper exited 0 after the guest stopped. The bytes are the untrusted result stream,
+    /// still to be decoded and checked against the job.
+    Stopped(Vec<u8>),
+    /// Any other exit: its code (124 watchdog, 3 output bound, 1 error), or none for a signal.
+    Failed(Option<i32>),
+    /// No status observed before the deadline; a still-running helper was killed and reaped.
+    TimedOut,
+}
 
 /// Private boot paths for one job. Dropping the guard removes the directory and both files
 /// on a best-effort basis. A killed process may leave scripts on disk.
@@ -33,6 +51,43 @@ impl BootFiles {
                 .write_all(bytes)?;
         }
         Ok(files)
+    }
+
+    /// Runs the staged helper for a job of `steps` scripts and uses a status deadline of `deadline`, with an
+    /// empty environment, stdin closed, stdout discarded and stderr inherited. Results are read only
+    /// after exit 0; a missing or oversized result file is an error, never success. As in
+    /// [`crate::supervise_helper`], an exit first observed at or after the deadline is a timeout.
+    /// Reaping after SIGKILL and reading the result file have no time bound. Not tested: whether
+    /// killing the helper stops its VM, and the helper's descendants are not killed.
+    ///
+    /// Call this once per staged [`BootFiles`]: a second call fails because the output directory already
+    /// exists, even after a failed or timed-out run. Stage again to retry.
+    pub fn run_helper(&self, steps: NonZeroUsize, deadline: Duration) -> io::Result<HelperOutcome> {
+        let out = self.0.path().join("out");
+        fs::create_dir(&out)?;
+        let mut command = Command::new(self.helper());
+        command
+            .args([self.kernel(), self.initramfs(), out.clone()])
+            .arg(format!("job {steps}"))
+            .env_clear()
+            .stdout(Stdio::null());
+        match crate::supervise_helper(&mut command, deadline)? {
+            None => Ok(HelperOutcome::TimedOut),
+            Some(status) if !status.success() => Ok(HelperOutcome::Failed(status.code())),
+            Some(_) => {
+                let mut bytes = Vec::new();
+                File::open(out.join("result.bin"))?
+                    .take(MAX_RESULT_BYTES + 1)
+                    .read_to_end(&mut bytes)?;
+                if bytes.len() as u64 > MAX_RESULT_BYTES {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "guest result exceeds the helper's bound",
+                    ));
+                }
+                Ok(HelperOutcome::Stopped(bytes))
+            }
+        }
     }
 
     /// Kernel path valid while this guard is held.
@@ -105,6 +160,76 @@ mod tests {
         let usage = Command::new(&helper).output().unwrap();
         assert_eq!(usage.status.code(), Some(1));
         assert!(String::from_utf8_lossy(&usage.stderr).starts_with("vm: usage"));
+        // A missing kernel is refused before any VM is configured: exit 1, never a stop.
+        fs::remove_file(files.kernel()).unwrap();
+        let dir = files.0.path();
+        let missing = Command::new(&helper)
+            .args([files.kernel(), files.initramfs(), dir.into()])
+            .arg("job 1")
+            .output()
+            .unwrap();
+        assert_eq!(missing.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&missing.stderr);
+        let expected = format!("vm: cannot read {}\n", files.kernel().display());
+        assert_eq!(stderr, expected);
+        let outcome = files.run_helper(NonZeroUsize::MIN, Duration::from_secs(30));
+        assert_eq!(outcome.unwrap(), HelperOutcome::Failed(Some(1)));
+    }
+
+    // On Linux a child forked concurrently by another test can briefly hold the new helper open
+    // (ETXTBSY); each retry restages, since a run consumes its output directory.
+    fn run_fake(script: &str, deadline: Duration) -> io::Result<HelperOutcome> {
+        let helper = format!("#!/bin/sh\n{script}\n");
+        for _ in 0..100 {
+            let files = BootFiles::stage(b"K", b"I", helper.as_bytes()).unwrap();
+            match files.run_helper(NonZeroUsize::new(2).unwrap(), deadline) {
+                Err(error) if error.kind() == io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                result => return result,
+            }
+        }
+        panic!("staged stand-in stayed busy");
+    }
+
+    #[test]
+    fn helper_gets_boot_paths_job_mode_and_no_environment() {
+        let script = r#"printf '%s|%s|%s|' "$#" "$4" "${HOME-unset}" > "$3/result.bin"
+cat "$1" "$2" >> "$3/result.bin""#;
+        let outcome = run_fake(script, Duration::from_secs(10)).unwrap();
+        assert_eq!(
+            outcome,
+            HelperOutcome::Stopped(b"4|job 2|unset|KI".to_vec())
+        );
+    }
+
+    #[test]
+    fn only_a_clean_stop_with_bounded_results_succeeds() {
+        let deadline = Duration::from_secs(10);
+        let failed = run_fake(r#": > "$3/result.bin"; exit 124"#, deadline).unwrap();
+        assert_eq!(failed, HelperOutcome::Failed(Some(124)));
+        let missing = run_fake("exit 0", deadline).unwrap_err();
+        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+        let at_bound = format!(r#"head -c {MAX_RESULT_BYTES} /dev/zero > "$3/result.bin""#);
+        let Ok(HelperOutcome::Stopped(bytes)) = run_fake(&at_bound, deadline) else {
+            panic!("result at the bound refused");
+        };
+        assert_eq!(bytes.len() as u64, MAX_RESULT_BYTES);
+        let over = format!(
+            r#"head -c {} /dev/zero > "$3/result.bin""#,
+            MAX_RESULT_BYTES + 1
+        );
+        let error = run_fake(&over, deadline).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn hung_helper_times_out() {
+        let outcome = run_fake(
+            r#": > "$3/result.bin"; exec sleep 30"#,
+            Duration::from_millis(100),
+        );
+        assert_eq!(outcome.unwrap(), HelperOutcome::TimedOut);
     }
 
     #[test]

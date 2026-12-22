@@ -105,8 +105,12 @@
 
 - `wsr_sandbox::supervise_helper` starts the VM helper with stdin closed and waits up to a deadline. A status
   first seen at or after it returns none, so a timeout never reads as success; a running helper is killed and
-  reaped. A failed kill returns an error and may leave the helper running. It has no caller,
-  and `wsr run` still starts no VM.
+  reaped. A failed kill returns an error and may leave the helper running.
+- `wsr_sandbox::BootFiles::run_helper` launches the staged helper for a job with an empty environment under
+  that deadline. It returns the raw guest results only after the helper exits 0. A missing or oversized result
+  file is an error, and other exits and timeouts carry no results. An exit first seen at or after the deadline
+  counts as a timeout. `wsr run` does not call it and still starts no VM.
+- The VM helper now refuses an unreadable kernel or initramfs with exit 1 before configuring a VM.
 
 ### Decode a job's guest results
 
