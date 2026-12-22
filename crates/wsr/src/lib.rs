@@ -32,7 +32,6 @@
 //! operational handlers remain placeholders, except that single-job run on Apple silicon.
 
 use std::ffi::OsString;
-use std::io::Write as _;
 use std::process::ExitCode;
 
 use clap::Parser;
@@ -53,7 +52,7 @@ pub fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     match commands::run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            let _ = writeln!(std::io::stderr(), "error: {error}");
+            eprintln!("error: {error}");
             ExitCode::FAILURE
         }
     }

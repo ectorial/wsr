@@ -215,8 +215,13 @@ fn stage_job(
 ) -> anyhow::Result<String> {
     let files = wsr_sandbox::BootFiles::stage(&guest.kernel, &guest.base_image, helper)
         .map_err(|error| anyhow::anyhow!("wsr run: staging guest boot files failed: {error}"))?;
-    // WSR's own text goes only to stderr; this notice is best effort.
-    let _ = err.write_all(NOTICE.as_bytes());
+    // WSR's own text goes only to stderr. No VM starts unwarned, unless stderr is a closed pipe.
+    match err.write_all(NOTICE.as_bytes()) {
+        Err(e) if e.kind() != ErrorKind::BrokenPipe => {
+            anyhow::bail!("wsr run: writing the experimental-execution warning failed: {e}")
+        }
+        _ => {}
+    }
     let steps = std::num::NonZeroUsize::new(count)
         .ok_or_else(|| anyhow::anyhow!("wsr run: missing job scripts"))?;
     let bytes = match files.run_helper(steps, deadline) {
@@ -228,7 +233,9 @@ fn stage_job(
             anyhow::bail!("wsr run: the job timed out: the VM helper's watchdog stopped the guest")
         }
         Ok(HelperOutcome::Failed(Some(3))) => {
-            anyhow::bail!("wsr run: guest results exceeded the VM helper's 1 MiB output limit")
+            anyhow::bail!(
+                "wsr run: guest output exceeded a VM helper bound: 256 KiB of console log or 1 MiB of results"
+            )
         }
         Ok(HelperOutcome::Failed(Some(code))) => {
             anyhow::bail!("wsr run: the VM helper failed with exit code {code}")
@@ -236,8 +243,17 @@ fn stage_job(
         Ok(HelperOutcome::Failed(None)) => {
             anyhow::bail!("wsr run: the VM helper was killed by a signal")
         }
-        Err(error) => anyhow::bail!("wsr run: running the VM helper failed: {error}"),
+        Err(error) => {
+            let reason = format!("wsr run: running the VM helper failed: {error}");
+            return Err(anyhow::Error::new(error).context(reason));
+        }
     };
+    // On a step stream overflow the guest sends no frame at all.
+    anyhow::ensure!(
+        !bytes.is_empty(),
+        "wsr run: the guest returned no results: a step may have exceeded the {}-byte limit for stdout or stderr, or guest setup failed",
+        wsr_shell::MAX_STEP_STREAM_BYTES
+    );
     let results = match wsr_shell::read_guest_job_results(&bytes[..], steps) {
         Err(wsr_shell::GuestResultError::TooLarge) => anyhow::bail!(
             "wsr run: a step exceeded the {}-byte limit for stdout or stderr",
@@ -871,19 +887,49 @@ fn frame(code: u8, out: &[u8], err: &[u8]) -> Vec<u8> {
     [&b"WSR\x01"[..], &[code], &len(out), &len(err), out, err].concat()
 }
 
+/// A writer failing with a full disk, or with a closed pipe when `FULL` is false.
+#[cfg(all(test, unix))]
+#[derive(Default)]
+struct Fails<const FULL: bool>;
+
+#[cfg(all(test, unix))]
+impl<const FULL: bool> Write for Fails<FULL> {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(if FULL {
+            ErrorKind::StorageFull
+        } else {
+            ErrorKind::BrokenPipe
+        }
+        .into())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Runs a two-step job through `stage_job` with a `/bin/sh` stand-in helper that copies `res`,
 /// staged as the kernel, to its result file and then runs `sh`.
 #[cfg(all(test, unix))]
-#[rustfmt::skip]
-fn fake_job<W: Write + Default>(res: &[u8], sh: &str, ms: u64) -> (W, W, Result<String, String>) {
+fn fake_job<O: Write + Default, E: Write + Default>(
+    res: &[u8],
+    sh: &str,
+    ms: u64,
+) -> (O, E, Result<String, String>) {
     let helper = format!("#!/bin/sh\ncat \"$1\" > \"$3/result.bin\"\n{sh}\n");
-    let guest = wsr_sandbox::PreparedGuest { kernel: res.to_vec(), base_image: Vec::new() };
+    let guest = wsr_sandbox::PreparedGuest {
+        kernel: res.to_vec(),
+        base_image: Vec::new(),
+    };
     // Linux: a child forked by a concurrent test can briefly hold the new helper open (ETXTBSY).
+    let busy = |e: &anyhow::Error| {
+        e.downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == ErrorKind::ExecutableFileBusy)
+    };
     for _ in 0..100 {
-        let (mut out, mut err) = (W::default(), W::default());
+        let (mut out, mut err) = (O::default(), E::default());
         let deadline = Duration::from_millis(ms);
         match stage_job(&guest, helper.as_bytes(), 2, deadline, &mut out, &mut err) {
-            Err(e) if e.to_string().contains("(os error 26)") => {}
+            Err(e) if busy(&e) => {}
             result => return (out, err, result.map_err(|e| e.to_string())),
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -893,58 +939,79 @@ fn fake_job<W: Write + Default>(res: &[u8], sh: &str, ms: u64) -> (W, W, Result<
 
 #[cfg(unix)]
 #[test]
-#[rustfmt::skip]
 fn step_logs_reach_their_streams_and_decide_the_exit() {
     let notice = |log: &[u8]| [NOTICE.as_bytes(), log].concat();
     let pass = [frame(0, b"one\n", b"warn\n"), frame(0, b"two", b"")].concat();
-    assert_eq!(fake_job(&pass, "", 10_000), (b"one\ntwo".to_vec(), notice(b"warn\n"), Ok(String::new())));
+    assert_eq!(
+        fake_job(&pass, "", 10_000),
+        (b"one\ntwo".to_vec(), notice(b"warn\n"), Ok(String::new()))
+    );
     // Step 1 of 2 fails, so step 2 never starts.
     let failed = Err("wsr run: step 1 exited with code 29".to_owned());
-    assert_eq!(fake_job(&frame(29, b"a\n", b"b\n"), "", 10_000), (b"a\n".to_vec(), notice(b"b\n"), failed));
+    assert_eq!(
+        fake_job(&frame(29, b"a\n", b"b\n"), "", 10_000),
+        (b"a\n".to_vec(), notice(b"b\n"), failed)
+    );
 }
 
 #[cfg(unix)]
 #[test]
-#[rustfmt::skip]
 fn unusable_runs_fail_without_step_output() {
     let ok = [frame(0, b"one\n", b""), frame(0, b"two\n", b"")].concat();
+    #[rustfmt::skip]
     let cases: [(&[u8], _, _, _); 9] = [
         (&ok, "exec sleep 30", 100, "the job timed out after 100ms"),
         (&ok, "exit 124", 10_000, "the job timed out: the VM helper's watchdog stopped the guest"),
-        (&ok, "exit 3", 10_000, "guest results exceeded the VM helper's 1 MiB output limit"),
+        (&ok, "exit 3", 10_000, "guest output exceeded a VM helper bound: 256 KiB of console log or 1 MiB of results"),
         (&frame(0, &[b'x'; 4097], b""), "", 10_000, "a step exceeded the 4096-byte limit for stdout or stderr"),
         (&ok, "exit 1", 10_000, "the VM helper failed with exit code 1"),
         (&ok, "kill -9 $$", 10_000, "the VM helper was killed by a signal"),
-        (&ok, "rm \"$3/result.bin\"", 10_000, "running the VM helper failed: No such file or directory (os error 2)"),
+        (b"", "", 10_000, "the guest returned no results: a step may have exceeded the 4096-byte limit for stdout or stderr, or guest setup failed"),
         (&ok[..20], "", 10_000, "unusable guest results: guest result is truncated"),
         (&[b"X", &ok[1..]].concat(), "", 10_000, "unusable guest results: guest result has an unknown format"),
     ];
     for (res, sh, ms, reason) in cases {
-        let expected = (Vec::new(), NOTICE.as_bytes().to_vec(), Err(format!("wsr run: {reason}")));
+        let expected = (
+            Vec::new(),
+            NOTICE.as_bytes().to_vec(),
+            Err(format!("wsr run: {reason}")),
+        );
         assert_eq!(fake_job(res, sh, ms), expected, "{sh}");
     }
+    let (out, err, result) = fake_job::<Vec<u8>, Vec<u8>>(&ok, "rm \"$3/result.bin\"", 10_000);
+    assert_eq!((out, err), (Vec::new(), NOTICE.as_bytes().to_vec()));
+    let error = result.unwrap_err();
+    assert!(
+        error.starts_with("wsr run: running the VM helper failed: "),
+        "{error}"
+    );
 }
 
 #[cfg(unix)]
 #[test]
-#[rustfmt::skip]
 fn only_a_closed_pipe_may_lose_step_output() {
-    #[derive(Default)]
-    struct Fails<const FULL: bool>;
-    impl<const FULL: bool> Write for Fails<FULL> {
-        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-            Err(if FULL { ErrorKind::StorageFull } else { ErrorKind::BrokenPipe }.into())
-        }
-        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
-    }
     let pass = [frame(0, b"x", b"y"), frame(0, b"", b"")].concat();
     let fail = frame(1, b"x", b"y");
     let step = Err("wsr run: step 1 exited with code 1".to_owned());
-    assert_eq!(fake_job::<Fails<false>>(&pass, "", 10_000).2, Ok(String::new()));
-    assert_eq!(fake_job::<Fails<false>>(&fail, "", 10_000).2, step);
+    let closed = fake_job::<Fails<false>, Fails<false>>;
+    assert_eq!(closed(&pass, "", 10_000).2, Ok(String::new()));
+    assert_eq!(closed(&fail, "", 10_000).2, step);
     let lost = Err("wsr run: writing step output failed: no storage space".to_owned());
-    assert_eq!(fake_job::<Fails<true>>(&pass, "", 10_000).2, lost);
-    assert_eq!(fake_job::<Fails<true>>(&fail, "", 10_000).2, step);
+    let full = fake_job::<Fails<true>, Vec<u8>>;
+    assert_eq!(full(&pass, "", 10_000).2, lost);
+    assert_eq!(full(&fail, "", 10_000).2, step);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unwritable_notice_refuses_before_boot() {
+    let dir = tempfile::tempdir().unwrap();
+    let ran = dir.path().join("ran");
+    let (out, _, result) =
+        fake_job::<Vec<u8>, Fails<true>>(b"", &format!("touch '{}'", ran.display()), 10_000);
+    let refused = "wsr run: writing the experimental-execution warning failed: no storage space";
+    assert_eq!((out, result), (Vec::new(), Err(refused.to_owned())));
+    assert!(!ran.exists(), "the helper ran");
 }
 
 #[test]

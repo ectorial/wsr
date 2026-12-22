@@ -441,7 +441,7 @@ for delivery gates.
   runs): a two-step job stops with exact frames, including `Linux aarch64`, in under 1 s. A 6 s deadline on a
   looping step returns a timeout within 8 s. Exactly one new VM service PID (matched by executable name)
   appeared, was in the last listing that finished before the helper's return (begun 0.09 to 0.35 s earlier;
-  under 1 s required) and was gone within 5 s of the helper call's return (a VM stopping by itself then would look the same). Its CPU time of at least 3 s, against about 0.3 s for an
+  under 1 s required) and was gone within 5 s after it. Its CPU time of at least 3 s, against about 0.3 s for an
   idle guest, is the only sign the guest was in the loop. Red: leaving the helper running kept that PID alive,
   skipping SIGKILL waited 20 s for the watchdog, a 100 ms deadline saw no VM, an idle guest failed the CPU check,
   and `vm.swift` edits stopping the VM at 4 s or 5 s while the helper lived on failed the listing check (the
