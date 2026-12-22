@@ -35,8 +35,11 @@ fails with exit 1 before any stdout. Unprintable characters in names are escaped
 workflow candidates: 2 in .github/workflows
 wsr.toml: present
 validation: none; workflow and config contents are not read, nothing is bootstrapped
-execution: unavailable (not implemented yet)
+execution: experimental; wsr run FILE --job ID runs one job in a VM
 ```
+
+Without the VM helper, or off Apple silicon macOS, the last line is `execution: unavailable; needs an Apple silicon macOS
+build with the VM helper`. It reflects only this build and does not touch the guest cache or network.
 
 The count uses the same discovery as `wsr list`, and its errors fail identically but are
 prefixed `wsr status:`. `wsr.toml` is `present` only as a regular file and `missing` when absent;
@@ -198,7 +201,9 @@ and verifies the archives and derived files. It stores the kernel and base image
 WSR appends only the selected job's scripts in step order to the verified image, which stays out of the persistent cache
 and is staged with the kernel and VM helper in a private temporary directory; cleanup is best effort. Before booting it in a
 disposable VM, WSR warns on stderr that execution is experimental, isolation is unproven and the guest is BusyBox on a pinned
-kernel, not GitHub's Ubuntu image; if that warning cannot be written (other than to a closed pipe), no VM starts.
+kernel, not GitHub's Ubuntu image. If the workflow file exceeds GitHub's 500 KB limit, the size warning described
+for `inspect` follows it, once, before the VM starts. If either warning cannot be written (other than to a closed
+pipe), no VM starts and `wsr` exits 1.
 Step stdout and stderr pass through byte for byte in step order; WSR's own messages, prefixed `warning: wsr run:`
 or `error: wsr run:`, go only to stderr. A failing step stops the job, stderr names the 1-based step and its code, and `wsr` exits 1.
 A timeout (`timeout-minutes`, otherwise 5 minutes, but the VM helper stops every job after 20 s), a helper failure or unusable

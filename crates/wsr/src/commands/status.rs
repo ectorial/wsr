@@ -17,10 +17,18 @@ pub fn run() -> anyhow::Result<()> {
         Ok(meta) if !meta.is_file() => anyhow::bail!("wsr status: {CONFIG}: not a regular file"),
         Ok(_) => "present",
     };
+    // Reads only this build's embedded helper: no guest cache, no network.
+    let execution = if cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && wsr_sandbox::vm_helper().is_some()
+    {
+        "experimental; wsr run FILE --job ID runs one job in a VM"
+    } else {
+        "unavailable; needs an Apple silicon macOS build with the VM helper"
+    };
     let report = format!(
         "workflow candidates: {count} in {WORKFLOWS}\n{CONFIG}: {config}\n\
          validation: none; workflow and config contents are not read, nothing is bootstrapped\n\
-         execution: unavailable (not implemented yet)\n"
+         execution: {execution}\n"
     );
     let mut stdout = std::io::stdout().lock();
     match stdout

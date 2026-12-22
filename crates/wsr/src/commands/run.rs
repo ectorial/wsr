@@ -210,17 +210,23 @@ fn stage_job(
     helper: &[u8],
     count: usize,
     deadline: Duration,
+    warning: &str,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> anyhow::Result<String> {
     let files = wsr_sandbox::BootFiles::stage(&guest.kernel, &guest.base_image, helper)
         .map_err(|error| anyhow::anyhow!("wsr run: staging guest boot files failed: {error}"))?;
     // WSR's own text goes only to stderr. No VM starts unwarned, unless stderr is a closed pipe.
-    match err.write_all(NOTICE.as_bytes()) {
-        Err(e) if e.kind() != ErrorKind::BrokenPipe => {
-            anyhow::bail!("wsr run: writing the experimental-execution warning failed: {e}")
+    for (text, what) in [
+        (NOTICE, "experimental-execution"),
+        (warning, "workflow size"),
+    ] {
+        match err.write_all(text.as_bytes()) {
+            Err(e) if e.kind() != ErrorKind::BrokenPipe => {
+                anyhow::bail!("wsr run: writing the {what} warning failed: {e}")
+            }
+            _ => {}
         }
-        _ => {}
     }
     let steps = std::num::NonZeroUsize::new(count)
         .ok_or_else(|| anyhow::anyhow!("wsr run: missing job scripts"))?;
@@ -294,7 +300,7 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
             && matches!(args.format, OutputFormat::Human),
         "wsr run: guest setup does not support --event, --verbose, --yes or --format gha"
     );
-    super::inspect::report(file, "run", true, None, |summary, raw| {
+    super::inspect::report(file, "run", true, None, false, |summary, raw| {
         let job = summary
             .jobs
             .iter()
@@ -325,7 +331,9 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
             cfg!(all(target_os = "macos", target_arch = "aarch64")),
             "wsr run: guest setup requires macOS on Apple silicon"
         );
-        setup_job(&scripts, wsr_sandbox::vm_helper(), deadline, || {
+        let helper = wsr_sandbox::vm_helper();
+        let warning = super::inspect::size_warning(file, "run", raw.len());
+        setup_job(&scripts, helper, deadline, &warning, || {
             let home = std::env::var_os("HOME")
                 .map(std::path::PathBuf::from)
                 .filter(|home| home.is_absolute())
@@ -343,6 +351,7 @@ fn setup_job(
     scripts: &[String],
     helper: Option<&[u8]>,
     deadline: Duration,
+    warning: &str,
     prepare: impl FnOnce() -> anyhow::Result<wsr_sandbox::PreparedGuest>,
 ) -> anyhow::Result<String> {
     let helper = helper.ok_or_else(|| {
@@ -353,11 +362,11 @@ fn setup_job(
     #[cfg(unix)]
     {
         let (out, err) = (&mut std::io::stdout().lock(), &mut std::io::stderr().lock());
-        stage_job(&guest, helper, count, deadline, out, err)
+        stage_job(&guest, helper, count, deadline, warning, out, err)
     }
     #[cfg(not(unix))]
     {
-        let _ = (helper, count, deadline);
+        let _ = (helper, count, deadline, warning);
         unreachable!("guest setup requires macOS on Apple silicon")
     }
 }
@@ -392,7 +401,7 @@ pub fn run(args: RunArgs) -> anyhow::Result<()> {
     }
     let redact = args.check_action_pins || args.check_docker_pins || args.check_shells;
     let pin = args.source_sha256.as_deref();
-    super::inspect::report(file, "run", redact, pin, |mut summary, raw| {
+    super::inspect::report(file, "run", redact, pin, true, |mut summary, raw| {
         let fail = |error: anyhow::Error| {
             anyhow::anyhow!(super::inspect::escape_unprintable(&format!(
                 "wsr run: {}: {error}",
@@ -907,6 +916,25 @@ impl<const FULL: bool> Write for Fails<FULL> {
     }
 }
 
+/// Takes its first write (the notice), then fails with a full disk.
+#[cfg(all(test, unix))]
+#[derive(Default)]
+struct FullAfterNotice(usize);
+
+#[cfg(all(test, unix))]
+impl Write for FullAfterNotice {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 += 1;
+        match self.0 {
+            1 => Ok(buf.len()),
+            _ => Err(ErrorKind::StorageFull.into()),
+        }
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Runs a two-step job through `stage_job` with a `/bin/sh` stand-in helper that copies `res`,
 /// staged as the kernel, to its result file and then runs `sh`.
 #[cfg(all(test, unix))]
@@ -914,6 +942,17 @@ fn fake_job<O: Write + Default, E: Write + Default>(
     res: &[u8],
     sh: &str,
     ms: u64,
+) -> (O, E, Result<String, String>) {
+    fake_job_warned(res, sh, ms, "")
+}
+
+/// As `fake_job`, for a workflow whose size warning is `warning`.
+#[cfg(all(test, unix))]
+fn fake_job_warned<O: Write + Default, E: Write + Default>(
+    res: &[u8],
+    sh: &str,
+    ms: u64,
+    warning: &str,
 ) -> (O, E, Result<String, String>) {
     let helper = format!("#!/bin/sh\ncat \"$1\" > \"$3/result.bin\"\n{sh}\n");
     let guest = wsr_sandbox::PreparedGuest {
@@ -928,7 +967,8 @@ fn fake_job<O: Write + Default, E: Write + Default>(
     for _ in 0..100 {
         let (mut out, mut err) = (O::default(), E::default());
         let deadline = Duration::from_millis(ms);
-        match stage_job(&guest, helper.as_bytes(), 2, deadline, &mut out, &mut err) {
+        let helper = helper.as_bytes();
+        match stage_job(&guest, helper, 2, deadline, warning, &mut out, &mut err) {
             Err(e) if busy(&e) => {}
             result => return (out, err, result.map_err(|e| e.to_string())),
         }
@@ -1014,10 +1054,39 @@ fn an_unwritable_notice_refuses_before_boot() {
     assert!(!ran.exists(), "the helper ran");
 }
 
+#[cfg(unix)]
+#[test]
+fn the_size_warning_is_written_once_before_the_job_starts() {
+    let pass = [frame(0, b"one\n", b"warn\n"), frame(0, b"two", b"")].concat();
+    let warning = "warning: wsr run: big.yml: too big\n";
+    let (out, err, result) = fake_job_warned::<Vec<u8>, Vec<u8>>(&pass, "", 10_000, warning);
+    assert_eq!((out, result), (b"one\ntwo".to_vec(), Ok(String::new())));
+    assert_eq!(err, [NOTICE, warning, "warn\n"].concat().into_bytes());
+    // A closed pipe may lose it; the job still runs.
+    let closed = fake_job_warned::<Fails<false>, Fails<false>>(&pass, "", 10_000, warning);
+    assert_eq!(closed.2, Ok(String::new()));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unwritable_size_warning_refuses_before_boot() {
+    let dir = tempfile::tempdir().unwrap();
+    let ran = dir.path().join("ran");
+    let helper = format!("touch '{}'", ran.display());
+    let pass = [frame(0, b"one\n", b""), frame(0, b"two", b"")].concat();
+    let (out, _, result) =
+        fake_job_warned::<Vec<u8>, FullAfterNotice>(&pass, &helper, 10_000, "warning\n");
+    let error = result.unwrap_err();
+    let refused = "wsr run: writing the workflow size warning failed: ";
+    assert!(error.starts_with(refused), "{error}");
+    assert!(out.is_empty());
+    assert!(!ran.exists(), "the helper ran");
+}
+
 #[test]
 fn missing_helper_refuses_before_guest_preparation() {
     let mut prepared = false;
-    let error = setup_job(&["true".to_owned()], None, Duration::MAX, || {
+    let error = setup_job(&["true".to_owned()], None, Duration::MAX, "", || {
         prepared = true;
         anyhow::bail!("cache or network touched")
     })

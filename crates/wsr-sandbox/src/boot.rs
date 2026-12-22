@@ -60,8 +60,9 @@ impl BootFiles {
     /// Reaping after SIGKILL and reading the result file have no time bound. The helper's
     /// descendants are not killed. On one Apple M4 Max (December 22, 2026) the opt-in
     /// `tests/vm_boot.rs` observed the launchd-started VM service in the last `ps` listing before a
-    /// deadline kill (begun under 1 s earlier) and gone within 5 s after it; its CPU time suggests the guest was in its
-    /// looping step. Other hosts and other moments of a kill are untested.
+    /// deadline kill (begun under 1 s earlier) and gone within 5 s of this call's return; a VM that
+    /// stopped by itself in the final sampling interval would look the same. Its CPU time suggests the
+    /// guest was in its looping step. Other hosts and other moments of a kill are untested.
     ///
     /// Call this once per staged [`BootFiles`]: a second call fails because the output directory already
     /// exists, even after a failed or timed-out run. Stage again to retry.

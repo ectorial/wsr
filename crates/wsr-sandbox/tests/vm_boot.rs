@@ -136,6 +136,12 @@ fn sole_service_exits(run: &Run) -> (u32, f64, Instant) {
         );
         thread::sleep(Duration::from_millis(50));
     }
+    // A late poll may first see the service gone after the bound; the loop's check alone would miss it.
+    let gone = run.returned.elapsed();
+    assert!(
+        gone < Duration::from_secs(5),
+        "VM service {pid} gone after {gone:?}"
+    );
     (pid, cpu, at)
 }
 

@@ -17,6 +17,9 @@ for delivery gates.
 
 ## Present in the current checkout
 
+Dated entries below that end with "`wsr run` still does not execute jobs" describe the state on their dates.
+Since #190 (December 22, 2026), `wsr run FILE --job ID` runs one job on Apple silicon builds that embed the helper.
+
 - [x] Inspection host-boundary hardening: diagnostics escape control and Unicode format (bidi, zero-width) characters before reaching stderr,
   only regular files are read (symlinks followed; FIFOs, devices and directories exit 1), and a closed
   stdout pipe ends quietly instead of panicking. See [CLI contract](../cli/README.md#static-workflow-inspection).
@@ -441,7 +444,8 @@ for delivery gates.
   runs): a two-step job stops with exact frames, including `Linux aarch64`, in under 1 s. A 6 s deadline on a
   looping step returns a timeout within 8 s. Exactly one new VM service PID (matched by executable name)
   appeared, was in the last listing that finished before the helper's return (begun 0.09 to 0.35 s earlier;
-  under 1 s required) and was gone within 5 s after it. Its CPU time of at least 3 s, against about 0.3 s for an
+  under 1 s required) and was gone within 5 s of the helper call's return (a VM that stopped by itself in the
+  final sampling interval would look the same). Its CPU time of at least 3 s, against about 0.3 s for an
   idle guest, is the only sign the guest was in the loop. Red: leaving the helper running kept that PID alive,
   skipping SIGKILL waited 20 s for the watchdog, a 100 ms deadline saw no VM, an idle guest failed the CPU check,
   and `vm.swift` edits stopping the VM at 4 s or 5 s while the helper lived on failed the listing check (the
