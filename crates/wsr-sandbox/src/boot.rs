@@ -22,7 +22,7 @@ pub enum HelperOutcome {
     TimedOut,
 }
 
-/// Private boot paths for one job. Dropping the guard removes the directory and both files
+/// Private boot paths for one job. Dropping the guard removes the directory and all three files
 /// on a best-effort basis. A killed process may leave scripts on disk.
 pub struct BootFiles(TempDir);
 
@@ -57,8 +57,11 @@ impl BootFiles {
     /// empty environment, stdin closed, stdout discarded and stderr inherited. Results are read only
     /// after exit 0; a missing or oversized result file is an error, never success. As in
     /// [`crate::supervise_helper`], an exit first observed at or after the deadline is a timeout.
-    /// Reaping after SIGKILL and reading the result file have no time bound. Not tested: whether
-    /// killing the helper stops its VM, and the helper's descendants are not killed.
+    /// Reaping after SIGKILL and reading the result file have no time bound. The helper's
+    /// descendants are not killed. On one Apple M4 Max (December 22, 2026) the opt-in
+    /// `tests/vm_boot.rs` observed the launchd-started VM service in the last `ps` listing before a
+    /// deadline kill (begun under 1 s earlier) and gone within 5 s after it; its CPU time suggests the guest was in its
+    /// looping step. Other hosts and other moments of a kill are untested.
     ///
     /// Call this once per staged [`BootFiles`]: a second call fails because the output directory already
     /// exists, even after a failed or timed-out run. Stage again to retry.
@@ -221,6 +224,13 @@ cat "$1" "$2" >> "$3/result.bin""#;
         );
         let error = run_fake(&over, deadline).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn result_bound_is_the_helpers() {
+        assert_eq!(MAX_RESULT_BYTES, 1_048_589);
+        let swift = include_str!("../helper/vm.swift");
+        assert!(swift.contains("let result = Capture(limit: 13 + (1 << 20))"));
     }
 
     #[test]

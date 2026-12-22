@@ -7,7 +7,7 @@ Per-step grants still apply, except for the temporary exception in
 first execution through `wsr run`. [D-038](../context/decisions.md#d-038--versioned-ubuntu-runner-images)
 defines the subsequent move from the BusyBox fixture to Ubuntu runner images.
 
-Today only the developer smoke below boots a guest, on ARM64 macOS. `wsr`
+Today only the developer smoke below and an opt-in `wsr-sandbox` test boot a guest, on ARM64 macOS. `wsr`
 itself has no execution backend, and nothing here is isolation evidence yet.
 
 ```mermaid
@@ -19,16 +19,16 @@ flowchart LR
 
 ## Current scaffold
 
-[wsr-sandbox](../../crates/wsr-sandbox/src/lib.rs) and
-[wsr-wasix](../../crates/wsr-wasix/src/lib.rs) contain documentation only.
+[wsr-wasix](../../crates/wsr-wasix/src/lib.rs) contains documentation only, and
+[wsr-sandbox](../../crates/wsr-sandbox/src/lib.rs) has only the guest pieces below.
 There is no implemented component runtime or isolated shell executor. The legacy tier names do
 not choose Wasmtime, Wasmer, WASIX, a WASI version, or a measured startup time.
 
 `wsr-sandbox` has a pure function, `append_job_scripts`, which appends a cpio `newc` archive of a job's
 ordered scripts (1 to 8, at most 1 MiB in total) to a prepared initramfs held in memory, as
 `script.1` to `script.8`, mode 0444 and root-owned, after zero padding to a multiple of 4 bytes. Invalid
-jobs are refused with the image unchanged. It executes nothing, nothing calls it yet, `wsr run` still does
-not execute jobs, and it is not isolation evidence.
+jobs are refused with the image unchanged. It executes nothing. `wsr run` calls it before staging but still
+does not execute jobs, and it is not isolation evidence.
 
 `wsr-sandbox` also carries the guest's prebuilt PID 1: `guest_init` returns a stripped static ARM64 build of
 [init.c](../../tools/guest-smoke/init.c), pinned by `GUEST_INIT_SHA256`, whose rustdoc gives the rebuild
@@ -53,8 +53,8 @@ execute jobs, and it is not isolation evidence.
 memory and within a limit per member and in total. It reads through the end marker and refuses pax and GNU extensions,
 name prefixes and base-256 sizes rather than guess. A manual run on December 20, 2026, fed by `zstd` and `gzip`,
 returned the pinned Kata 4.4.0 kernel digest (an 18,883,072-byte member, 103,440,384 bytes read through the end marker)
-and the same Alpine busybox and loader bytes as `tar`, and refused limits one byte lower. No automated test covers the
-real archives. The function does not decompress or download. `wsr run` still executes no jobs, and it is
+and the same Alpine busybox and loader bytes as `tar`, and refused limits one byte lower. Only the opt-in VM boot test below reads the real Alpine archive;
+no automated test reads the real Kata archive. The function does not decompress or download. `wsr run` still executes no jobs, and it is
 not isolation evidence.
 
 `read_tar_gz_members` does the same for a gzip archive held in memory. It decompresses to the end of the gzip stream
@@ -63,8 +63,8 @@ executes no jobs, and it is not isolation evidence.
 
 `base_image_from_archive` joins these: it loads a local copy of the pinned Alpine 3.25.1 archive, builds `base_image`
 from its busybox and loader, and returns the image only if its SHA-256 is `BASE_IMAGE_SHA256`. A manual run on the
-real archive on December 20, 2026 gave that image; automated tests use a small synthetic archive. It downloads
-nothing.
+real archive on December 20, 2026 gave that image; ordinary tests use a small synthetic archive, and only the
+opt-in VM boot test builds it from the real one. It downloads nothing.
 
 `kernel_from_archive` does the same for the kernel in a local copy of the pinned Kata 4.4.0 archive, and returns it only
 if its SHA-256 is `KERNEL_SHA256`. The `ruzstd` decoder neither compares the zstd checksum nor refuses data after the
@@ -98,12 +98,17 @@ uses the same files. Without `swiftc`, or unless host and target are both Apple 
 is embedded and `wsr run` refuses setup after admission and host checks, before the guest cache or any download.
 The CLI stops before invoking the helper.
 `supervise_helper` will bound the helper's lifetime: a status first seen at or after its deadline is
-reported as none, and a running helper is killed and reaped. A failed kill returns an error instead. Whether killing the helper also stops the VM has not been tested.
+reported as none, and a running helper is killed and reaped. A failed kill returns an error instead.
 `BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT job N` with an empty environment
 under that deadline and returns the raw, untrusted `result.bin` only after exit 0. A missing file or one over
 the helper's 13 + 1 MiB bound is an error; other exits and timeouts carry no results. An exit first seen at or
 after the deadline is a timeout; reaping after SIGKILL and reading the file have no time bound. The helper refuses
 an unreadable kernel or initramfs before configuring a VM. `wsr run` does not call it yet.
+The opt-in `crates/wsr-sandbox/tests/vm_boot.rs` (`cargo test -p wsr-sandbox --test vm_boot -- --ignored`,
+after `run.sh prepare`) boots the pinned guest through `run_helper`. On one Apple M4 Max (December 22, 2026)
+a two-step job returned its exact frames. For a deadline kill, the test observed the VM service, which launchd
+starts, in the last `ps` listing before the kill (begun under 1 s earlier) and gone within 5 s after it. That the guest was then in its looping
+step is inferred from the service's CPU time. Other hosts and kills at other moments, such as during boot, are untested.
 
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over
