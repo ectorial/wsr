@@ -143,7 +143,7 @@ thread_local! {
     static SCRIPTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     // Decoded `needs` charge units left for the workflow (`needs::charge`), separate from scripts.
     static NEEDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    // Decoded `env` and `with` mapping charge units left for the workflow (`step_inputs::decode`).
+    // Decoded `env`, `with` and `secrets` mapping charge units left for the workflow (`step_inputs::decode`).
     static INPUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 

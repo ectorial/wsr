@@ -225,12 +225,13 @@ fn inspect_accepts_small_aliased_and_large_literal_run_scripts() {
     }
 }
 
-// Step `env` and `with` values repeated through aliases share one bound, without echoing them.
+// `env`, `with` and `secrets` values repeated through aliases share one bound, without echoing them.
 #[test]
 fn inspect_rejects_alias_amplified_env_and_with_without_echo() {
     let big = format!("s3cret-{}", "x".repeat(10_000));
     let half = format!("s3cret-{}", "x".repeat(6_000));
     let jobs: String = (0..10).map(|i| format!("  j{i}: *j\n")).collect();
+    let job = |body: String| format!("jobs:\n  a: &j\n    {body}\n{jobs}");
     let step = |inputs: String, copies: usize| {
         let aliases = "\n      - *s".repeat(copies);
         format!(
@@ -247,10 +248,34 @@ fn inspect_rejects_alias_amplified_env_and_with_without_echo() {
             "jobs.a.steps[3].with",
         ),
         (
-            format!(
-                "jobs:\n  a: &j\n    runs-on: linux\n    env: {{K: '{big}'}}\n    steps:\n      - run: echo\n{jobs}"
-            ),
+            job(format!(
+                "runs-on: linux\n    env: {{K: '{big}'}}\n    steps:\n      - run: echo"
+            )),
             ".env",
+        ),
+        (
+            job(format!(
+                "runs-on: linux\n    container: {{image: x, env: {{K: '{big}'}}}}\n    steps:\n      - run: echo"
+            )),
+            ".container.env",
+        ),
+        (
+            job(format!(
+                "uses: ./.github/workflows/c.yml\n    with: {{K: '{big}'}}"
+            )),
+            ".with",
+        ),
+        (
+            job(format!(
+                "uses: ./.github/workflows/c.yml\n    secrets: {{K: '{big}'}}"
+            )),
+            ".secrets",
+        ),
+        (
+            format!(
+                "env: &e {{K: '{big}'}}\njobs:\n  j0: {{runs-on: linux, env: *e, steps: [{{run: echo}}]}}\n  j1: {{runs-on: linux, env: *e, steps: [{{run: echo}}]}}\n"
+            ),
+            "jobs.j1.env",
         ),
         (
             step(format!("env: {{K: '{half}'}}, with: {{K: '{half}'}}"), 2),
@@ -264,7 +289,7 @@ fn inspect_rejects_alias_amplified_env_and_with_without_echo() {
         assert!(output.stdout.is_empty());
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(
-            stderr.contains(&format!("{route}: env and with values expand beyond twice the workflow source size through YAML aliases; not inspected yet")),
+            stderr.contains(&format!("{route}: env, with and secrets values expand beyond twice the workflow source size through YAML aliases; not inspected yet")),
             "{stderr}"
         );
         assert!(

@@ -1,8 +1,8 @@
 ## [Unreleased]
 
-### Bound repeated environment and action inputs
+### Bound repeated environment, input and secret values
 
-- `wsr inspect` now refuses a workflow whose `env` and `with` values, repeated through YAML aliases,
+- `wsr inspect` now refuses a workflow whose `env`, `with` and `secrets` values, repeated through YAML aliases,
   together exceed twice the workflow file size, instead of printing them all. Ordinary workflows
   are unaffected. This limits printed values, not the YAML parser's memory use, and aliased `outputs`,
   `if` and `name` text is still unbounded.
