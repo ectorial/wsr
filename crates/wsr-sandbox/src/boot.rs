@@ -59,6 +59,9 @@ impl BootFiles {
     /// [`crate::supervise_helper`], an exit first observed at or after the deadline is a timeout.
     /// Reaping after SIGKILL and reading the result file have no time bound. Not tested: whether
     /// killing the helper stops its VM, and the helper's descendants are not killed.
+    ///
+    /// Call this once per staged [`BootFiles`]: a second call fails because the output directory already
+    /// exists, even after a failed or timed-out run. Stage again to retry.
     pub fn run_helper(&self, steps: NonZeroUsize, deadline: Duration) -> io::Result<HelperOutcome> {
         let out = self.0.path().join("out");
         fs::create_dir(&out)?;
