@@ -1,0 +1,23 @@
+name: "Example VM fail"
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  steps:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: "Write to both streams"
+        shell: sh
+        run: |
+          echo first step stdout
+          echo first step stderr >&2
+      - name: "Fail on purpose"
+        shell: sh
+        run: |
+          echo before exit
+          exit 7
+      - name: "Must not run"
+        shell: sh
+        run: |
+          echo unreachable third step

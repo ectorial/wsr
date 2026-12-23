@@ -1,0 +1,19 @@
+name: "Example VM pass"
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  steps:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: "Write to both streams"
+        shell: sh
+        run: |
+          echo first step stdout
+          echo first step stderr >&2
+      - name: "Finish"
+        shell: sh
+        run: |
+          true
+          echo second step stdout

@@ -75,6 +75,8 @@ its failure correctly. Conversely, a workload passing does not prove that WSR en
 .github/workflows/
   example-shell.yml                 # Manual shell pass/failure reference
   example-python.yml                # Manual Python pass/failure reference
+  example-vm-pass.yml               # Passing job for both GitHub and wsr run
+  example-vm-fail.yml               # Failing job for both GitHub and wsr run
   example-job-outputs.yml            # Future example, added with that feature
   validate-wsr.yml                   # Future host-driven suite orchestration
 examples/

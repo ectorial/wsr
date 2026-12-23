@@ -9,11 +9,16 @@ same files. No copied local-only workflow or catalog registration is required.
 | --- | --- | --- |
 | [example-shell.yml](../.github/workflows/example-shell.yml) | One shell step with controlled pass/failure; no checkout or setup actions | `cargo test -p wsr-gha --test workflow_examples --locked` |
 | [example-python.yml](../.github/workflows/example-python.yml) | Checkout, Python setup, and a controlled unittest pass/failure | `cargo test -p wsr --test corpus --locked`; [Python guide](python-basic/README.md) |
+| [example-vm-pass.yml](../.github/workflows/example-vm-pass.yml) | Two shell steps that pass, on `ubuntu-24.04-arm` | `cargo test -p wsr --test vm_examples -- --ignored` (Apple silicon; boots a real VM) |
+| [example-vm-fail.yml](../.github/workflows/example-vm-fail.yml) | The second of three shell steps exits 7, so the third must not run | Same as above |
 
-Both accept `mode=pass` or `mode=fail`. A native fail-mode run must conclude failed
+The VM examples take no inputs and use only what `wsr run FILE --job steps` supports, so the same
+unchanged files run on GitHub and in WSR.
+
+The first two accept `mode=pass` or `mode=fail`. A native fail-mode run must conclude failed
 because of the controlled workload error, not setup problems. The shell failure
 prints `controlled WSR shell failure` and exits 1; pass prints
-`WSR shell example passed` and exits 0. Neither workflow publishes, deploys or needs secrets.
+`WSR shell example passed` and exits 0. No example publishes, deploys or needs secrets.
 
 On GitHub, open Actions, select the example workflow and use **Run workflow** with
 the desired mode. Record the revision, inputs and run link in

@@ -41,8 +41,37 @@ const SHELL: &str = "Job: shell
       WSR_EXAMPLE_MODE: \"${{ inputs.mode }}\" (unevaluated)
 ";
 
-// Golden table: (file, workflow name, run-name prefix, job report).
-const CASES: [(&str, &str, &str, &str); 2] = [
+const VM_PASS: &str = "Workflow: Example VM pass
+Inspection only; execution compatibility is not assessed.
+Trigger: workflow_dispatch (not evaluated)
+Permissions: {} (requested; not granted)
+Job: steps
+  Runner: ubuntu-24.04-arm
+  Timeout minutes: 5 (not applied)
+  Step 1: run (Write to both streams)
+    Shell: sh (not selected)
+  Step 2: run (Finish)
+    Shell: sh (not selected)
+";
+
+const VM_FAIL: &str = "Workflow: Example VM fail
+Inspection only; execution compatibility is not assessed.
+Trigger: workflow_dispatch (not evaluated)
+Permissions: {} (requested; not granted)
+Job: steps
+  Runner: ubuntu-24.04-arm
+  Timeout minutes: 5 (not applied)
+  Step 1: run (Write to both streams)
+    Shell: sh (not selected)
+  Step 2: run (Fail on purpose)
+    Shell: sh (not selected)
+  Step 3: run (Must not run)
+    Shell: sh (not selected)
+";
+
+// Golden table: (file, workflow name, run-name prefix, job report). An empty prefix means no
+// `mode` input or run name; the last field is then the whole report.
+const CASES: [(&str, &str, &str, &str); 4] = [
     (
         "example-python.yml",
         "Example Python reference",
@@ -55,6 +84,8 @@ const CASES: [(&str, &str, &str, &str); 2] = [
         "Shell reference",
         SHELL,
     ),
+    ("example-vm-fail.yml", "Example VM fail", "", VM_FAIL),
+    ("example-vm-pass.yml", "Example VM pass", "", VM_PASS),
 ];
 
 fn workflows() -> PathBuf {
@@ -121,9 +152,13 @@ fn snapshot(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 #[test]
 fn dogfood_examples_inspect_with_expected_output_and_execute_nothing() {
     for (name, title, run_name, job) in CASES {
-        let expected = format!(
-            "Workflow: {title}\nRun name: {run_name} — ${{{{ inputs.mode }}}} (unevaluated; expression syntax not validated)\n{HEAD}{job}"
-        );
+        let expected = if run_name.is_empty() {
+            job.to_owned()
+        } else {
+            format!(
+                "Workflow: {title}\nRun name: {run_name} — ${{{{ inputs.mode }}}} (unevaluated; expression syntax not validated)\n{HEAD}{job}"
+            )
+        };
         let source = fs::read(example(name)).unwrap();
 
         // A copy beside sentinels. On Unix, every PATH command is replaced by one that leaves a
