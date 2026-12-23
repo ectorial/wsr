@@ -17,8 +17,10 @@ for delivery gates.
 
 ## Present in the current checkout
 
-Dated entries below that end with "`wsr run` still does not execute jobs" describe the state on their dates.
+Dated entries below that say `wsr run` does not execute jobs describe the state on their dates.
 Since #190 (December 22, 2026), `wsr run FILE --job ID` runs one job on Apple silicon builds that embed the helper.
+On December 23, 2026, one passing and one failing workflow gave the same results in `wsr run` and on GitHub; see
+[the comparison](../../tests/reference-runs.md#github-and-wsr-run-comparison--december-23-2026). Nothing broader is claimed.
 
 - [x] Inspection host-boundary hardening: diagnostics escape control and Unicode format (bidi, zero-width) characters before reaching stderr,
   only regular files are read (symlinks followed; FIFOs, devices and directories exit 1), and a closed
