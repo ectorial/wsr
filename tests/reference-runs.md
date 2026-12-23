@@ -37,3 +37,31 @@ and validates both native outcomes locally. Its manual-trigger guard also reject
 additional automatic triggers. The fail-mode GitHub conclusion is intentional;
 ordinary Cargo tests assert that failure and stay green. These runs and tests do
 not implement or establish GHA-to-IR translation, WSR execution, or isolation.
+
+## GitHub and `wsr run` comparison — December 23, 2026
+
+The same two unchanged files ran at source revision `9be41724bf7d3ad0446123404128e16e65ffa486` (PR #192)
+on GitHub, by manual dispatch, and in WSR with `wsr run FILE --job steps`.
+
+- **GitHub:** hosted runner image `ubuntu-24.04-arm` version 20261213.212.1, shell `/usr/bin/sh -e`.
+- **WSR:** a debug build of that revision on one Apple silicon Mac; the guest is BusyBox on a pinned kernel.
+
+| | [example-vm-pass.yml](../.github/workflows/example-vm-pass.yml) | [example-vm-fail.yml](../.github/workflows/example-vm-fail.yml) |
+| --- | --- | --- |
+| GitHub run | [Success](https://github.com/ectorial/wsr/actions/runs/51410914758) | [Failure, as intended](https://github.com/ectorial/wsr/actions/runs/51410921382) |
+| Job result | GitHub: success. WSR: exit 0 | GitHub: failure. WSR: exit 1 |
+| Failing step and code | None | Both: step 2, exit code 7 |
+| Steps that ran | Both: 1 and 2 | Both: 1 and 2. GitHub marks step 3 skipped; WSR does not mention it |
+| Step output | Both: `first step stdout`, `first step stderr`, `second step stdout` | Both: `first step stdout`, `first step stderr`, `before exit` |
+
+No mismatch was found in these fields. Three differences are expected:
+
+- GitHub logs both streams together and showed step 1's stderr line before its stdout line. WSR keeps the
+  streams apart, so their relative order was not compared.
+- GitHub numbers its own "Set up job" step 1, so its step 3 is the workflow's step 2.
+- `wsr` exits 1 for any failing step and names the step's own code on stderr.
+
+To repeat the WSR half on Apple silicon, run `cargo test -p wsr --test vm_examples -- --ignored`.
+
+This covers two jobs of simple `echo`, `true` and `exit` commands. It does not establish general GitHub
+compatibility, matching tools or timing, or isolation. EXE-001 and EXE-002 remain planned.

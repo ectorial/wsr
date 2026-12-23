@@ -13,15 +13,16 @@ same files. No copied local-only workflow or catalog registration is required.
 | [example-vm-fail.yml](../.github/workflows/example-vm-fail.yml) | The second of three shell steps exits 7, so the third must not run | Same as above |
 
 The VM examples take no inputs and use only what `wsr run FILE --job steps` supports, so the same
-unchanged files run on GitHub and in WSR.
+unchanged files run on GitHub and in WSR. See
+[the comparison](../tests/reference-runs.md#github-and-wsr-run-comparison--december-23-2026).
 
 The first two accept `mode=pass` or `mode=fail`. A native fail-mode run must conclude failed
 because of the controlled workload error, not setup problems. The shell failure
 prints `controlled WSR shell failure` and exits 1; pass prints
 `WSR shell example passed` and exits 0. No example publishes, deploys or needs secrets.
 
-On GitHub, open Actions, select the example workflow and use **Run workflow** with
-the desired mode. Record the revision, inputs and run link in
+On GitHub, open Actions, select the example workflow and use **Run workflow**,
+choosing a mode for the first two. Record the revision, inputs and run link in
 [reference-runs.md](../tests/reference-runs.md) when using a run as evidence.
 
 The Rust workflow guard checks every `example-*.yml`/`example-*.yaml` file for manual-only

@@ -317,7 +317,7 @@ test's unknown step key moved from `with` to `bogus`. Values are never bound, pa
 ## Dogfood inspection acceptance (backlog B-6)
 
 `crates/wsr/tests/dogfood.rs` asserts complete stdout, empty stderr and exit 0 for the real
-`example-python.yml` and `example-shell.yml`, via the real path and a copy beside a `wsr.toml`
+`example-python.yml`, `example-shell.yml` and both `example-vm-*.yml`, via the real path and a copy beside a `wsr.toml`
 sentinel, with `PATH` replaced by marker-writing `sh`/`bash`/`python`/`python3`/`git`/`pwsh`; no marker,
 unchanged directory and unchanged sources. No red on current main; observed red on pre-B-5 `85a1c30`
 (``unknown field `with` ``). Translation-only: not WSR execution, isolation or GHA compatibility.

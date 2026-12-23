@@ -40,8 +40,8 @@ uncompressed `newc` archive to which `append_job_scripts` can append a job: `bin
 files, the `sh` link and `init`, all root-owned with zero timestamps in a fixed order. The same input gives
 the same bytes. It does not check its inputs, so the caller must verify their digests. The smoke still builds its own image with `cpio`. In a one-off manual
 check on one ARM64 Mac, not a repeatable test, the pinned kernel booted this image with the smoke workflow's
-scripts appended: `passing` ran both steps and `smoke` stopped at step 2 with exit 29. `wsr run` still
-executes no jobs, and this is not isolation evidence.
+scripts appended: `passing` ran both steps and `smoke` stopped at step 2 with exit 29.
+This is not isolation evidence.
 
 `read_pinned_file` in the same crate returns a file's bytes only if its SHA-256 equals a given 64-character
 lowercase pin and it has at most a given number of bytes. The final path component must be a regular file, not a
@@ -54,12 +54,12 @@ memory and within a limit per member and in total. It reads through the end mark
 name prefixes and base-256 sizes rather than guess. A manual run on December 20, 2026, fed by `zstd` and `gzip`,
 returned the pinned Kata 4.4.0 kernel digest (an 18,883,072-byte member, 103,440,384 bytes read through the end marker)
 and the same Alpine busybox and loader bytes as `tar`, and refused limits one byte lower. Only the opt-in VM boot test below reads the real Alpine archive;
-no automated test reads the real Kata archive. The function does not decompress or download. `wsr run` still executes no jobs, and it is
+no automated test reads the real Kata archive. The function does not decompress or download, and it is
 not isolation evidence.
 
 `read_tar_gz_members` does the same for a gzip archive held in memory. It decompresses to the end of the gzip stream
-within the total limit, so a truncated stream or a wrong checksum is refused. `wsr run` still
-executes no jobs, and it is not isolation evidence.
+within the total limit, so a truncated stream or a wrong checksum is refused.
+It is not isolation evidence.
 
 `base_image_from_archive` joins these: it loads a local copy of the pinned Alpine 3.25.1 archive, builds `base_image`
 from its busybox and loader, and returns the image only if its SHA-256 is `BASE_IMAGE_SHA256`. A manual run on the
@@ -78,8 +78,8 @@ still change the files, so a loader must check digests.
 
 `load_prepared_guest` returns the kernel and base image from such a directory only if both match `KERNEL_SHA256` and
 `BASE_IMAGE_SHA256`. `NotPrepared` means a file is absent; any other error names the damaged or unreadable file, also
-for a symbolic link or directory in its place. It never prepares or downloads. Nothing calls it, `wsr run` still
-executes no jobs, and it is not isolation evidence.
+for a symbolic link or directory in its place. It never prepares or downloads. No product code calls it, and it is
+not isolation evidence.
 
 `ensure_guest` checks each cached file and fetches only missing assets. It invokes `/usr/bin/curl` with
 an empty environment and configuration disabled, using fixed upstream HTTPS URLs, up to five redirects
@@ -201,8 +201,8 @@ commands (`true`, `false`, `exit N`, `echo TEXT`, ` >&2`) and check that they ar
 holds only `busybox` and `sh`, and the control `id` exits 127 as not found. The host's refusal of a missing or truncated frame, an extra frame, a trailing byte and a changed byte is
 tested only against a stand-in VM that returns a chosen stream, not a real guest. Steps share no workspace,
 environment or outputs, and background processes a step leaves are not stopped before the next step, which has
-the same uid. No other workflow, job or step can be chosen, and `wsr run` itself still executes nothing. This
-is a developer smoke on ARM64 macOS, not isolation evidence, Linux-host support or GitHub compatibility.
+the same uid. No other workflow, job or step can be chosen, and the harness calls `wsr run` only for
+previews, not to run jobs. This is a developer smoke on ARM64 macOS, not isolation evidence, Linux-host support or GitHub compatibility.
 
 The smoke needs `zig` (for `child.c`; `test.sh` needs exactly 0.17.1 to rebuild PID 1), a prior `cargo build --locked -p wsr` and, for preparation only, `curl` and `zstd`;
 scratch, caches, the kernel and the userland stay in `target/`.
