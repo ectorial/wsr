@@ -40,6 +40,18 @@ fn smoke_remaining_operational_subcommands_have_the_same_placeholder_contract() 
 }
 
 #[test]
+fn closed_stderr_keeps_the_failure_exit() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = Command::new(env!("CARGO_BIN_EXE_wsr"))
+        .arg("run")
+        .stderr(writer)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(1));
+}
+
+#[test]
 fn valid_options_and_nonexistent_paths_still_reach_placeholders() {
     let directory = tempfile::tempdir().unwrap();
     for (args, command) in [
@@ -1829,8 +1841,20 @@ fn list_rejects_non_utf8_workflow_names() {
     );
 }
 
-const STATUS_TAIL: &str = "validation: none; workflow and config contents are not read, \
-nothing is bootstrapped\nexecution: unavailable (not implemented yet)\n";
+/// The lines after `wsr.toml`; the execution line depends on whether this build embeds the VM helper.
+fn status_tail() -> String {
+    let execution = if cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && wsr_sandbox::vm_helper().is_some()
+    {
+        "experimental; wsr run FILE --job ID runs one job in a VM"
+    } else {
+        "unavailable; needs an Apple silicon macOS build with the VM helper"
+    };
+    format!(
+        "validation: none; workflow and config contents are not read, nothing is bootstrapped\n\
+         execution: {execution}\n"
+    )
+}
 
 #[test]
 fn status_counts_list_candidates_and_config_presence_without_reading_them() {
@@ -1841,7 +1865,10 @@ fn status_counts_list_candidates_and_config_presence_without_reading_them() {
     assert!(output.stderr.is_empty());
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        format!("workflow candidates: 0 in .github/workflows\nwsr.toml: missing\n{STATUS_TAIL}")
+        format!(
+            "workflow candidates: 0 in .github/workflows\nwsr.toml: missing\n{}",
+            status_tail()
+        )
     );
     for name in ["b.yml", "a.yaml", "notes.txt", "nested/c.yml"] {
         write_workflow(root, name);
@@ -1854,7 +1881,10 @@ fn status_counts_list_candidates_and_config_presence_without_reading_them() {
     assert!(output.stderr.is_empty());
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        format!("workflow candidates: 2 in .github/workflows\nwsr.toml: present\n{STATUS_TAIL}")
+        format!(
+            "workflow candidates: 2 in .github/workflows\nwsr.toml: present\n{}",
+            status_tail()
+        )
     );
     let mut after = BTreeMap::new();
     snapshot(root, root, &mut after);

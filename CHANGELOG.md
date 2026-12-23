@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Fix failure exit and size warning for `wsr run`
+
+- A failing `wsr` command now exits 1 when stderr is a closed pipe; it used to panic and exit 101.
+- `wsr run FILE --job ID` now writes the 500 KB workflow-size warning, once, before the VM starts, instead of
+  after the job. If that warning cannot be written (other than to a closed pipe, for example on a full disk),
+  no VM starts and the command exits 1. `wsr inspect` and `wsr run --dry-run` are unchanged.
+- `wsr status` now reports `execution: experimental; wsr run FILE --job ID runs one job in a VM` on Apple silicon
+  builds that embed the VM helper, and `execution: unavailable; needs an Apple silicon macOS build with the VM helper`
+  elsewhere. It used to say `unavailable (not implemented yet)` everywhere.
+
 ### Bound repeated environment, input and secret values
 
 - `wsr inspect` now refuses a workflow whose `env`, `with` and `secrets` values, repeated through YAML aliases,
@@ -43,25 +53,25 @@
   `descriptors` fixture plants a leaked high descriptor and checks that the child cannot see it.
 - A new `shell` mode runs a small fixed script with a real Linux `/bin/sh -e` in the guest and checks
   its exact output and exit code. `prepare` now also downloads a pinned Alpine userland for it, and
-  skips files it already has. `wsr run` still executes nothing.
+  skips files it already has. It is separate from `wsr run`.
 - A new `workflow` mode runs one fixed step of one committed workflow in the guest, using the script
   `wsr run --print-script` extracts, and checks its exact output and exit code. It accepts no other
-  workflow, job or step, and runs no whole job. `wsr run` still executes nothing.
+  workflow, job or step, and runs no whole job. It is separate from `wsr run`.
 - New `job` modes run every step of one fixed committed job in order in one guest boot, stop at the first
   failing step and check the exact results. Steps share no workspace, environment or outputs, and
-  processes a step leaves running are not stopped. `wsr run` still executes nothing.
+  processes a step leaves running are not stopped. They are separate from `wsr run`.
 
 ### Append job scripts to a guest image
 
 - `wsr_sandbox::append_job_scripts` appends 1 to 8 scripts, at most 1 MiB in total, to an in-memory
-  initramfs. After verification, `wsr run FILE --job ID` prepares the selected steps in order and
-  reports their count. It exits nonzero without saving the modified image or running the job.
+  initramfs. `wsr run FILE --job ID` appends the selected steps in order to the verified image,
+  which is not saved.
 
 ### Ship a pinned guest PID 1
 
 - `wsr_sandbox::guest_init` returns a prebuilt static ARM64 Linux PID 1, pinned by `GUEST_INIT_SHA256`. The
   guest smoke boots it instead of compiling its own, and refuses an altered or missing copy. It has no other
-  caller, and `wsr run` still executes no jobs.
+  caller.
 - The guest smoke now names the output bound when the limit kills the shell itself.
 
 ### Build the base guest image
@@ -111,13 +121,13 @@
 - `wsr_sandbox::BootFiles::run_helper` launches the staged helper for a job with an empty environment under
   that deadline. It returns the raw guest results only after the helper exits 0. A missing or oversized result
   file is an error, and other exits and timeouts carry no results. An exit first seen at or after the deadline
-  counts as a timeout. `wsr run` does not call it and still starts no VM.
+  counts as a timeout. `wsr run` calls it to run a job.
 - The VM helper now refuses an unreadable kernel or initramfs with exit 1 before configuring a VM.
 
 ### Decode a job's guest results
 
 - `wsr_shell::read_guest_job_results` decodes a job's back-to-back guest frames, at most 4096 bytes per
-  stream, stopping at the first nonzero exit. It has no caller, and `wsr run` still executes no jobs.
+  stream, stopping at the first nonzero exit. `wsr run` decodes a job's results with it.
 
 ### Plan literal steps for arm64 Linux runners
 

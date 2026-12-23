@@ -107,8 +107,10 @@ otherwise 5 minutes; the helper's own 20 s watchdog currently stops the VM first
 The opt-in `crates/wsr-sandbox/tests/vm_boot.rs` (`cargo test -p wsr-sandbox --test vm_boot -- --ignored`,
 after `run.sh prepare`) boots the pinned guest through `run_helper`. On one Apple M4 Max (December 22, 2026)
 a two-step job returned its exact frames. For a deadline kill, the test observed the VM service, which launchd
-starts, in the last `ps` listing before the kill (begun under 1 s earlier) and gone within 5 s after it. That the guest was then in its looping
-step is inferred from the service's CPU time. Other hosts and kills at other moments, such as during boot, are untested.
+starts, in the last `ps` listing before the kill (begun under 1 s earlier) and gone within 5 s of the helper
+call's return; a VM that stopped by itself in the final sampling interval would look the same. That the guest
+was then in its looping step is inferred from the service's CPU time. Other hosts and kills at other moments,
+such as during boot, are untested.
 
 [wsr-shell](../../crates/wsr-shell/src/lib.rs) has an experimental Rust decoder for one untrusted
 Linux guest step result from a dedicated finite stream (format in its rustdoc). It refuses logs over
