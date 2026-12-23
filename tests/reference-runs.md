@@ -50,8 +50,8 @@ on GitHub, by manual dispatch, and in WSR with `wsr run FILE --job steps`.
 | --- | --- | --- |
 | GitHub run | [Success](https://github.com/ectorial/wsr/actions/runs/51410914758) | [Failure, as intended](https://github.com/ectorial/wsr/actions/runs/51410921382) |
 | Job result | GitHub: success. WSR: exit 0 | GitHub: failure. WSR: exit 1 |
-| Failing step and code | None | Both: step 2, exit code 7 |
-| Steps that ran | Both: 1 and 2 | Both: 1 and 2. GitHub marks step 3 skipped; WSR does not mention it |
+| Failing step and code (workflow numbering) | None | Both: step 2, exit code 7 |
+| Steps that ran (workflow numbering) | Both: 1 and 2 | Both: 1 and 2. GitHub marks step 3 skipped; WSR does not mention it |
 | Step output | Both: `first step stdout`, `first step stderr`, `second step stdout` | Both: `first step stdout`, `first step stderr`, `before exit` |
 
 No mismatch was found in these fields. Three differences are expected:

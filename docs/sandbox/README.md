@@ -7,8 +7,9 @@ Per-step grants still apply, except for the temporary exception in
 first execution through `wsr run`. [D-038](../context/decisions.md#d-038--versioned-ubuntu-runner-images)
 defines the subsequent move from the BusyBox fixture to Ubuntu runner images.
 
-Today only the developer smoke below and an opt-in `wsr-sandbox` test boot a guest, on ARM64 macOS. `wsr`
-itself has no execution backend, and nothing here is isolation evidence yet.
+Today `wsr run FILE --job ID` experimentally runs one job in a guest VM on Apple silicon macOS; see the
+[CLI contract](../cli/README.md#guest-commands). The developer smoke below and opt-in tests also boot a guest
+there. Nothing here is isolation evidence yet.
 
 ```mermaid
 flowchart LR
@@ -46,8 +47,8 @@ This is not isolation evidence.
 `read_pinned_file` in the same crate returns a file's bytes only if its SHA-256 equals a given 64-character
 lowercase pin and it has at most a given number of bytes. The final path component must be a regular file, not a
 link or FIFO; on Unix the open uses `O_NOFOLLOW | O_NONBLOCK`, and parent directories may be links. Elsewhere a
-swap between check and open is not prevented. It never downloads. `wsr run` still does not
-execute jobs, and it is not isolation evidence.
+swap between check and open is not prevented. It never downloads, and it is not
+isolation evidence.
 
 `read_tar_members` in the same crate returns the exact bytes of named regular files from an uncompressed tar stream, in
 memory and within a limit per member and in total. It reads through the end marker and refuses pax and GNU extensions,
