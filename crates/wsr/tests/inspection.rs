@@ -299,6 +299,128 @@ fn inspect_rejects_alias_amplified_env_and_with_without_echo() {
     }
 }
 
+/// Four steps whose first two fields come from anchors of `text`, which three of them repeat.
+fn anchored_steps(text: &str, last: &str) -> String {
+    format!(
+        "jobs:\n  a:\n    runs-on: linux\n    steps:\n      - {{run: echo, name: &a {text}, working-directory: &b {text}}}\n      - {{run: echo, name: *a}}\n      - {{run: echo, name: *a}}\n      - {{run: echo{last}}}\n"
+    )
+}
+
+// Job and step text that YAML aliases repeat shares one budget of twice the workflow source size
+// plus 64 KiB.
+#[test]
+fn inspect_rejects_alias_amplified_job_and_step_text_without_echo() {
+    const AMPLIFIED: &str = "job and step text repeated through YAML aliases expands beyond twice the workflow source size plus 64 KiB; not inspected yet";
+    const EXPRESSION: &str = "'${{ BIG }}'";
+    let copies: String = (0..10).map(|i| format!("  j{i}: *j\n")).collect();
+    let job = |field: &str, value: &str| {
+        let runner = ["runs-on: linux, ", ""][usize::from(field == "runs-on")];
+        let body = format!("{runner}{field}: {value}, steps: [{{run: echo}}]");
+        (
+            format!("jobs:\n  a: &j {{{body}}}\n{copies}"),
+            format!("jobs.j3.{field}"),
+        )
+    };
+    let step = |field: &str, value: &str| {
+        let run = if field == "uses" { "" } else { "run: echo, " };
+        let aliases = "\n      - *s".repeat(4);
+        let steps = format!("- &s {{{run}{field}: {value}}}{aliases}");
+        (
+            format!("jobs:\n  a:\n    runs-on: linux\n    steps:\n      {steps}\n"),
+            format!("jobs.a.steps[5].{field}"),
+        )
+    };
+    let mut cases: Vec<(String, String)> = [
+        ("name", "BIG"),
+        ("if", "BIG"),
+        ("runs-on", "BIG"),
+        ("runs-on", "[BIG]"),
+        ("runs-on", "{group: BIG}"),
+        ("outputs", "{o: BIG}"),
+        ("concurrency", "BIG"),
+        ("environment", "BIG"),
+        ("container", "BIG"),
+        ("container", "{image: x, options: BIG}"),
+        ("defaults", "{run: {working-directory: BIG}}"),
+        ("strategy", EXPRESSION),
+        ("timeout-minutes", EXPRESSION),
+        ("cancel-timeout-minutes", EXPRESSION),
+        ("continue-on-error", EXPRESSION),
+    ]
+    .map(|(field, value)| job(field, value))
+    .into();
+    cases.extend(
+        [
+            ("name", "BIG"),
+            ("if", "BIG"),
+            ("uses", "owner/repo/BIG@v1"),
+            ("shell", "'BIG {0}'"),
+            ("working-directory", "BIG"),
+            ("timeout-minutes", EXPRESSION),
+            ("continue-on-error", EXPRESSION),
+        ]
+        .map(|(field, value)| step(field, value)),
+    );
+    // Two fields that each fit alone, but not together.
+    let route = "jobs.a.steps[4].working-directory".to_owned();
+    cases.push((anchored_steps("BIG", ", working-directory: *b"), route));
+    for (workflow, route) in cases {
+        let directory = tempfile::tempdir().unwrap();
+        let big = format!(
+            "s3cret-{}",
+            "x".repeat(if route.contains("[4]") {
+                70_000
+            } else {
+                30_000
+            })
+        );
+        fs::write(
+            directory.path().join("ci.yml"),
+            with_on(workflow.replace("BIG", &big)),
+        )
+        .unwrap();
+        let output = inspect(directory.path(), "ci.yml");
+        assert_eq!(output.status.code(), Some(1), "{route}: {output:?}");
+        assert!(output.stdout.is_empty(), "{route}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            stderr.contains(&format!("{route}: {AMPLIFIED}")),
+            "{route}: {stderr}"
+        );
+        assert!(
+            !stderr.contains("s3cret") && stderr.len() < 1_000,
+            "{route}: {stderr}"
+        );
+    }
+}
+
+// Small aliased text and large literal text, including heavy `\L` escapes, stay within the budget.
+#[test]
+fn inspect_accepts_small_aliased_and_large_literal_job_and_step_text() {
+    let large = "x".repeat(10_000);
+    let escaped = format!("\"x{}x\"", "\\L".repeat(5_000));
+    // Twenty jobs sharing five ordinary steps through one alias, as GitHub allows.
+    let step = "{name: Check out the repository, uses: actions/checkout@v4, if: \"github.event_name == 'push'\"}";
+    let shared: String = (0..20)
+        .map(|i| format!("  j{i}: {{runs-on: linux, steps: *steps}}\n"))
+        .collect();
+    let shared = format!(
+        "jobs:\n  a: {{runs-on: linux, steps: &steps [{step}, {step}, {step}, {step}, {step}]}}\n{shared}"
+    );
+    for workflow in [
+        shared,
+        "jobs:\n  a: &j\n    name: n\n    if: success()\n    runs-on: [linux, x]\n    outputs: {o: v}\n    concurrency: {group: g}\n    environment: e\n    container: {image: i, env: {A: b}}\n    defaults: {run: {shell: bash}}\n    steps:\n      - &s {name: n, if: success(), uses: owner/repo@v1, timeout-minutes: 1}\n      - *s\n      - *s\n  b: *j\n  c: *j\n".to_owned(),
+        format!("jobs:\n  a:\n    name: {escaped}\n    if: {escaped}\n    runs-on: linux\n    outputs: {{o: {escaped}}}\n    environment: {escaped}\n    steps:\n      - run: echo\n        name: {escaped}\n        working-directory: {escaped}\n      - uses: owner/repo/{large}@v1\n        name: {large}\n"),
+        anchored_steps(&"x".repeat(70_000), ""),
+        "jobs:\n  a:\n    name: ''\n    runs-on: linux\n    outputs: {o: ''}\n    steps:\n      - {run: echo, name: ''}\n".to_owned(),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("ci.yml"), with_on(workflow)).unwrap();
+        let output = inspect(directory.path(), "ci.yml");
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+    }
+}
+
 // Small aliased env and with values, and large literal ones, stay within the bound.
 #[test]
 fn inspect_accepts_small_aliased_and_large_literal_env_and_with() {
