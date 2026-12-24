@@ -22,8 +22,9 @@
   printed values, not the YAML parser's memory use.
 - It also refuses job and step text repeated through aliases past twice the file size plus 64 KiB: `name`,
   `if`, `uses`, `shell`, `working-directory`, `runs-on`, `outputs`, `concurrency`, `environment`,
-  `defaults`, `strategy`, `container` and expression timeouts. The other limits have no allowance.
-  Workflow-level text and `on` content are still unbounded.
+  `defaults`, `strategy`, `container` and `timeout-minutes`, `cancel-timeout-minutes` and
+  `continue-on-error` expressions. The other limits have no allowance. Workflow-level text, `on`
+  content, step `id` and job `permissions` are still unbounded.
 
 ### Prepare Linux guest files and run one job
 

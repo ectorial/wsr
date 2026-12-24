@@ -399,6 +399,11 @@ fn inspect_rejects_alias_amplified_job_and_step_text_without_echo() {
 fn inspect_accepts_small_aliased_and_large_literal_job_and_step_text() {
     let large = "x".repeat(10_000);
     let escaped = format!("\"x{}x\"", "\\L".repeat(5_000));
+    // The matrix and container `env` have their own budgets, so only the step names are charged here.
+    let (small, name) = ("x".repeat(3_000), "x".repeat(70_000));
+    let own_budgets = format!(
+        "jobs:\n  a: &j\n    runs-on: linux\n    strategy: {{matrix: {{k: [{small}]}}}}\n    container: {{image: i, env: {{K: {small}}}}}\n    steps:\n      - {{run: echo, name: {name}}}\n  j0: *j\n  j1: *j\n"
+    );
     // Twenty jobs sharing five ordinary steps through one alias, as GitHub allows.
     let step = "{name: Check out the repository, uses: actions/checkout@v4, if: \"github.event_name == 'push'\"}";
     let shared: String = (0..20)
@@ -409,6 +414,7 @@ fn inspect_accepts_small_aliased_and_large_literal_job_and_step_text() {
     );
     for workflow in [
         shared,
+        own_budgets,
         "jobs:\n  a: &j\n    name: n\n    if: success()\n    runs-on: [linux, x]\n    outputs: {o: v}\n    concurrency: {group: g}\n    environment: e\n    container: {image: i, env: {A: b}}\n    defaults: {run: {shell: bash}}\n    steps:\n      - &s {name: n, if: success(), uses: owner/repo@v1, timeout-minutes: 1}\n      - *s\n      - *s\n  b: *j\n  c: *j\n".to_owned(),
         format!("jobs:\n  a:\n    name: {escaped}\n    if: {escaped}\n    runs-on: linux\n    outputs: {{o: {escaped}}}\n    environment: {escaped}\n    steps:\n      - run: echo\n        name: {escaped}\n        working-directory: {escaped}\n      - uses: owner/repo/{large}@v1\n        name: {large}\n"),
         anchored_steps(&"x".repeat(70_000), ""),

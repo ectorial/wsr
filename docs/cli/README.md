@@ -676,11 +676,14 @@ small workflows can share steps or jobs through aliases: job and step `name`, `i
 `working-directory`; `runs-on`, `outputs`, `concurrency`, `environment`, `defaults`, `strategy` (except
 its `matrix`) and `container` (except its `env`); and expressions in `timeout-minutes`,
 `cancel-timeout-minutes` and `continue-on-error`. Each source node is charged once, so a workflow
-without aliases never exceeds it; aliases repeating text past it are reported as unsupported at that
-field (`job and step text repeated through YAML aliases expands beyond twice the workflow source size
+without aliases never exceeds it. The budget counts decoded text, so printed output can be larger
+because of per-entry formatting; many short repeated entries can print several times the budget.
+Aliases repeating text past it are reported as unsupported at that field (`job and step text repeated through YAML aliases expands beyond twice the workflow source size
 plus 64 KiB; not inspected yet`) without echoing the text. The `env`, `with` and `secrets`, run script,
 `needs` and matrix budgets have no allowance. Still unbounded are workflow-level `name`,
-`description`, `run-name`, `defaults` and `concurrency`, the content of `on`, and step `id`.
+`description`, `run-name`, `defaults` and `concurrency`, the content of `on`, step `id` and job
+`permissions`; a job's `permissions` is limited by the fixed scope list, but many jobs aliasing one
+with every scope set still print a lot.
 
 ### Workflow and job environment and run defaults
 
