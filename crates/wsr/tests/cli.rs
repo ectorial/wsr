@@ -578,6 +578,52 @@ fn guest_setup_follows_validation_and_skips_previews() {
 }
 
 #[test]
+fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("flow.yml");
+    let workflow = |steps: &str, extra: &str| {
+        format!(
+            "on: push\n{extra}defaults: {{run: {{shell: sh}}}}\njobs:\n  a:\n    runs-on: ubuntu-24.04-arm\n    steps:\n{steps}"
+        )
+    };
+    let refuse = |yaml: String, reason: &str, hidden: &str| {
+        fs::write(&file, yaml).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
+            .arg("run")
+            .arg(&file)
+            .args(["--job", "a"])
+            .env("HOME", dir.path())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert!(stderr.contains(reason), "{output:?}");
+        assert!(!stderr.contains(hidden), "{output:?}");
+        // Refused before the host check, so no guest cache and no download.
+        assert!(!dir.path().join("Library").exists(), "{output:?}");
+    };
+    let command = "wsr run: job 'a' step 2 uses an unsupported guest command; expected true, false, exit N or echo TEXT";
+    refuse(
+        workflow("      - run: echo ok\n      - run: ls private\n", ""),
+        command,
+        "private",
+    );
+    // The decoder refuses a decoded NUL before admission, so it gets the shape message.
+    let shape = "wsr run: the whole workflow file, not only the selected job, must have only unconfigured push and workflow_dispatch triggers";
+    refuse(
+        workflow("      - run: echo ok\n      - run: \"echo a\\0b\"\n", ""),
+        shape,
+        "echo a",
+    );
+    refuse(
+        workflow("      - run: echo ok\n", "permissions: {contents: read}\n"),
+        "; permissions other than {} are refused",
+        "--literal-plan",
+    );
+}
+
+#[test]
 fn dry_run_layers_group_jobs_by_longest_dependency_path() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(

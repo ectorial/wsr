@@ -194,6 +194,9 @@ outer spaces and tabs are allowed. Use `true`, `false`, `exit N` (0–255 withou
 `echo TEXT` with optional ` >&2`. TEXT starts with an ASCII letter or digit and may contain ASCII
 letters, digits, spaces, underscores, periods and hyphens. Use a single space after the command
 and before redirection. Richer scripts such as the smoke harness examples remain previewable.
+A refusal names the job and the 1-based number of the first step that breaks these rules, never the script text.
+If the workflow file is outside the supported shape, the error says so: the rule covers the whole file, not
+only the selected job, and permissions other than `{}` are refused. It does not say which part broke the rule.
 
 After validation, WSR uses system curl to fetch missing Kata and Alpine archives (about 42 MB combined)
 and verifies the archives and derived files. It stores the kernel and base image under
