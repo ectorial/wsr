@@ -416,7 +416,7 @@ Current supported subset:
   `Step 1: run (script has unevaluated expressions; not evaluated)`, before any step name, and is
   never evaluated or executed. Action references are reported verbatim, never resolved, fetched or opened.
   Each script is classified as it is decoded and its text dropped. Scripts whose decoded lengths
-  together exceed twice the workflow source size (step or job aliases repeating them) are
+  together exceed twice the workflow source size plus 64 KiB (step or job aliases repeating them) are
   unsupported and not echoed; literal scripts are inspected at any size.
 
 Names are optional strings (null is treated as absent). Scalars keep their YAML type: `5` and `"5"`
@@ -664,14 +664,14 @@ boolean`). A whole-mapping expression, an expression in a key, a number/boolean 
 (the pinned reader converts it to an empty string) is valid GHA that is reported as unsupported. Placement is checked before contents.
 
 Every `env`, `with` and `secrets` mapping in the workflow (workflow, job, step and container `env`;
-step `with`; reusable-call `with` and `secrets`) shares one budget of twice the workflow source size.
+step `with`; reusable-call `with` and `secrets`) shares one budget of twice the workflow source size plus 64 KiB.
 It counts decoded keys and values as matrices do, so printed output can be somewhat larger because
 of per-entry formatting. A workflow with no aliases never exceeds it; YAML aliases repeating large
 values past it are reported as unsupported (`env, with and secrets values expand beyond twice the
-workflow source size through YAML aliases; not inspected yet`) without echoing them. This bounds
+workflow source size plus 64 KiB through YAML aliases; not inspected yet`) without echoing them. This bounds
 retained values, not the YAML parser's own memory use.
 
-Other job and step text shares a second budget of twice the workflow source size plus 64 KiB, so
+Other job and step text shares a separate budget of the same size, so
 small workflows can share steps or jobs through aliases: job and step `name`, `if`, `uses`, `shell` and
 `working-directory`; `runs-on`, `outputs`, `concurrency`, `environment`, `defaults`, `strategy` (except
 its `matrix`) and `container` (except its `env`); and expressions in `timeout-minutes`,
@@ -679,8 +679,8 @@ its `matrix`) and `container` (except its `env`); and expressions in `timeout-mi
 without aliases never exceeds it. The budget counts decoded text, so printed output can be larger
 because of per-entry formatting; many short repeated entries can print several times the budget.
 Aliases repeating text past it are reported as unsupported at that field (`job and step text repeated through YAML aliases expands beyond twice the workflow source size
-plus 64 KiB; not inspected yet`) without echoing the text. The `env`, `with` and `secrets`, run script,
-`needs` and matrix budgets have no allowance. Still unbounded are workflow-level `name`,
+plus 64 KiB; not inspected yet`) without echoing the text. The run script, `needs` and matrix budgets
+are separate and the same size. Still unbounded are workflow-level `name`,
 `description`, `run-name`, `defaults` and `concurrency`, the content of `on`, step `id` and job
 `permissions`; a job's `permissions` is limited by the fixed scope list, but many jobs aliasing one
 with every scope set still print a lot.
@@ -898,7 +898,7 @@ stack rather than recursive calls, including a tested 4,096-job chain.
 
 Malformed types, null, empty identifiers and expressions in `needs` fail before any stdout summary.
 `needs` is decoded as a stream, each identifier charged its length (empty 1) against a separate
-per-inspection budget of twice the source size. Aliases repeating identifiers past it (for example,
+per-inspection budget of twice the source size plus 64 KiB. Aliases repeating identifiers past it (for example,
 one anchored list reused by many jobs) are unsupported and not echoed; literal lists always fit.
 Job identifiers are validated before `needs` is resolved, so an invalid identifier is reported
 ahead of an unknown dependency. A job identifier follows the step rule: fewer than 100 ASCII
@@ -980,7 +980,7 @@ alias syntax and quoting style are not preserved. No matrix expansion, combinati
 scheduling occurs, and each source job is reported once. Boolean or number matrix keys are
 unsupported at any depth. Matrix keys repeated ignoring case are invalid at the repeated key
 (`jobs.a.strategy.matrix.A: duplicate key 'A'; already defined as 'a'`); like the pinned reader,
-keys containing `${{` are not compared. Matrices whose decoded nodes together cost more than twice the workflow source size (aliases
+keys containing `${{` are not compared. Matrices whose decoded nodes together cost more than twice the workflow source size plus 64 KiB (aliases
 repeating them) are unsupported and not rendered; a literal matrix is inspected at any size (B-32). See the
 [category record](../implementation/inspection-job-strategy.md).
 

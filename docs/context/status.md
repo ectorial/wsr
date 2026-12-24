@@ -82,8 +82,8 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   logged in to; passwords never printed (B-29). See [contract](../cli/README.md#job-containers).
 - [x] Job strategies are inspected as source text, never expanded or applied (B-30; delivered on merge of its PR). See [slice record](../implementation/inspection-job-strategy.md).
 - [x] Literal matrices inspect at any size; only alias amplification is rejected (B-32; delivered on merge of its PR). See [slice record](../implementation/inspection-matrix-size.md).
-- [x] Step `run` scripts are classified during decode without being retained; alias-amplified scripts are rejected unechoed under the same twice-source bound (delivered on merge of its PR). See [contract](../cli/README.md#static-workflow-inspection).
-- [x] Job `needs` streams without a generic YAML value; alias-amplified dependency lists are rejected unechoed under a separate twice-source bound (delivered on merge of its PR). See [contract](../cli/README.md#static-dependency-inspection).
+- [x] Step `run` scripts are classified during decode without being retained; alias-amplified scripts are rejected unechoed under the same twice-source-plus-64-KiB bound (delivered on merge of its PR). See [contract](../cli/README.md#static-workflow-inspection).
+- [x] Job `needs` streams without a generic YAML value; alias-amplified dependency lists are rejected unechoed under a separate twice-source-plus-64-KiB bound (delivered on merge of its PR). See [contract](../cli/README.md#static-dependency-inspection).
 - [x] The workflow `description` is inspected as written (B-33; delivered on merge of its PR). See [slice record](../implementation/inspection-workflow-description.md).
 - [x] Job `cancel-timeout-minutes` is inspected as source data, never applied (B-34; delivered on merge of its PR). See [slice record](../implementation/inspection-cancel-timeout.md).
 - [x] `runs-on` group/labels selector mappings are inspected as written, never resolved to a runner (B-35; delivered on merge of its PR). See [slice record](../implementation/inspection-runner-selector.md).

@@ -37,7 +37,7 @@ pub(crate) fn decode(route: &str, value: Value, budget: &mut usize) -> Result<St
                 if !within(&value, budget) {
                     return Err(Error::unsupported(
                         &field,
-                        "matrix expands beyond twice the workflow source size through YAML aliases; not inspected yet",
+                        "matrix expands beyond twice the workflow source size plus 64 KiB through YAML aliases; not inspected yet",
                     ));
                 }
                 unique_matrix_keys(&field, &value)?;

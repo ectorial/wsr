@@ -17,13 +17,14 @@
 ### Bound repeated environment, input and secret values
 
 - `wsr inspect` now refuses a workflow whose `env`, `with` and `secrets` values, repeated through YAML aliases,
-  together exceed twice the workflow file size, instead of printing them all. A workflow with no
-  aliases is never refused, but jobs sharing sizeable values through aliases can be. This limits
-  printed values, not the YAML parser's memory use.
+  together exceed twice the workflow file size plus 64 KiB, instead of printing them all. A workflow
+  with no aliases is never refused, but jobs sharing very large values through aliases can be. This
+  limits printed values, not the YAML parser's memory use.
 - It also refuses job and step text repeated through aliases past twice the file size plus 64 KiB: `name`,
   `if`, `uses`, `shell`, `working-directory`, `runs-on`, `outputs`, `concurrency`, `environment`,
   `defaults`, `strategy`, `container` and `timeout-minutes`, `cancel-timeout-minutes` and
-  `continue-on-error` expressions. The other limits have no allowance. Workflow-level text, `on`
+  `continue-on-error` expressions. The run script, `needs` and matrix limits also allow the extra
+  64 KiB, so jobs can share ordinary scripts, lists and values through aliases. Workflow-level text, `on`
   content, step `id` and job `permissions` are still unbounded.
 
 ### Prepare Linux guest files and run one job
