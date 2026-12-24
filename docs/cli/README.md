@@ -669,8 +669,21 @@ It counts decoded keys and values as matrices do, so printed output can be somew
 of per-entry formatting. A workflow with no aliases never exceeds it; YAML aliases repeating large
 values past it are reported as unsupported (`env, with and secrets values expand beyond twice the
 workflow source size through YAML aliases; not inspected yet`) without echoing them. This bounds
-retained values, not the YAML parser's own memory use, and `outputs`, `if`, `name` and other
-aliased text remain unbounded.
+retained values, not the YAML parser's own memory use.
+
+Other job and step text shares a second budget of twice the workflow source size plus 64 KiB, so
+small workflows can share steps or jobs through aliases: job and step `name`, `if`, `uses`, `shell` and
+`working-directory`; `runs-on`, `outputs`, `concurrency`, `environment`, `defaults`, `strategy` (except
+its `matrix`) and `container` (except its `env`); and expressions in `timeout-minutes`,
+`cancel-timeout-minutes` and `continue-on-error`. Each source node is charged once, so a workflow
+without aliases never exceeds it. The budget counts decoded text, so printed output can be larger
+because of per-entry formatting; many short repeated entries can print several times the budget.
+Aliases repeating text past it are reported as unsupported at that field (`job and step text repeated through YAML aliases expands beyond twice the workflow source size
+plus 64 KiB; not inspected yet`) without echoing the text. The `env`, `with` and `secrets`, run script,
+`needs` and matrix budgets have no allowance. Still unbounded are workflow-level `name`,
+`description`, `run-name`, `defaults` and `concurrency`, the content of `on`, step `id` and job
+`permissions`; a job's `permissions` is limited by the fixed scope list, but many jobs aliasing one
+with every scope set still print a lot.
 
 ### Workflow and job environment and run defaults
 

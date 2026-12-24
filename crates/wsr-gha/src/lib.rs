@@ -82,7 +82,7 @@ impl TryFrom<JobFields> for Job {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct JobFields {
-    #[serde(default, deserialize_with = "optional_string")]
+    #[serde(default, deserialize_with = "charged_name")]
     name: Option<String>,
     #[serde(rename = "runs-on", default, deserialize_with = "present_runner")]
     runner: Option<RunnerRequirement>,
@@ -145,6 +145,9 @@ thread_local! {
     static NEEDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     // Decoded `env`, `with` and `secrets` mapping charge units left for the workflow (`step_inputs::decode`).
     static INPUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    // Other job and step text charge units left for the workflow (`charged`, `charge`); it also
+    // has `TEXT_ALLOWANCE`, which the budgets above lack.
+    static TEXT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// A run script classified as it is decoded; its text is never retained.
@@ -182,7 +185,7 @@ impl diagnostic::Level for Job {
 struct Step {
     #[serde(default, deserialize_with = "step_id")]
     id: Option<String>,
-    #[serde(default, deserialize_with = "optional_string")]
+    #[serde(default, deserialize_with = "charged_name")]
     name: Option<String>,
     #[serde(rename = "if", default, deserialize_with = "condition")]
     condition: Option<String>,
@@ -193,7 +196,7 @@ struct Step {
     #[serde(
         rename = "working-directory",
         default,
-        deserialize_with = "converted_string"
+        deserialize_with = "charged_directory"
     )]
     working_directory: Option<String>,
     // Interpreted after the step-kind checks, so a misplaced field reports its placement first.
@@ -236,6 +239,7 @@ pub fn inspect(raw: &[u8]) -> Result<WorkflowSummary, Error> {
     SCRIPTS.set(raw.len().saturating_mul(2));
     NEEDS.set(raw.len().saturating_mul(2));
     INPUTS.set(raw.len().saturating_mul(2));
+    TEXT.set(raw.len().saturating_mul(2).saturating_add(TEXT_ALLOWANCE));
     let decoded = diagnostic::decode::<Fields<Workflow>>(raw);
     CALLS.take();
     CALL.set(None);
@@ -323,6 +327,19 @@ pub fn inspect(raw: &[u8]) -> Result<WorkflowSummary, Error> {
         for (label, route) in labels {
             if written(label).trim().is_empty() {
                 return Err(Error::invalid(route, "expected a nonempty string"));
+            }
+        }
+        // Values consumed below; `env` and `matrix` keep their own budgets.
+        for (field, value, except) in [
+            ("defaults", &job.defaults, None),
+            ("concurrency", &job.concurrency, None),
+            ("outputs", &job.outputs, None),
+            ("environment", &job.environment, None),
+            ("container", &job.container, Some("env")),
+            ("strategy", &job.strategy, Some("matrix")),
+        ] {
+            if let Some(value) = value {
+                charge(&format!("jobs.{id}.{field}"), value, except)?;
             }
         }
         // job-env and job-defaults-run have expression contexts; job-defaults has none.
@@ -766,6 +783,61 @@ fn converted_string<'de, D: serde::Deserializer<'de>>(
     }
 }
 
+const TEXT_AMPLIFIED: &str = "job and step text repeated through YAML aliases expands beyond twice the workflow source size plus 64 KiB; not inspected yet";
+
+/// Added to the job and step text budget, so a small workflow can share steps or jobs through
+/// aliases, as GitHub allows, without being refused.
+const TEXT_ALLOWANCE: usize = 64 * 1024;
+
+/// Charges decoded job or step text its length (empty 1), like [`strategy::within`], against one
+/// budget for the workflow, so aliases cannot amplify it past twice the source plus the allowance;
+/// text is not echoed.
+fn charged<E: serde::de::Error>(text: String) -> Result<String, E> {
+    let Some(rest) = TEXT.get().checked_sub(text.len().max(1)) else {
+        return Err(diagnostic::raise_unrouted_as(
+            Category::Unsupported,
+            TEXT_AMPLIFIED,
+        ));
+    };
+    TEXT.set(rest);
+    Ok(text)
+}
+
+/// Charges a YAML `value` at `route`, except the value under mapping key `except`, which has its
+/// own budget. Every node is charged once, so only alias expansion can exceed the budget.
+fn charge(route: &str, value: &serde_yaml::Value, except: Option<&str>) -> Result<(), Error> {
+    let mut budget = TEXT.get();
+    let fits = match (value, except) {
+        (serde_yaml::Value::Mapping(entries), Some(except)) => {
+            strategy::within(&serde_yaml::Value::Null, &mut budget)
+                && entries
+                    .iter()
+                    .filter(|(key, _)| key.as_str() != Some(except))
+                    .all(|(key, value)| {
+                        strategy::within(key, &mut budget) && strategy::within(value, &mut budget)
+                    })
+        }
+        _ => strategy::within(value, &mut budget),
+    };
+    if !fits {
+        return Err(Error::unsupported(route, TEXT_AMPLIFIED));
+    }
+    TEXT.set(budget);
+    Ok(())
+}
+
+fn charged_name<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    optional_string(deserializer)?.map(charged).transpose()
+}
+
+fn charged_directory<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    converted_string(deserializer)?.map(charged).transpose()
+}
+
 /// A run script is charged its decoded length (empty 1), so literal scripts cost at most twice the
 /// workflow source (see `strategy::within`); a costlier total is alias amplification, not echoed.
 fn run_script<'de, D: serde::Deserializer<'de>>(
@@ -829,7 +901,7 @@ fn present_steps<'de, D: serde::Deserializer<'de>>(
 fn present_string<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<String>, D::Error> {
-    string(deserializer).map(Some)
+    string(deserializer).and_then(charged).map(Some)
 }
 
 fn present_value<'de, D: serde::Deserializer<'de>>(
@@ -852,7 +924,7 @@ fn condition<'de, D: serde::Deserializer<'de>>(
         serde_yaml::Value::String(text) if text.trim().is_empty() => Err(
             diagnostic::raise_unrouted_as(Category::Unsupported, "expected a nonempty condition"),
         ),
-        serde_yaml::Value::String(text) => Ok(Some(text)),
+        serde_yaml::Value::String(text) => charged(text).map(Some),
         // The pinned reader converts number and boolean literals to condition strings.
         serde_yaml::Value::Bool(_) | serde_yaml::Value::Number(_) => {
             Err(diagnostic::raise_unrouted_as(
@@ -869,7 +941,7 @@ fn timeout_minutes<'de, D: serde::Deserializer<'de>>(
 ) -> Result<Option<SourceText>, D::Error> {
     match serde_yaml::Value::deserialize(deserializer)? {
         serde_yaml::Value::String(text) if text.contains("${{") => {
-            Ok(Some(SourceText::Unevaluated(text)))
+            Ok(Some(SourceText::Unevaluated(charged(text)?)))
         }
         serde_yaml::Value::Number(minutes) if minutes.as_f64().is_some_and(|m| m.is_finite()) => {
             // number-strategy-context has no minimum, so a non-positive number is valid GHA that
@@ -895,7 +967,7 @@ fn continue_on_error<'de, D: serde::Deserializer<'de>>(
     match serde_yaml::Value::deserialize(deserializer)? {
         serde_yaml::Value::Bool(flag) => Ok(Some(SourceText::Literal(flag.to_string()))),
         serde_yaml::Value::String(text) if text.contains("${{") => {
-            Ok(Some(SourceText::Unevaluated(text)))
+            Ok(Some(SourceText::Unevaluated(charged(text)?)))
         }
         _ => Err(diagnostic::raise_unrouted("expected a boolean")),
     }
@@ -904,7 +976,9 @@ fn continue_on_error<'de, D: serde::Deserializer<'de>>(
 fn runner_requirement<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<RunnerRequirement, D::Error> {
-    match serde_yaml::Value::deserialize(deserializer)? {
+    let value = serde_yaml::Value::deserialize(deserializer)?;
+    charge("runs-on", &value, None).map_err(diagnostic::raise)?;
+    match value {
         serde_yaml::Value::String(label) => Ok(RunnerRequirement::Label(source_text(label))),
         serde_yaml::Value::Sequence(values) => values
             .into_iter()
