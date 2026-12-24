@@ -21,16 +21,22 @@ const LINUX_LABELS: [&str; 3] = ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"
 /// GitHub-hosted arm64 Linux labels accepted only with an explicit `--linux-arch arm64`.
 const ARM64_LABELS: [&str; 2] = ["ubuntu-24.04-arm", "ubuntu-22.04-arm"];
 
-/// The fixed `--literal-plan` refusal; arm64 only with an explicit `--linux-arch arm64`.
-fn literal_rule(arm64: bool) -> String {
+/// The supported workflow shape, the one text behind both refusals; arm64 only with an explicit
+/// `--linux-arch arm64` or for `--job`.
+fn literal_shape(arm64: bool) -> String {
     let runner = if arm64 {
         "ubuntu-24.04-arm"
     } else {
         "ubuntu-24.04"
     };
     format!(
-        "--literal-plan accepts only unconfigured push and workflow_dispatch triggers (a scalar, a nonempty list without repeats or a nonempty mapping to null or {{}}) with {runner} jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names, optional empty workflow and job permissions ({{}}, which grants nothing) and no other fields"
+        "only unconfigured push and workflow_dispatch triggers (a scalar, a nonempty list without repeats or a nonempty mapping to null or {{}}) with {runner} jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names, optional empty workflow and job permissions ({{}}, which grants nothing) and no other fields"
     )
+}
+
+/// The fixed `--literal-plan` refusal.
+fn literal_rule(arm64: bool) -> String {
+    format!("--literal-plan accepts {}", literal_shape(arm64))
 }
 
 /// Canonical built-in shell names; any other declared shell is redacted as custom.
@@ -188,10 +194,13 @@ fn admitted_scripts(mut plan: wsr_gha::LiteralPlan, id: &str) -> anyhow::Result<
     let scripts = plan
         .take_scripts(id)
         .ok_or_else(|| anyhow::anyhow!("wsr run: missing job scripts"))?;
-    anyhow::ensure!(
-        scripts.iter().all(|script| admitted_script(script)),
-        "wsr run: unsupported guest command; expected true, false, exit N or echo TEXT"
-    );
+    // Job IDs are validated identifiers; the script text is never echoed.
+    if let Some(index) = scripts.iter().position(|script| !admitted_script(script)) {
+        anyhow::bail!(
+            "wsr run: job '{id}' step {} uses an unsupported guest command; expected true, false, exit N or echo TEXT",
+            index + 1
+        );
+    }
     Ok(scripts)
 }
 
@@ -310,8 +319,12 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
             job.needs.is_empty(),
             "wsr run: jobs with needs are unsupported"
         );
+        // The decoder reports only refusal, not its cause, so state the whole accepted shape.
         let plan = wsr_gha::literal_plan_arm64(raw).ok_or_else(|| {
-            anyhow::anyhow!("wsr run: expected literal sh steps on ubuntu-24.04-arm")
+            anyhow::anyhow!(
+                "wsr run: the whole workflow file, not only the selected job, must have {}; permissions other than {{}} are refused",
+                literal_shape(true)
+            )
         })?;
         let deadline = plan.timeout(id).unwrap_or(Duration::from_secs(300));
         anyhow::ensure!(
@@ -1109,6 +1122,18 @@ fn guest_smoke_builtin_jobs_are_admitted() {
 }
 
 #[test]
+fn guest_command_refusal_names_the_first_bad_step_without_its_text() {
+    let workflow = include_bytes!("../../../../tools/guest-smoke/workflow.yml");
+    let error = admitted_scripts(wsr_gha::literal_plan_arm64(workflow).unwrap(), "passing")
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        error,
+        "wsr run: job 'passing' step 1 uses an unsupported guest command; expected true, false, exit N or echo TEXT"
+    );
+}
+
+#[test]
 fn guest_command_boundaries() {
     for script in [
         "true",
@@ -1137,6 +1162,7 @@ fn guest_command_boundaries() {
         "echo x\ty",
         "echo 'x'",
         "echo x\\",
+        "echo a\0b",
         "true\nfalse\nls",
     ] {
         assert!(!admitted_script(script), "{script:?}");
