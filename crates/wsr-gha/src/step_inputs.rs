@@ -7,7 +7,7 @@ use wsr_types::inspection::{SourceText, StepValue};
 use crate::NON_STRING;
 use crate::diagnostic::Error;
 
-const AMPLIFIED: &str = "env, with and secrets values expand beyond twice the workflow source size through YAML aliases; not inspected yet";
+const AMPLIFIED: &str = "env, with and secrets values expand beyond twice the workflow source size plus 64 KiB through YAML aliases; not inspected yet";
 const EXPRESSION: &str = "expression is unevaluated; dynamic inspection is not supported yet";
 
 // The pinned schema's `step-env`/`step-with`: nonempty string keys, unique ignoring case, and loose

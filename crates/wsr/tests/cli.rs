@@ -275,7 +275,7 @@ jobs:
 #[test]
 fn dry_run_rejects_alias_amplified_needs_without_echo() {
     let target = format!("s3cret_{}", "x".repeat(92));
-    let list = [target.as_str(); 20].join(", ");
+    let list = [target.as_str(); 358].join(", ");
     let jobs: String = (0..40)
         .map(|i| format!("  j{i}: {{needs: *n, runs-on: linux, steps: [{{run: echo}}]}}\n"))
         .collect();
@@ -290,7 +290,7 @@ fn dry_run_rejects_alias_amplified_needs_without_echo() {
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(
-        stderr.contains("flow.yml: jobs.j3.needs[11]: needs expand beyond twice the workflow source size through YAML aliases; not inspected yet"),
+        stderr.contains("flow.yml: jobs.j3.needs[11]: needs expand beyond twice the workflow source size plus 64 KiB through YAML aliases; not inspected yet"),
         "{stderr}"
     );
     assert!(

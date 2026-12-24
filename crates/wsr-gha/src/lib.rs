@@ -145,8 +145,7 @@ thread_local! {
     static NEEDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     // Decoded `env`, `with` and `secrets` mapping charge units left for the workflow (`step_inputs::decode`).
     static INPUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    // Other job and step text charge units left for the workflow (`charged`, `charge`); it also
-    // has `TEXT_ALLOWANCE`, which the budgets above lack.
+    // Other job and step text charge units left for the workflow (`charged`, `charge`).
     static TEXT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -235,11 +234,12 @@ impl diagnostic::Level for Step {
 pub fn inspect(raw: &[u8]) -> Result<WorkflowSummary, Error> {
     CALLS.set(call::scan(raw));
     CALL.set(None);
-    // Shared by every run script, so step and job aliases are bounded like matrices (B-32).
-    SCRIPTS.set(raw.len().saturating_mul(2));
-    NEEDS.set(raw.len().saturating_mul(2));
-    INPUTS.set(raw.len().saturating_mul(2));
-    TEXT.set(raw.len().saturating_mul(2).saturating_add(TEXT_ALLOWANCE));
+    // Each budget is shared by the whole workflow, so aliases are bounded like matrices (B-32).
+    let budget = raw.len().saturating_mul(2).saturating_add(ALIAS_ALLOWANCE);
+    SCRIPTS.set(budget);
+    NEEDS.set(budget);
+    INPUTS.set(budget);
+    TEXT.set(budget);
     let decoded = diagnostic::decode::<Fields<Workflow>>(raw);
     CALLS.take();
     CALL.set(None);
@@ -277,7 +277,7 @@ pub fn inspect(raw: &[u8]) -> Result<WorkflowSummary, Error> {
         .transpose()?;
     needs::validate(&workflow.jobs)?;
     // Shared by every matrix, so one anchor reused by many jobs is bounded too (B-32).
-    let mut matrix_budget = raw.len().saturating_mul(2);
+    let mut matrix_budget = budget;
     let mut jobs = Vec::new();
     for (id, Job(job)) in workflow.jobs {
         let call = call::decode(&id, &job)?;
@@ -785,9 +785,9 @@ fn converted_string<'de, D: serde::Deserializer<'de>>(
 
 const TEXT_AMPLIFIED: &str = "job and step text repeated through YAML aliases expands beyond twice the workflow source size plus 64 KiB; not inspected yet";
 
-/// Added to the job and step text budget, so a small workflow can share steps or jobs through
-/// aliases, as GitHub allows, without being refused.
-const TEXT_ALLOWANCE: usize = 64 * 1024;
+/// Added to each alias budget (run scripts, needs, env/with/secrets, matrices, job and step text),
+/// so a small workflow can share values through aliases, as GitHub allows, without being refused.
+const ALIAS_ALLOWANCE: usize = 64 * 1024;
 
 /// Charges decoded job or step text its length (empty 1), like [`strategy::within`], against one
 /// budget for the workflow, so aliases cannot amplify it past twice the source plus the allowance;
@@ -839,7 +839,8 @@ fn charged_directory<'de, D: serde::Deserializer<'de>>(
 }
 
 /// A run script is charged its decoded length (empty 1), so literal scripts cost at most twice the
-/// workflow source (see `strategy::within`); a costlier total is alias amplification, not echoed.
+/// workflow source (see `strategy::within`); a total beyond that plus [`ALIAS_ALLOWANCE`] is alias
+/// amplification, not echoed.
 fn run_script<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Script>, D::Error> {
@@ -849,7 +850,7 @@ fn run_script<'de, D: serde::Deserializer<'de>>(
     let Some(rest) = SCRIPTS.get().checked_sub(text.len().max(1)) else {
         return Err(diagnostic::raise_unrouted_as(
             Category::Unsupported,
-            "run scripts expand beyond twice the workflow source size through YAML aliases; not inspected yet",
+            "run scripts expand beyond twice the workflow source size plus 64 KiB through YAML aliases; not inspected yet",
         ));
     };
     SCRIPTS.set(rest);

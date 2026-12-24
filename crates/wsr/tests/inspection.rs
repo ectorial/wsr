@@ -165,7 +165,7 @@ fn inspect_rejects_alias_amplified_matrices_without_output() {
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(
-        stderr.contains("jobs.a.strategy.matrix: matrix expands beyond twice the workflow source size through YAML aliases; not inspected yet"),
+        stderr.contains("jobs.a.strategy.matrix: matrix expands beyond twice the workflow source size plus 64 KiB through YAML aliases; not inspected yet"),
         "{stderr}"
     );
     assert!(stderr.len() < 1_000, "{stderr}");
@@ -174,7 +174,7 @@ fn inspect_rejects_alias_amplified_matrices_without_output() {
 // Run scripts repeated through step or job aliases are bounded like matrices, without echoing them.
 #[test]
 fn inspect_rejects_alias_amplified_run_scripts_without_echo() {
-    let script = format!("echo s3cret-{}", "x".repeat(10_000));
+    let script = format!("echo s3cret-{}", "x".repeat(70_000));
     let steps = "\n      - *s".repeat(10);
     let jobs: String = (0..10).map(|i| format!("  j{i}: *j\n")).collect();
     for (workflow, route) in [
@@ -198,7 +198,7 @@ fn inspect_rejects_alias_amplified_run_scripts_without_echo() {
         assert!(output.stdout.is_empty());
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(
-            stderr.contains(&format!("{route}: run scripts expand beyond twice the workflow source size through YAML aliases; not inspected yet")),
+            stderr.contains(&format!("{route}: run scripts expand beyond twice the workflow source size plus 64 KiB through YAML aliases; not inspected yet")),
             "{stderr}"
         );
         assert!(
@@ -228,8 +228,7 @@ fn inspect_accepts_small_aliased_and_large_literal_run_scripts() {
 // `env`, `with` and `secrets` values repeated through aliases share one bound, without echoing them.
 #[test]
 fn inspect_rejects_alias_amplified_env_and_with_without_echo() {
-    let big = format!("s3cret-{}", "x".repeat(10_000));
-    let half = format!("s3cret-{}", "x".repeat(6_000));
+    let big = format!("s3cret-{}", "x".repeat(70_000));
     let jobs: String = (0..10).map(|i| format!("  j{i}: *j\n")).collect();
     let job = |body: String| format!("jobs:\n  a: &j\n    {body}\n{jobs}");
     let step = |inputs: String, copies: usize| {
@@ -278,7 +277,7 @@ fn inspect_rejects_alias_amplified_env_and_with_without_echo() {
             "jobs.j1.env",
         ),
         (
-            step(format!("env: {{K: '{half}'}}, with: {{K: '{half}'}}"), 2),
+            step(format!("env: {{K: '{big}'}}, with: {{K: '{big}'}}"), 2),
             "jobs.a.steps[3].env",
         ),
     ] {
@@ -289,7 +288,7 @@ fn inspect_rejects_alias_amplified_env_and_with_without_echo() {
         assert!(output.stdout.is_empty());
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(
-            stderr.contains(&format!("{route}: env, with and secrets values expand beyond twice the workflow source size through YAML aliases; not inspected yet")),
+            stderr.contains(&format!("{route}: env, with and secrets values expand beyond twice the workflow source size plus 64 KiB through YAML aliases; not inspected yet")),
             "{stderr}"
         );
         assert!(
@@ -425,6 +424,75 @@ fn inspect_accepts_small_aliased_and_large_literal_job_and_step_text() {
         let output = inspect(directory.path(), "ci.yml");
         assert_eq!(output.status.code(), Some(0), "{output:?}");
     }
+}
+
+// Jobs sharing ordinary run scripts, env, needs or matrix values through one alias are accepted.
+#[test]
+fn inspect_accepts_many_jobs_sharing_ordinary_values_through_aliases() {
+    let script = (0..12)
+        .map(|i| format!("echo step number {i}"))
+        .collect::<Vec<_>>()
+        .join("\\n");
+    let env = (0..12)
+        .map(|i| format!("VAR_{i}: value{i}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let needs = (0..12)
+        .map(|i| format!("build-and-test-linux-{i:02}"))
+        .collect::<Vec<_>>();
+    let values = (0..12)
+        .map(|i| format!("runner-image-{i:02}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let step = "steps: [{run: echo}]";
+    let bases: String = needs
+        .iter()
+        .map(|id| format!("  {id}: {{runs-on: linux, {step}}}\n"))
+        .collect();
+    // Twenty-one jobs each: one defines the anchor, twenty repeat it.
+    let workflows = [
+        ("run script", {
+            let jobs: String = (0..20)
+                .map(|i| format!("  j{i}:\n    runs-on: linux\n    steps:\n      - run: *s\n"))
+                .collect();
+            format!(
+                "jobs:\n  a:\n    runs-on: linux\n    steps:\n      - run: &s \"{script}\"\n{jobs}"
+            )
+        }),
+        ("env", {
+            let jobs: String = (0..20)
+                .map(|i| format!("  j{i}: {{runs-on: linux, env: *e, {step}}}\n"))
+                .collect();
+            format!("jobs:\n  a: {{runs-on: linux, env: &e {{{env}}}, {step}}}\n{jobs}")
+        }),
+        ("needs", {
+            let jobs: String = (0..20)
+                .map(|i| format!("  j{i}: {{runs-on: linux, needs: *n, {step}}}\n"))
+                .collect();
+            format!(
+                "jobs:\n{bases}  a: {{runs-on: linux, needs: &n [{}], {step}}}\n{jobs}",
+                needs.join(", ")
+            )
+        }),
+        ("matrix", {
+            let jobs: String = (0..20)
+                .map(|i| format!("  j{i}: {{runs-on: linux, strategy: {{matrix: *m}}, {step}}}\n"))
+                .collect();
+            format!(
+                "jobs:\n  a: {{runs-on: linux, strategy: {{matrix: &m {{k: [{values}]}}}}, {step}}}\n{jobs}"
+            )
+        }),
+    ];
+    let mut refused = Vec::new();
+    for (name, workflow) in workflows {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("ci.yml"), with_on(workflow)).unwrap();
+        let output = inspect(directory.path(), "ci.yml");
+        if output.status.code() != Some(0) {
+            refused.push(format!("{name}: {output:?}"));
+        }
+    }
+    assert!(refused.is_empty(), "{refused:#?}");
 }
 
 // Small aliased env and with values, and large literal ones, stay within the bound.

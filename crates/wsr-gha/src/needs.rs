@@ -105,11 +105,11 @@ pub(super) fn validate(jobs: &std::collections::BTreeMap<String, super::Job>) ->
     Ok(())
 }
 
-const AMPLIFIED: &str =
-    "needs expand beyond twice the workflow source size through YAML aliases; not inspected yet";
+const AMPLIFIED: &str = "needs expand beyond twice the workflow source size plus 64 KiB through YAML aliases; not inspected yet";
 
 /// Each dependency is charged its decoded length (empty 1) against the per-inspection budget, as
-/// for run scripts, so aliases cannot amplify needs past twice the source; text is not echoed.
+/// for run scripts, so aliases cannot amplify needs past twice the source plus the allowance; text
+/// is not echoed.
 fn charge<E: de::Error>(value: &str, route: impl FnOnce() -> String) -> Result<(), E> {
     let Some(rest) = super::NEEDS.get().checked_sub(value.len().max(1)) else {
         return Err(diagnostic::raise(Error::unsupported(route(), AMPLIFIED)));
@@ -221,13 +221,17 @@ impl<'de> Deserialize<'de> for Needs {
 
 #[cfg(test)]
 mod tests {
-    // An aliased list using more than half the budget passes twice, so each inspection resets it.
+    // An aliased list using more than half the budget (twice the source plus the allowance) passes
+    // twice, so each inspection resets it.
     #[test]
     fn budget_resets_per_inspection() {
         let target = "t".repeat(90);
         let list = [target.as_str(); 10].join(", ");
+        let jobs: String = (0..60)
+            .map(|i| format!("  b{i}: {{needs: *n, runs-on: linux, steps: [{{run: echo}}]}}\n"))
+            .collect();
         let raw = format!(
-            "on: push\njobs:\n  {target}: {{runs-on: linux, steps: [{{run: echo}}]}}\n  a: {{needs: &n [{list}], runs-on: linux, steps: [{{run: echo}}]}}\n  b: {{needs: *n, runs-on: linux, steps: [{{run: echo}}]}}\n"
+            "on: push\njobs:\n  {target}: {{runs-on: linux, steps: [{{run: echo}}]}}\n  a: {{needs: &n [{list}], runs-on: linux, steps: [{{run: echo}}]}}\n{jobs}"
         );
         for _ in 0..2 {
             super::super::inspect(raw.as_bytes()).unwrap();
