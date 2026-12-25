@@ -235,6 +235,7 @@ done
 tree=$scratch/tree
 setup mkdir -p "$tree/tools" "$tree/target/debug" "$tree/target/guest-smoke/cache" "$tree/${committed%/*}"
 setup cp "$here/../../$committed" "$tree/$committed"
+setup cp -R "$here/../../crates/wsr-sandbox/helper" "$tree/crates/wsr-sandbox/helper"
 setup cp -R "$here" "$tree/tools/guest-smoke"
 # Links only the pinned assets: swiftc rejects one cache at two paths.
 setup ln -s "$smoke"/cache/kata-* "$smoke"/cache/alpine-* "$tree/target/guest-smoke/cache"

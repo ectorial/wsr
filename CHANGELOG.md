@@ -9,6 +9,9 @@
 - A failing `wsr` command now exits 1 when stderr is a closed pipe; it used to panic and exit 101.
 - When a later step writes more than 4096 bytes to stdout or stderr, `wsr run FILE --job ID` now prints the logs of
   the steps that finished, names the step that overflowed and the limit, and exits 1. It used to print no step output.
+  The guest image changed with this fix, so the first `wsr run FILE --job ID` after upgrading prepares it again. It
+  downloads about 4 MB and needs a network connection; the kernel is reused, and offline use works again afterwards.
+  The old cached image (about 1.7 MB) is not removed.
 - `wsr run FILE --job ID` now writes the 500 KB workflow-size warning, once, before the VM starts, instead of
   after the job. If that warning cannot be written (other than to a closed pipe, for example on a full disk),
   no VM starts and the command exits 1. `wsr inspect` and `wsr run --dry-run` are unchanged.
