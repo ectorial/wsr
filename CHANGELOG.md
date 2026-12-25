@@ -22,10 +22,10 @@
   limits printed values, not the YAML parser's memory use.
 - It also refuses job and step text repeated through aliases past twice the file size plus 64 KiB: `name`,
   `if`, `uses`, `shell`, `working-directory`, `runs-on`, `outputs`, `concurrency`, `environment`,
-  `defaults`, `strategy`, `container` and `timeout-minutes`, `cancel-timeout-minutes` and
+  `defaults`, `strategy`, `container`, job `permissions` and `timeout-minutes`, `cancel-timeout-minutes` and
   `continue-on-error` expressions. The run script, `needs` and matrix limits also allow the extra
   64 KiB, so jobs can share ordinary scripts, lists and values through aliases. Workflow-level text, `on`
-  content, step `id` and job `permissions` are still unbounded.
+  content and step `id` are still unbounded.
 
 ### Prepare Linux guest files and run one job
 

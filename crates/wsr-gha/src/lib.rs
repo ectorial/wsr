@@ -90,7 +90,7 @@ struct JobFields {
     needs: Needs,
     #[serde(rename = "if", default, deserialize_with = "condition")]
     condition: Option<String>,
-    #[serde(default, deserialize_with = "permissions::deserialize")]
+    #[serde(default, deserialize_with = "permissions::deserialize_job")]
     permissions: Option<wsr_types::inspection::Permissions>,
     #[serde(
         rename = "timeout-minutes",
