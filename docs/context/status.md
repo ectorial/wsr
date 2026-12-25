@@ -400,6 +400,10 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   On Apple silicon macOS, `wsr run FILE --job ID` calls this after validation.
 - [x] Before guest setup, the CLI checks every selected script against the D-036 command grammar.
   Offline previews still accept richer literal scripts.
+- [x] December 24, 2026: the grammar also admits `echo` with one whole single- or double-quoted word
+  (D-036 refinement). Unit and CLI tests cover admission and refusal before cache access. The
+  opt-in real-VM test `quoted_echo_prints_its_word_unchanged` passed on one Apple silicon Mac with exact
+  stdout and stderr. Not compared on GitHub.
 - [x] The guest smoke's `job-builtins`, `job-builtin-false` and `job-unresolved` modes run `true`, `false`,
   `exit N` and `echo TEXT` (with ` >&2`) on the pinned BusyBox `sh -e` with `PATH=/bin`, whose only entries
   are `busybox` and `sh`. Exact frames: exit 0 with `ready` and `failed` on separate streams, then `exit 29`

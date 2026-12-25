@@ -192,8 +192,12 @@ Select one independent job with up to eight literal `sh` steps. Before cache acc
 script must contain at least one command. Use one command per line, separated by LF. Blank lines and
 outer spaces and tabs are allowed. Use `true`, `false`, `exit N` (0–255 without leading zeros) or
 `echo TEXT` with optional ` >&2`. TEXT starts with an ASCII letter or digit and may contain ASCII
-letters, digits, spaces, underscores, periods and hyphens. Use a single space after the command
-and before redirection. Richer scripts such as the smoke harness examples remain previewable.
+letters, digits, spaces, underscores, periods and hyphens. TEXT may instead be one quoted word on
+one line, such as `echo "Build done!"` or `echo 'Cost: $5'`. It may use printable ASCII except
+backslash and its own quote; double quotes also refuse `$` and backticks. It may not be empty,
+start with `-`, start with `::` or contain `##[` (GitHub workflow commands), or have text after
+the closing quote other than ` >&2`. Use a single space after the command and before redirection.
+Richer scripts such as the smoke harness examples remain previewable.
 A refusal names the job and the 1-based number of the first step that breaks these rules, never the script text.
 If the workflow file is outside the supported shape, the error says so: the rule covers the whole file, not
 only the selected job, and permissions other than `{}` are refused. It does not say which part broke the rule.

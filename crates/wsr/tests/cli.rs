@@ -499,13 +499,14 @@ fn guest_setup_follows_validation_and_skips_previews() {
     refusal(job, "unsupported guest command");
     // Keep the richer, unselected smoke jobs in the same plan.
     let admitted = format!(
-        "{workflow}\n  simple:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: echo first\n      - run: echo last >&2\n"
+        "{workflow}\n  simple:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: echo \"Build done!\"\n      - run: echo last >&2\n"
     );
     let job = &["--job", "simple"];
     for script in [
         "echo private; true",
         "true\nprivate",
         "echo $(private)",
+        "echo \"$(private)\"",
         "exit 256",
     ] {
         let yaml = admitted.replace("echo last >&2", &format!("{script:?}"));
