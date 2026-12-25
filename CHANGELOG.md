@@ -31,6 +31,9 @@
 
 - Before guest setup, `wsr run FILE --job ID` now rejects scripts outside the limited
   `true`, `false`, `exit N` and `echo TEXT` grammar. Offline previews are unchanged.
+- `wsr run FILE --job ID` also accepts `echo` with one quoted word, such as `echo "Build done!"`
+  or `echo 'Cost: $5'`. Backslashes, `$` and backticks in double quotes, and GitHub workflow
+  commands stay refused.
 - On Apple silicon Macs, `wsr run FILE --job ID` fetches missing guest files for supported ARM64 shell jobs
   and verifies cached files offline. It stages the kernel and job image in private temporary files
   and removes them on return. Dry runs stay offline. It then boots the job in a disposable BusyBox VM, passes step

@@ -8,9 +8,14 @@ use std::process::Command;
 
 /// Runs one example; returns its exit code, stdout, and stderr after WSR's experimental warning.
 fn run(name: &str) -> (Option<i32>, String, String) {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.github/workflows")
-        .join(name);
+    run_file(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.github/workflows")
+            .join(name),
+    )
+}
+
+fn run_file(file: &Path) -> (Option<i32>, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
         .arg("run")
         .arg(file)
@@ -49,6 +54,38 @@ fn failing_example_stops_at_the_failing_step() {
             Some(1),
             "first step stdout\nbefore exit\n".to_owned(),
             "first step stderr\nerror: wsr run: step 2 exited with code 7\n".to_owned()
+        )
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM"]
+fn quoted_echo_prints_its_word_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("quoted.yml");
+    std::fs::write(
+        &file,
+        r#"on: workflow_dispatch
+permissions: {}
+jobs:
+  steps:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - shell: sh
+        run: |
+          echo '$HOME `id` "q" *'
+          echo "=== Build: 50% (a/b) [x], 'ok'! *"
+          echo "to stderr" >&2
+          echo ' not >&2 '
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        run_file(&file),
+        (
+            Some(0),
+            "$HOME `id` \"q\" *\n=== Build: 50% (a/b) [x], 'ok'! *\n not >&2 \n".to_owned(),
+            "to stderr\n".to_owned()
         )
     );
 }

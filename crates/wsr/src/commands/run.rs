@@ -175,19 +175,39 @@ fn admitted_script(script: &str) -> bool {
             return false;
         };
         let text = text.strip_suffix(" >&2").unwrap_or(text);
-        if !text
-            .as_bytes()
-            .first()
-            .is_some_and(u8::is_ascii_alphanumeric)
-            || text.ends_with(' ')
-            || !text
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b" _.-".contains(&b))
-        {
+        if !(bare_text(text) || quoted_text(text)) {
             return false;
         }
     }
     seen
+}
+
+fn bare_text(text: &str) -> bool {
+    text.as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphanumeric)
+        && !text.ends_with(' ')
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b" _.-".contains(&b))
+}
+
+// One whole quoted word with nothing to expand. Backslash stays out because dash's echo expands
+// escapes and BusyBox's does not; `-` and runner workflow commands would also print differently.
+fn quoted_text(text: &str) -> bool {
+    let (quote, inner) = match text.as_bytes() {
+        [quote @ (b'"' | b'\''), inner @ .., last] if last == quote => (*quote, inner),
+        _ => return false,
+    };
+    let refused: &[u8] = if quote == b'"' { b"\"$`\\" } else { b"'\\" };
+    let start = inner.iter().position(|&b| b != b' ').unwrap_or(inner.len());
+    !inner.is_empty()
+        && inner[0] != b'-'
+        && inner
+            .iter()
+            .all(|&b| (b' '..=b'~').contains(&b) && !refused.contains(&b))
+        && !inner[start..].starts_with(b"::")
+        && !inner.windows(3).any(|w| w == b"##[")
 }
 
 fn admitted_scripts(mut plan: wsr_gha::LiteralPlan, id: &str) -> anyhow::Result<Vec<String>> {
@@ -1141,6 +1161,16 @@ fn guest_command_boundaries() {
         "exit 0",
         "exit 255",
         "\t echo 1_a.-  b >&2 \t\n\ntrue\n",
+        "echo 'x'",
+        "echo \"=== Build: 50% (a/b) [x], 'ok'! ===\"",
+        "echo '=== Build: 50% (a/b) [x], \"ok\"! ==='",
+        "echo '$HOME `id` \"q\"'",
+        "echo \"it's\" >&2",
+        "echo 'a >&2'",
+        "echo \" a b \"",
+        "echo '# ; | & > * ~'",
+        "echo \"# ; | & > * ~\"",
+        "echo \"a::b\"\necho 'x ::y ##z'",
     ] {
         assert!(admitted_script(script), "{script:?}");
     }
@@ -1160,8 +1190,40 @@ fn guest_command_boundaries() {
         "echo x >&1",
         "echo é",
         "echo x\ty",
-        "echo 'x'",
         "echo x\\",
+        "echo \"$HOME\"",
+        "echo \"`id`\"",
+        "echo \"a\\nb\"",
+        "echo 'a\\nb'",
+        "echo \"a",
+        "echo 'a",
+        "echo \"a'",
+        "echo 'a\"",
+        "echo \"a\"; id",
+        "echo \"a\" #x",
+        "echo \"a\">&2",
+        "echo \"a\"b",
+        "echo \"a\" \"b\"",
+        "echo 'a' 'b'",
+        "echo 'a'$HOME'b'",
+        "echo a\"b\"",
+        "echo \"\"",
+        "echo ''",
+        "echo  \"a\"",
+        "echo \"-n\"",
+        "echo '-e x'",
+        "echo \"::error::x\"",
+        "echo ' ::error::x'",
+        "echo \"x ##[error]y\"",
+        "echo 'x ##[error]y'",
+        "echo '::error::x'",
+        "echo \" ::error::x\"",
+        "echo \"a\tb\"",
+        "echo 'a\x7fb'",
+        "echo \"a\rb\"",
+        "echo 'é'",
+        "echo \"a\nb\"",
+        "echo 'a'\nls",
         "echo a\0b",
         "true\nfalse\nls",
     ] {

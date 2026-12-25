@@ -849,9 +849,17 @@ this grammar, matching bytes from beginning to end, including the last line with
   between words. N is canonical unsigned decimal from 0 through 255.
 - TEXT is one or more ASCII letters, digits, spaces, underscores, periods or hyphens,
   starting with a letter or digit and ending with a non-space. Allow one optional literal
-  suffix ` >&2` on echo only. No quoting, escapes, expansions, comments, CR or other bytes.
-  Pass accepted scripts unchanged. Verify the four builtins against the pinned shell before
-  enabling launch. Do not resolve commands through host PATH.
+  suffix ` >&2` on echo only. No quoting (but see the December 24 refinement below),
+  escapes, expansions, comments, CR or other bytes. Pass accepted scripts unchanged. Verify
+  the four builtins against the pinned shell before enabling launch. Do not resolve commands through host PATH.
+- December 24, 2026 refinement: TEXT may instead be one whole quoted word, still with the
+  optional ` >&2` outside it. `"Q"` allows printable ASCII except `"`, `$`, backtick and
+  backslash; `'Q'` allows printable ASCII except `'` and backslash. Q is non-empty, on one
+  line, with nothing before or after the quotes. One quoted word has no expansion, so the
+  check still needs no shell parser. Backslash stays refused because dash's `echo` expands
+  escapes and BusyBox's does not. Q may not start with `-`, since echo options differ.
+  Q may not start with `::` after spaces or contain `##[`: GitHub's runner reads those as
+  workflow commands, which WSR does not implement.
 
 This deliberately rejects many valid GitHub scripts. Checking only the first word misses
 substitutions and later commands. A general shell parser adds maintenance and still cannot
