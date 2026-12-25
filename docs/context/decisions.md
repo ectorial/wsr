@@ -758,7 +758,8 @@ memory, parallel jobs, Linux hosts and other runners were not measured, so this 
   also selects prerequisites; execution refuses them until jobs can run in order.
 - The overall deadline is 5 minutes from VM start, plus at most 10 s for teardown. A declared `timeout-minutes`
   above 5 is refused before boot; a lower one replaces the deadline.
-- Each step may write at most 4 KiB to each of stdout and stderr; more fails the job and may lose earlier logs.
+- Each step may write at most 4 KiB to each of stdout and stderr; more fails the job. Finished steps' logs are
+  still printed, the error names the step, and none of that step's output is shown.
 - Each job gets a new VM. Add warm VMs or snapshots only if the measurements D-035 requires show a need.
 - The guest architecture must match the host. Apple silicon therefore runs `ubuntu-24.04-arm` jobs and refuses
   `ubuntu-24.04`. The guest is BusyBox on a pinned kernel, not GitHub's Ubuntu image; the output says so.
@@ -821,7 +822,7 @@ compared with GitHub's merged log.
 **Gaps after that, in order:**
 
 1. Raise the 4 KiB cap per stream toward the decoder's 1 MiB per step (both streams combined) and the helper's
-   1 MiB cap per job, and keep the logs of finished steps when a later one fails; today one overflow discards them all.
+   1 MiB cap per job.
 2. A writable workspace shared by the job's steps.
 3. `env`, `GITHUB_ENV` and outputs.
 4. `bash` and a fuller userland, then more steps and `needs`.

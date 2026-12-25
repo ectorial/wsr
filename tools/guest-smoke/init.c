@@ -1,10 +1,11 @@
 // Fixed synthetic PID 1 for the guest smoke: runs the fixed /child (or, in shell mode,
 // "/bin/sh -e /script") once, reports its result as one WSR v1 frame on /dev/hvc1, powers off.
 // "job COUNT" instead runs /script.1 to /script.COUNT in order, each as a fresh child, until one
-// exits nonzero, and reports one frame per started step, back to back.
+// exits nonzero, and reports one frame per started step, back to back; a step over LOG_MAX sends
+// only a 13-byte header declaring LOG_MAX + 1 stdout bytes, which the host refuses before any payload.
 // MODE (after "--" on the kernel command line): ok, fail, mixed, credentials, descriptors, shell,
-// job, overflow or hang (never reports). Any privilege drop, descriptor close, exec, capture or
-// bound error, in any step, fails closed: no frame is sent.
+// job, overflow or hang (never reports). Any other privilege drop, descriptor close, exec, capture or
+// bound error, in any step, and any overflow outside job mode, fails closed: no frame is sent.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -84,8 +85,8 @@ static long run(const char *mode, const char *script, unsigned char *frame) {
     return m < 0 || !WIFEXITED(status) ? -1 : 13 + n + m;
 }
 
-// Runs the job's steps until one exits nonzero. Returns the length of all their frames, or -1 if any
-// step fails to run or report. Processes a step leaves behind are not stopped before the next one.
+// Runs the job's steps until one exits nonzero or overflows. Returns the length of all their frames, or -1
+// if any step otherwise fails to run or report. Processes a step leaves behind are not stopped before the next.
 static long run_job(const char *count) {
     if (count[0] < '1' || count[0] > '0' + STEPS_MAX || count[1]) return -1;
     char script[] = "/script.0";
@@ -94,6 +95,11 @@ static long run_job(const char *count) {
         script[8] = step;
         unsigned char *frame = frames + len;
         long n = run("job", script, frame);
+        if (n < 0 && over) {  // Also when the limit killed the child: run captures before checking it.
+            static const unsigned char big[13] = {'W', 'S', 'R', 1, 0, 0, 0, (LOG_MAX + 1) >> 8, (LOG_MAX + 1) & 0xff};
+            memcpy(frame, big, sizeof big);  // Fits: a finished frame is at most 13 + 2 * LOG_MAX bytes.
+            return len + sizeof big;
+        }
         if (n < 0) return -1;
         len += n;
         if (frame[4] != 0) break;
@@ -128,7 +134,7 @@ int main(int argc, char **argv) {
     const char *why = !ready ? "wsr guest smoke: root not read-only\n"
                       : over ? "wsr guest smoke: output over bound\n"
                              : "wsr guest smoke: child failed\n";
-    if (len < 0 && con >= 0) write(con, why, strlen(why));
+    if ((len < 0 || over) && con >= 0) write(con, why, strlen(why));
     int fd = len < 0 ? -1 : open("/dev/hvc1", O_WRONLY | O_NOCTTY);
     struct termios raw;
     if (fd >= 0 && tcgetattr(fd, &raw) == 0) {

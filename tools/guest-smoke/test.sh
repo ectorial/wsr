@@ -124,15 +124,19 @@ stdout bytes: 0
 stderr bytes: 33
 frame: exact expected bytes
 $gone"
-# A later step's capture error withholds the finished first step's frame too.
-expect job-overflow 1 "$(job_boot overflow 2)
-console: guest refused output over bound; no frame
-guest result: refused
+# A later step's overflow keeps the finished first step's frame, then sends a header declaring 4097 bytes.
+expect job-overflow 0 "$(job_boot overflow 2)
+console: guest reported output over bound
+guest result: valid experimental frame
+exit code: 0
+stdout bytes: 29
+stderr bytes: 0
+frame: exact expected bytes
 $gone"
 expect overflow 1 "kernel sha256: verified
 vm state: stopped
 console: kernel ran /init and it started
-console: guest refused output over bound; no frame
+console: guest reported output over bound
 guest result: refused
 $gone"
 expect hang 124 "kernel sha256: verified

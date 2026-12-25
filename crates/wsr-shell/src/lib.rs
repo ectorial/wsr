@@ -48,6 +48,15 @@ impl GuestStepResult {
     }
 }
 
+/// One job's decoded, untrusted guest results.
+pub struct GuestJobResults {
+    /// The results of the steps that sent a frame, in order.
+    pub results: Vec<GuestStepResult>,
+    /// Whether the step after `results` exceeded [`MAX_STEP_STREAM_BYTES`]. Its logs are not
+    /// sent, and every step in `results` exited 0.
+    pub overflowed: bool,
+}
+
 /// A fixed refusal that never echoes received bytes; `Display` gives each variant's meaning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(missing_docs)]
@@ -215,9 +224,10 @@ pub fn read_guest_step_result<R: Read>(mut reader: R) -> Result<GuestStepResult,
 ///
 /// Each frame has the [`read_guest_step_result`] layout. The stream holds exactly `steps` frames,
 /// or fewer ending with the first nonzero exit (a valid result), then end of stream. Stdout and
-/// stderr are each limited to [`MAX_STEP_STREAM_BYTES`], refused before any payload is read or
-/// allocated. A frame after a failure, beyond `steps` or any other trailing byte is refused after
-/// reading one byte past the end. Any error returns no results.
+/// stderr are each limited to [`MAX_STEP_STREAM_BYTES`], checked before any payload is read or
+/// allocated; an oversized header then end of stream marks [`GuestJobResults::overflowed`]. A frame
+/// after a failure, beyond `steps` or any other trailing byte, also after an oversized header, is
+/// refused after reading one byte past the end. Any error returns no results.
 ///
 /// Not guaranteed: frames carry no index, so order and authenticity are unproven; a step controls
 /// its own logs and exit code; a valid stream can accompany a timed-out VM helper, so the caller
@@ -226,21 +236,29 @@ pub fn read_guest_step_result<R: Read>(mut reader: R) -> Result<GuestStepResult,
 pub fn read_guest_job_results<R: Read>(
     mut reader: R,
     steps: NonZeroUsize,
-) -> Result<Vec<GuestStepResult>, GuestResultError> {
+) -> Result<GuestJobResults, GuestResultError> {
     let mut results = Vec::new();
-    loop {
-        let result = read_frame(&mut reader, |out, err| {
+    let overflowed = loop {
+        let result = match read_frame(&mut reader, |out, err| {
             out <= MAX_STEP_STREAM_BYTES && err <= MAX_STEP_STREAM_BYTES
-        })?;
+        }) {
+            // The guest marks an overflowing step with an oversized header and nothing after it.
+            Err(GuestResultError::TooLarge) => break true,
+            result => result?,
+        };
         let last = result.exit_code != 0 || results.len() + 1 == steps.get();
         results.push(result);
         if last {
-            return if at_eof(&mut reader)? {
-                Ok(results)
-            } else {
-                Err(GuestResultError::TrailingBytes)
-            };
+            break false;
         }
+    };
+    if at_eof(&mut reader)? {
+        Ok(GuestJobResults {
+            results,
+            overflowed,
+        })
+    } else {
+        Err(GuestResultError::TrailingBytes)
     }
 }
 
@@ -487,12 +505,12 @@ mod tests {
         (exit, out.to_vec(), err.to_vec())
     }
 
-    fn job(reader: impl Read, steps: usize) -> Result<Vec<Row>, GuestResultError> {
-        let results = read_guest_job_results(reader, NonZeroUsize::new(steps).unwrap())?;
-        Ok(results
-            .into_iter()
-            .map(|r| (r.exit_code, r.stdout, r.stderr))
-            .collect())
+    /// The decoded rows, and whether the step after them overflowed.
+    fn job(reader: impl Read, steps: usize) -> Result<(Vec<Row>, bool), GuestResultError> {
+        let job = read_guest_job_results(reader, NonZeroUsize::new(steps).unwrap())?;
+        let rows = job.results.into_iter();
+        let rows = rows.map(|r| (r.exit_code, r.stdout, r.stderr)).collect();
+        Ok((rows, job.overflowed))
     }
 
     const PASS: &[u8] = b"WSR\x01\x00\x00\x00\x00\x02\x00\x00\x00\x03abxyz";
@@ -516,7 +534,7 @@ mod tests {
             ),
             ([PASS, FAIL].concat(), 2, vec![first, failed]),
         ] {
-            assert_eq!(job(&bytes[..], steps), Ok(want));
+            assert_eq!(job(&bytes[..], steps), Ok((want, false)));
         }
     }
 
@@ -551,7 +569,7 @@ mod tests {
         let want = row(0, &vec![b'a'; max], &vec![b'b'; max]);
         assert_eq!(
             job(&[&full[..], &full].concat()[..], 2),
-            Ok(vec![want.clone(), want])
+            Ok((vec![want.clone(), want], false))
         );
         for (out, err) in [(4097, 0), (0, 4097), (u32::MAX, u32::MAX)] {
             for before in [vec![], PASS.to_vec()] {
@@ -561,8 +579,8 @@ mod tests {
                     .chain(header.as_slice())
                     .chain(io::repeat(0));
                 let mut reader = Counted(stream, 0);
-                assert_eq!(job(&mut reader, 2), Err(GuestResultError::TooLarge));
-                assert_eq!(reader.1, before.len() + 13);
+                assert_eq!(job(&mut reader, 2), Err(GuestResultError::TrailingBytes));
+                assert_eq!(reader.1, before.len() + 14);
             }
         }
     }
@@ -584,8 +602,30 @@ mod tests {
         let bytes = [frame(0, &inner, b""), NEXT.to_vec()].concat();
         assert_eq!(
             job(&bytes[..], 2),
-            Ok(vec![row(0, &inner, b""), row(0, b"c", b"")])
+            Ok((vec![row(0, &inner, b""), row(0, b"c", b"")], false))
         );
+    }
+
+    #[test]
+    fn job_stream_keeps_finished_steps_only_before_an_overflow() {
+        let rows = vec![row(0, b"ab", b"xyz"), row(0, b"c", b"")];
+        for (out, err) in [(4097, 0), (0, 4097), (u32::MAX, u32::MAX)] {
+            let over = encode(0, out, err, b"");
+            assert_eq!(job(&over[..], 2), Ok((vec![], true)));
+            let bytes = [PASS, NEXT, &over].concat();
+            assert_eq!(job(&bytes[..], 3), Ok((rows.clone(), true)));
+        }
+        let over = encode(0, 4097, 0, b"");
+        // Truncated, after a failure, beyond the job or followed by a byte: no results.
+        use GuestResultError::{TrailingBytes as Extra, Truncated};
+        for (bytes, steps, error) in [
+            ([PASS, &over[..12]].concat(), 3, Truncated),
+            ([FAIL, &over].concat(), 3, Extra),
+            ([PASS, NEXT, &over].concat(), 2, Extra),
+            ([PASS, &over, b"x"].concat(), 3, Extra),
+        ] {
+            assert_eq!(job(&bytes[..], steps), Err(error));
+        }
     }
 
     /// Fails the first read at end of stream with `Interrupted`.
@@ -605,7 +645,7 @@ mod tests {
         let bytes = [PASS, NEXT].concat();
         assert_eq!(
             job(InterruptedAtEof(&bytes, false), 2),
-            Ok(vec![row(0, b"ab", b"xyz"), row(0, b"c", b"")])
+            Ok((vec![row(0, b"ab", b"xyz"), row(0, b"c", b"")], false))
         );
     }
 
