@@ -89,3 +89,36 @@ jobs:
         )
     );
 }
+
+#[test]
+#[ignore = "boots a real VM"]
+fn an_overflow_keeps_the_finished_steps_logs() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("overflow.yml");
+    let line = format!("\n          echo {}", "x".repeat(60));
+    std::fs::write(
+        &file,
+        format!(
+            r#"on: workflow_dispatch
+permissions: {{}}
+jobs:
+  steps:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - shell: sh
+        run: |
+          echo first step done
+          echo first step stderr >&2
+      - shell: sh
+        run: |{}
+      - shell: sh
+        run: echo never
+"#,
+            line.repeat(80)
+        ),
+    )
+    .unwrap();
+    let stderr = "first step stderr\nerror: wsr run: step 2 exceeded the 4096-byte limit for stdout or stderr\n";
+    let want = (Some(1), "first step done\n".to_owned(), stderr.to_owned());
+    assert_eq!(run_file(&file), want);
+}

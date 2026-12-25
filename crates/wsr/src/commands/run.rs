@@ -283,28 +283,28 @@ fn stage_job(
             return Err(anyhow::Error::new(error).context(reason));
         }
     };
-    // On a step stream overflow the guest sends no frame at all.
+    // A step stream overflow still sends a header; other guest failures send nothing.
     anyhow::ensure!(
         !bytes.is_empty(),
-        "wsr run: the guest returned no results: a step may have exceeded the {}-byte limit for stdout or stderr, or guest setup failed",
-        wsr_shell::MAX_STEP_STREAM_BYTES
+        "wsr run: the guest returned no results: guest setup failed or a step could not run or report"
     );
-    let results = match wsr_shell::read_guest_job_results(&bytes[..], steps) {
-        Err(wsr_shell::GuestResultError::TooLarge) => anyhow::bail!(
-            "wsr run: a step exceeded the {}-byte limit for stdout or stderr",
-            wsr_shell::MAX_STEP_STREAM_BYTES
-        ),
-        result => result.map_err(|e| anyhow::anyhow!("wsr run: unusable guest results: {e}"))?,
-    };
+    let job = wsr_shell::read_guest_job_results(&bytes[..], steps)
+        .map_err(|e| anyhow::anyhow!("wsr run: unusable guest results: {e}"))?;
     // As in `inspect::report`, only a closed pipe may lose output; a failed step outranks a lost write.
     let lose = |r: std::io::Result<()>| r.err().filter(|e| e.kind() != ErrorKind::BrokenPipe);
     let mut lost = None;
-    for (step, result) in (1..).zip(&results) {
+    for (step, result) in (1..).zip(&job.results) {
         let stdout = lose(out.write_all(result.stdout()).and_then(|()| out.flush()));
         lost = lost.or(stdout).or(lose(err.write_all(result.stderr())));
         let code = result.exit_code();
         anyhow::ensure!(code == 0, "wsr run: step {step} exited with code {code}");
     }
+    anyhow::ensure!(
+        !job.overflowed,
+        "wsr run: step {} exceeded the {}-byte limit for stdout or stderr",
+        job.results.len() + 1,
+        wsr_shell::MAX_STEP_STREAM_BYTES
+    );
     match lost {
         Some(error) => anyhow::bail!("wsr run: writing step output failed: {error}"),
         None => Ok(String::new()),
@@ -1032,14 +1032,15 @@ fn step_logs_reach_their_streams_and_decide_the_exit() {
 fn unusable_runs_fail_without_step_output() {
     let ok = [frame(0, b"one\n", b""), frame(0, b"two\n", b"")].concat();
     #[rustfmt::skip]
-    let cases: [(&[u8], _, _, _); 9] = [
+    let cases: [(&[u8], _, _, _); 10] = [
         (&ok, "exec sleep 30", 100, "the job timed out after 100ms"),
         (&ok, "exit 124", 10_000, "the job timed out: the VM helper's watchdog stopped the guest"),
         (&ok, "exit 3", 10_000, "guest output exceeded a VM helper bound: 256 KiB of console log or about 1 MiB of results"),
-        (&frame(0, &[b'x'; 4097], b""), "", 10_000, "a step exceeded the 4096-byte limit for stdout or stderr"),
+        (&frame(0, &[b'x'; 4097], b"")[..13], "", 10_000, "step 1 exceeded the 4096-byte limit for stdout or stderr"),
+        (&frame(0, &[b'x'; 4097], b""), "", 10_000, "unusable guest results: guest result has trailing bytes"),
         (&ok, "exit 1", 10_000, "the VM helper failed with exit code 1"),
         (&ok, "kill -9 $$", 10_000, "the VM helper was killed by a signal"),
-        (b"", "", 10_000, "the guest returned no results: a step may have exceeded the 4096-byte limit for stdout or stderr, or guest setup failed"),
+        (b"", "", 10_000, "the guest returned no results: guest setup failed or a step could not run or report"),
         (&ok[..20], "", 10_000, "unusable guest results: guest result is truncated"),
         (&[b"X", &ok[1..]].concat(), "", 10_000, "unusable guest results: guest result has an unknown format"),
     ];
@@ -1058,6 +1059,19 @@ fn unusable_runs_fail_without_step_output() {
         error.starts_with("wsr run: running the VM helper failed: "),
         "{error}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn finished_step_logs_survive_a_later_overflow() {
+    let over = &frame(0, &[b'x'; 4097], b"")[..13];
+    let res = [&frame(0, b"one\n", b"warn\n")[..], over].concat();
+    let step = "wsr run: step 2 exceeded the 4096-byte limit for stdout or stderr";
+    let err = [NOTICE.as_bytes(), b"warn\n"].concat();
+    let want = (b"one\n".to_vec(), err, Err(step.to_owned()));
+    assert_eq!(fake_job(&res, "", 10_000), want);
+    // The overflow outranks a lost write.
+    assert_eq!(fake_job::<Fails<true>, Vec<u8>>(&res, "", 10_000).2, want.2);
 }
 
 #[cfg(unix)]

@@ -328,7 +328,7 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   build or boot. In workflow mode only that step runs, and `wsr run` itself executes nothing.
   The job modes run all steps of one of that workflow's three fixed jobs in one boot, stopping at the first
   nonzero exit, with one frame per started step. Exact streams show exits 0 then 29 with no third frame, and
-  a job that runs to its end; an overflow in step two withholds step one's frame. Failed, empty or
+  a job that runs to its end; an overflow in step two withheld step one's frame (until December 25, 2026; see below). Failed, empty or
   more than 8 extractions are refused before boot (December 19, 2026: red
   while the modes were unknown, green after). The host's refusal of a missing or truncated frame, an extra frame, a trailing byte and a changed byte is tested only against a stand-in VM that returns a chosen stream, not a real guest. Steps share no state; leftover processes are not stopped.
   A local fault injection with an invalid `PR_SET_NO_NEW_PRIVS` value confirmed child failure, an empty frame file, CLI refusal and clean
@@ -416,6 +416,8 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   `/bin/sh` stand-in unit tests cover pass, failure, stream separation, both timeouts, both output bounds, helper failures, bad
   results and failing writes (December 22, 2026, one Apple M4 Max: red against the old refusal, then green). Dogfood: an `echo` job
   exited 0; an `exit 29` job showed only started steps' logs and exited 1. The 20 s watchdog still overrides longer timeouts. Not Ubuntu compatibility or isolation evidence.
+- [x] An overflowing step keeps earlier steps' logs: PID 1 sends their frames, then a payload-free header; `wsr run` prints them and names
+  the step (D-036). December 25, 2026, one Apple M4 Max: decoder, stand-in and real-VM tests red, then green. Not isolation evidence.
 - [x] On Apple silicon, `wsr-sandbox`'s build script compiles `crates/wsr-sandbox/helper/vm.swift`, ad hoc signs it
   with only the virtualization entitlement and embeds it; `wsr run` stages it as mode 0500 beside the boot files
   and refuses setup in a build without it. A macOS ARM64 unit test checks `codesign --verify --strict`, the
@@ -460,7 +462,7 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   descendants of a killed helper are not killed (WSR-04). It is not isolation evidence.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
   frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
-  on any error. Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe
+  on any error (since December 25, 2026, an overflow returns the earlier results). Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe
   byte, both limits refused before payload, bad headers, reader failures and a frame inside a log (December 19,
   2026: red against a stub, green after; two mutations caught). No index, authenticity, deadline or helper exit
   check; `wsr run` calls it only after the helper exits 0, and it is not isolation evidence.

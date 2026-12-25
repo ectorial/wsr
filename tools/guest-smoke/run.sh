@@ -25,7 +25,7 @@ userland_cache=$cache/$alpine
 userland_src=${WSR_GUEST_SMOKE_USERLAND:-$userland_cache}  # Boots only; the pin still applies.
 # The prebuilt PID 1 (init.c); wsr-sandbox's GUEST_INIT_SHA256 pins the same file and says how to rebuild it.
 init_src=$root/crates/wsr-sandbox/guest/init-aarch64
-init_sha=977f1e1d2040b14136185a83923bdf882a9753f49a0a40317c9d66e64c5e3eb6
+init_sha=8a88263850cfaf9517b53957a8452656016ec07abff41eb4240931e07ef9b5ae
 vm_service=com.apple.Virtualization.VirtualMachine
 sha() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
 case $mode in ok | fail | mixed | credentials | descriptors | shell | workflow | job | job-pass | job-overflow | job-builtins | job-builtin-false | job-unresolved | overflow | hang | prepare) ;; *) echo "usage: run.sh [prepare|ok|fail|mixed|credentials|descriptors|shell|workflow|job|job-pass|job-overflow|job-builtins|job-builtin-false|job-unresolved|overflow|hang]" >&2; exit 2 ;; esac
@@ -149,9 +149,11 @@ if [ "$status" = 0 ] || [ "$status" = 124 ]; then
     fi
 fi
 if [ "$status" = 0 ] && { [ "$mode" = overflow ] || [ "$mode" = job-overflow ]; }; then
-    # PID 1 must see the bounded capture exceed its limit and send no frame, not even for earlier steps.
-    if grep -q 'wsr guest smoke: output over bound' "$run/console.log" && [ ! -s "$run/result.bin" ]; then
-        echo "console: guest refused output over bound; no frame"
+    # PID 1 must see the bounded capture exceed its limit. Overflow then sends no frame; job-overflow's
+    # finished frame and payload-free header are compared as exact bytes below.
+    if grep -q 'wsr guest smoke: output over bound' "$run/console.log" &&
+        { [ "$mode" = job-overflow ] || [ ! -s "$run/result.bin" ]; }; then
+        echo "console: guest reported output over bound"
     else
         echo "console: output-over-bound refusal not observed" >&2
         status=1
@@ -175,10 +177,10 @@ verify_job() {
         "$root/target/debug/wsr" verify-guest-result --expect-exit "$want" < "$run/frame.bin" || return 1
         at=$((at + len))
     done
-    [ "$at" = "$size" ] || { echo "job stream: bytes after the last expected frame" >&2; return 1; }
+    [ "$at" = $((size - ${trailer:-0})) ] || { echo "job stream: bytes after the last expected frame" >&2; return 1; }
 }
 if [ "$status" = 0 ]; then
-    # Each fixture declares a fixed code; the overflows send no frame, so they must still be refused as malformed.
+    # Each fixture declares a fixed code; overflow sends no frame, so it must still be refused as malformed.
     case $mode in
         ok | credentials | descriptors) set -- --expect-exit 0 ;;
         fail) set -- --expect-exit 1 ;;
@@ -192,6 +194,7 @@ if [ "$status" = 0 ]; then
         job-pass) verify_job 0 0 ;;
         job-builtins) verify_job 0 29 ;;
         job-builtin-false) verify_job 1 ;;
+        job-overflow) trailer=13 && verify_job 0 ;; # Its last 13 bytes are the oversized header.
         job-unresolved) verify_job 127 ;;
         *) "$root/target/debug/wsr" verify-guest-result "$@" < "$run/result.bin" ;;
     esac || {
@@ -203,7 +206,7 @@ fi
 # has only the marker the child prints after verifying its dropped credentials; descriptors has the
 # markers the child writes to stdout and stderr only after finding descriptors 3 through 1023 closed;
 # shell and workflow have what their scripts print before a failing command stops them; the job modes
-# have one frame per started step.
+# have one frame per started step, and job-overflow then a header with no payload.
 case $mode in
     mixed) frame='WSR\001\045\000\000\000\007\000\000\000\007\000\377out\n\200\376\000err\r\n' ;;
     credentials) frame='WSR\001\000\000\000\000\045\000\000\000\000wsr guest smoke: credentials dropped\n' ;;
@@ -217,6 +220,7 @@ case $mode in
     job-pass) frame='WSR\001\000\000\000\000\013\000\000\000\000first kept\nWSR\001\000\000\000\000\000\000\000\000\013last unset\n' ;;
     job-builtins) frame='WSR\001\000\000\000\000\006\000\000\000\007ready\nfailed\nWSR\001\035\000\000\000\000\000\000\000\000' ;;
     job-builtin-false) frame='WSR\001\001\000\000\000\000\000\000\000\000' ;;
+    job-overflow) frame='WSR\001\000\000\000\000\035\000\000\000\000complete before the overflow\nWSR\001\000\000\000\020\001\000\000\000\000' ;;
     job-unresolved) frame='WSR\001\177\000\000\000\000\000\000\000\041/script.1: line 1: id: not found\n' ;;
     *) frame= ;;
 esac
