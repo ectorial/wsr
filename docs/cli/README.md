@@ -195,7 +195,7 @@ outer spaces and tabs are allowed. Use `true`, `false`, `exit N` (0–255 withou
 letters, digits, spaces, underscores, periods and hyphens. TEXT may instead be one quoted word on
 one line, such as `echo "Build done!"` or `echo 'Cost: $5'`. It may use printable ASCII except
 backslash and its own quote; double quotes also refuse `$` and backticks. It may not be empty,
-start with `-`, start with `::` or contain `##[` (GitHub workflow commands), or have text after
+start with `-`, start with `::` (even after spaces) or contain `##[` (GitHub workflow commands), or have text after
 the closing quote other than ` >&2`. Use a single space after the command and before redirection.
 Richer scripts such as the smoke harness examples remain previewable.
 A refusal names the job and the 1-based number of the first step that breaks these rules, never the script text.

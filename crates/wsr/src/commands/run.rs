@@ -1204,6 +1204,8 @@ fn guest_command_boundaries() {
         "echo \"a\">&2",
         "echo \"a\"b",
         "echo \"a\" \"b\"",
+        "echo 'a' 'b'",
+        "echo 'a'$HOME'b'",
         "echo a\"b\"",
         "echo \"\"",
         "echo ''",
