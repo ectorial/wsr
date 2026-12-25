@@ -45,6 +45,15 @@ pub(crate) fn deserialize<'de, D: serde::Deserializer<'de>>(
         .map_err(diagnostic::raise)
 }
 
+/// Job `permissions` share the job and step text budget, so aliases cannot repeat them without limit.
+pub(crate) fn deserialize_job<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Permissions>, D::Error> {
+    let value = serde_yaml::Value::deserialize(deserializer)?;
+    crate::charge("permissions", &value, None).map_err(diagnostic::raise)?;
+    decode(value).map(Some).map_err(diagnostic::raise)
+}
+
 fn decode(value: serde_yaml::Value) -> Result<Permissions, Error> {
     let scopes = match value {
         serde_yaml::Value::String(text) if text == "read-all" => return Ok(Permissions::ReadAll),

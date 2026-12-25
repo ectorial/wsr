@@ -393,6 +393,79 @@ fn inspect_rejects_alias_amplified_job_and_step_text_without_echo() {
     }
 }
 
+// Job `permissions` that YAML aliases repeat share the job and step text budget; workflow-level
+// `permissions` occurs once and is not charged.
+#[test]
+fn inspect_bounds_alias_repeated_job_permissions() {
+    const AMPLIFIED: &str = "job and step text repeated through YAML aliases expands beyond twice the workflow source size plus 64 KiB; not inspected yet";
+    let scopes = [
+        "actions",
+        "artifact-metadata",
+        "attestations",
+        "checks",
+        "code-quality",
+        "contents",
+        "copilot-requests",
+        "deployments",
+        "discussions",
+        "drives",
+        "id-token",
+        "issues",
+        "models",
+        "packages",
+        "pages",
+        "pull-requests",
+        "repository-projects",
+        "security-events",
+        "statuses",
+        "vulnerability-alerts",
+    ];
+    let every = scopes.map(|scope| format!("{scope}: none")).join(", ");
+    let step = "steps: [{run: echo}]";
+    let aliased = |copies: usize| {
+        let jobs: String = (0..copies)
+            .map(|i| format!("  j{i}: {{runs-on: linux, permissions: *p, {step}}}\n"))
+            .collect();
+        format!(
+            "permissions: {{{every}}}\njobs:\n  a: {{runs-on: linux, permissions: &p {{{every}}}, {step}}}\n{jobs}"
+        )
+    };
+    let run = |workflow: String| {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("ci.yml"), with_on(workflow)).unwrap();
+        inspect(directory.path(), "ci.yml")
+    };
+
+    let refused = run(aliased(400));
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(refused.stdout.is_empty());
+    let stderr = String::from_utf8(refused.stderr).unwrap();
+    assert!(
+        stderr.starts_with("error: wsr inspect: ci.yml: jobs.j")
+            && stderr.contains(&format!(".permissions: {AMPLIFIED}"))
+            && stderr.len() < 1_000,
+        "{stderr}"
+    );
+
+    // Twenty-five jobs sharing one all-scopes mapping, each rendered.
+    let shared = run(aliased(24));
+    assert_eq!(shared.status.code(), Some(0), "{shared:?}");
+    let stdout = String::from_utf8(shared.stdout).unwrap();
+    assert_eq!(
+        stdout
+            .matches("  Permissions (requested; not granted):\n    actions: none\n")
+            .count(),
+        25
+    );
+
+    // The same size of literal, unaliased permissions is never refused.
+    let jobs: String = (0..400)
+        .map(|i| format!("  j{i}: {{runs-on: linux, permissions: {{{every}}}, {step}}}\n"))
+        .collect();
+    let literal = run(format!("jobs:\n{jobs}"));
+    assert_eq!(literal.status.code(), Some(0), "{literal:?}");
+}
+
 // Small aliased text and large literal text, including heavy `\L` escapes, stay within the budget.
 #[test]
 fn inspect_accepts_small_aliased_and_large_literal_job_and_step_text() {
