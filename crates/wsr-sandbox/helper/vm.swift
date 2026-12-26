@@ -1,10 +1,14 @@
 // Boots the fixed synthetic guest once from an initramfs: no network, shares or disks.
-// Usage: vm KERNEL INITRAMFS OUT_DIR MODE. Exit 0 stopped, 124 watchdog, 3 output bound, 1 error.
+// Usage: vm KERNEL INITRAMFS OUT_DIR MODE SECONDS. Exit 0 stopped, 124 watchdog, 3 output bound, 1 error.
+// The watchdog stops the guest after SECONDS (1 to 305), a backstop for when `wsr` dies.
 import Foundation
 import Virtualization
 let args = CommandLine.arguments
 func fail(_ message: String) -> Never { fputs("vm: \(message)\n", stderr); exit(1) }
-guard args.count == 5 else { fail("usage: vm KERNEL INITRAMFS OUT_DIR MODE") }
+guard args.count == 6 else { fail("usage: vm KERNEL INITRAMFS OUT_DIR MODE SECONDS") }
+guard let seconds = Int(args[5]), (1...305).contains(seconds) else {
+    fail("SECONDS must be an integer from 1 to 305, not \"\(args[5])\"")
+}
 // Missing boot files fail here, before any VM is configured or started.
 for path in args[1...2] where !FileManager.default.isReadableFile(atPath: path) { fail("cannot read \(path)") }
 
@@ -90,7 +94,7 @@ let vm = VZVirtualMachine(configuration: config)
 let stopper = Stopper()
 vm.delegate = stopper
 vm.start { if case .failure(let error) = $0 { fail("start failed: \(error)") } }
-DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
+DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds)) {
     vm.stop { _ in finish(vm, status: 124, state: "watchdog stopped the guest") }
 }
 dispatchMain()

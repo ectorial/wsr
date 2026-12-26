@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
@@ -84,9 +84,18 @@ struct Run {
     seen: BTreeMap<u32, (f64, Instant)>,
 }
 
-/// Runs the job, listing VM services every 50 ms. The watcher also stops 5 s after the deadline,
-/// so a panic in `run_helper` cannot hang the test.
+/// Runs the job through `run_helper`; see [`watch`].
 fn run(files: &BootFiles, steps: usize, deadline: Duration) -> Run {
+    watch(deadline, || {
+        files
+            .run_helper(NonZeroUsize::new(steps).unwrap(), deadline)
+            .unwrap()
+    })
+}
+
+/// Runs `job`, listing VM services every 50 ms. The watcher also stops 5 s after the deadline,
+/// so a panic in `job` cannot hang the test.
+fn watch(deadline: Duration, job: impl FnOnce() -> HelperOutcome) -> Run {
     let before = services();
     let done = AtomicBool::new(false);
     let start = Instant::now();
@@ -109,11 +118,11 @@ fn run(files: &BootFiles, steps: usize, deadline: Duration) -> Run {
             }
             (seen, last)
         });
-        let outcome = files.run_helper(NonZeroUsize::new(steps).unwrap(), deadline);
+        let outcome = job();
         let returned = Instant::now();
         done.store(true, Ordering::Relaxed);
         let (seen, last) = watcher.join().unwrap();
-        let (outcome, elapsed) = (outcome.unwrap(), returned - start);
+        let elapsed = returned - start;
         Run {
             outcome,
             elapsed,
@@ -163,7 +172,7 @@ fn helper_boots_the_guest_and_returns_its_frames() {
 fn deadline_kill_stops_the_vm() {
     let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
     let files = stage(&["while :; do :; done\n"]);
-    // Well under the helper's own 20 s watchdog, which would otherwise stop the VM itself.
+    // The helper's own watchdog, 11 s for this deadline, fires only after the kill.
     let run = run(&files, 1, Duration::from_secs(6));
     assert_eq!(run.outcome, HelperOutcome::TimedOut);
     assert!(
@@ -181,4 +190,46 @@ fn deadline_kill_stops_the_vm() {
     );
     // An idle or still booting guest uses little CPU; only the looping step keeps its vCPU busy.
     assert!(cpu >= 3.0, "VM service {pid} used only {cpu} s of CPU");
+}
+
+#[test]
+#[ignore = "boots the pinned guest; needs tools/guest-smoke/run.sh prepare"]
+fn deadline_past_twenty_seconds_is_honored() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    let files = stage(&["while :; do :; done\n"]);
+    let run = run(&files, 1, Duration::from_secs(25));
+    assert_eq!(
+        run.outcome,
+        HelperOutcome::TimedOut,
+        "after {:?}",
+        run.elapsed
+    );
+    let elapsed = run.elapsed.as_secs_f64();
+    assert!((25.0..27.0).contains(&elapsed), "killed after {elapsed} s");
+    sole_service_exits(&run);
+}
+
+#[test]
+#[ignore = "boots the pinned guest; needs tools/guest-smoke/run.sh prepare"]
+fn orphaned_helper_stops_its_guest_after_seconds() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    let files = stage(&["while :; do :; done\n"]);
+    let out = files.kernel().with_file_name("out");
+    std::fs::create_dir(&out).unwrap();
+    // Run directly, as if `wsr` had died: only the helper's own watchdog can stop the guest.
+    let run = watch(Duration::from_secs(3), || {
+        let status = Command::new(files.helper())
+            .args([files.kernel(), files.initramfs(), out])
+            .args(["job 1", "3"])
+            .env_clear()
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        HelperOutcome::Failed(status.code())
+    });
+    assert_eq!(run.outcome, HelperOutcome::Failed(Some(124)));
+    let elapsed = run.elapsed.as_secs_f64();
+    assert!((3.0..6.0).contains(&elapsed), "stopped after {elapsed} s");
+    let (pid, cpu, _) = sole_service_exits(&run);
+    assert!(cpu >= 1.0, "VM service {pid} used only {cpu} s of CPU");
 }

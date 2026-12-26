@@ -24,7 +24,7 @@ guest files for an ARM64 shell job limited to [literal guest commands](docs/cli/
 WSR stages the kernel, guest image with the selected scripts and its built-in signed VM helper in a private temporary directory
 under `/tmp`, boots a disposable VM and passes step stdout and stderr through; a failing step makes `wsr` exit 1.
 This experimental path runs one literal-command job in a BusyBox guest, not GitHub's Ubuntu image; isolation is unproven,
-so run only trusted workflows. The VM helper still stops every job after 20 s. Cleanup runs on scope exit; a forced stop may leave scripts on disk.
+so run only trusted workflows. A job is stopped at its `timeout-minutes` (at most 5), otherwise after 5 minutes. Cleanup runs on scope exit; a forced stop may leave scripts on disk.
 Builds without the helper and other hosts are refused before any download. Other workflow execution, permission enforcement, hook installation and Component providers are not implemented.
 
 Substantial unpublished prototype code is preserved in a local July 29 stash. It includes
