@@ -10,7 +10,7 @@ use std::{fmt, path::Path};
 ///
 /// It changes with the archive, [`crate::guest_init`] or the layout of [`base_image`].
 pub const BASE_IMAGE_SHA256: &str =
-    "ca5fbfd8101bd5c5298f9e51ee51c6167ed87c2199e80ccca94dc8f080349c41";
+    "bf28a4874ec1f28efb2ae94f62fbf301d243a33096c78b80abf8d031d5f2c972";
 
 /// `alpine-minirootfs-3.25.1-aarch64.tar.gz`, also pinned in `tools/guest-smoke/run.sh`.
 const ARCHIVE_SHA256: &str = "ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964";
@@ -130,7 +130,7 @@ mod tests {
     const LOADER: &str = "./lib/ld-musl-aarch64.so.1";
     /// SHA-256 of `base_image(b"busybox", b"loader")`, computed by a separate Python script. Update
     /// it with [`BASE_IMAGE_SHA256`] when the layout or `guest_init` changes.
-    const SAMPLE_SHA256: &str = "bdb25b1ffd07c84809fa44c1172600b27caa15903b9747ba7194d52d0668f5e3";
+    const SAMPLE_SHA256: &str = "b02d45f5c81c04fd7ad2d8fa28b26a2ede62e5c42beac20aed61d8a32f5f6509";
 
     /// A small stand-in for the Alpine archive, uncompressed.
     fn sample() -> Vec<u8> {

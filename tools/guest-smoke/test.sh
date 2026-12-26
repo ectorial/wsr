@@ -124,7 +124,7 @@ stdout bytes: 0
 stderr bytes: 33
 frame: exact expected bytes
 $gone"
-# A later step's overflow keeps the finished first step's frame, then sends a header declaring 4097 bytes.
+# A later step's overflow keeps the finished first step's frame, then sends a header declaring 65537 bytes.
 expect job-overflow 0 "$(job_boot overflow 2)
 console: guest reported output over bound
 guest result: valid experimental frame
