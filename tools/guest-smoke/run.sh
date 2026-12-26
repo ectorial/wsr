@@ -137,7 +137,7 @@ swiftc -swift-version 5 -O -module-cache-path "$cache/swift" -o "$run/vm" "$here
 codesign --force --sign - --entitlements "$here/../../crates/wsr-sandbox/helper/vm.entitlements" "$run/vm" 2>/dev/null
 services_before=$(pgrep -f "$vm_service" | wc -l)
 status=0
-"$run/vm" "$run/kernel" "$run/root.cpio" "$run" "$guest" || status=$?
+"$run/vm" "$run/kernel" "$run/root.cpio" "$run" "$guest" 20 || status=$?
 if [ "$status" = 0 ] || [ "$status" = 124 ]; then
     # Fail closed, hang included: the kernel must start /init and /init must report on the console.
     if grep -q 'Run /init as init process' "$run/console.log" &&

@@ -737,8 +737,8 @@ first executable plan, and temporarily relaxes per-step grants for `wsr run`.
 ### D-036 — Execute jobs through `wsr run` next
 
 **Decision (December 19, 2026):** the next deliveries make `wsr run FILE --job ID` execute one job in one
-disposable Linux VM. A supported literal-command job now runs on Apple silicon, but the VM helper's 20 s watchdog
-still overrides longer timeouts and the acceptance table below is not yet passed in full. Pause new dry-run flags and new
+disposable Linux VM. A supported literal-command job now runs on Apple silicon, but the acceptance table below is
+not yet passed in full. Pause new dry-run flags and new
 [guest smoke](../sandbox/README.md#current-scaffold) modes unless they unblock this path or fix a defect.
 This refines D-035 and keeps its VM boundary. For this path only, it supersedes D-031's "no execution rights"
 and D-035's rule that the preview cannot authorize execution: the built-in compiler may supply the literal plan
@@ -757,7 +757,8 @@ memory, parallel jobs, Linux hosts and other runners were not measured, so this 
   requires exactly one `--job`; none, several or an unknown ID is refused before boot. `--job` in the preview
   also selects prerequisites; execution refuses them until jobs can run in order.
 - The overall deadline is 5 minutes from VM start, plus at most 10 s for teardown. A declared `timeout-minutes`
-  above 5 is refused before boot; a lower one replaces the deadline.
+  above 5 is refused before boot; a lower one replaces the deadline. `wsr` enforces it by killing the helper;
+  the helper's own watchdog, the deadline rounded up to whole seconds plus 5 s, is only a backstop if `wsr` dies.
 - Each step may write at most 4 KiB to each of stdout and stderr; more fails the job. Finished steps' logs are
   still printed, the error names the step, and none of that step's output is shown. A step that ends another way,
   such as its shell killed by a signal, still loses them all; the accepted commands are not known to cause this.

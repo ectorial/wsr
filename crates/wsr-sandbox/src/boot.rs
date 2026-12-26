@@ -64,15 +64,27 @@ impl BootFiles {
     /// stopped by itself in the final sampling interval would look the same. Its CPU time suggests the
     /// guest was in its looping step. Other hosts and other moments of a kill are untested.
     ///
+    /// The helper's own watchdog, a backstop if this process dies, gets the deadline rounded up to whole
+    /// seconds plus 5. A deadline over 300 s, which would exceed the helper's 305 s limit, is refused
+    /// with [`io::ErrorKind::InvalidInput`] before anything runs.
+    ///
     /// Call this once per staged [`BootFiles`]: a second call fails because the output directory already
     /// exists, even after a failed or timed-out run. Stage again to retry.
     pub fn run_helper(&self, steps: NonZeroUsize, deadline: Duration) -> io::Result<HelperOutcome> {
+        if deadline > Duration::from_secs(300) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "job deadline exceeds 300 s",
+            ));
+        }
+        let watchdog = deadline.as_secs() + u64::from(deadline.subsec_nanos() > 0) + 5;
         let out = self.0.path().join("out");
         fs::create_dir(&out)?;
         let mut command = Command::new(self.helper());
         command
             .args([self.kernel(), self.initramfs(), out.clone()])
             .arg(format!("job {steps}"))
+            .arg(watchdog.to_string())
             .env_clear()
             .stdout(Stdio::null());
         match crate::supervise_helper(&mut command, deadline)? {
@@ -164,12 +176,30 @@ mod tests {
         let usage = Command::new(&helper).output().unwrap();
         assert_eq!(usage.status.code(), Some(1));
         assert!(String::from_utf8_lossy(&usage.stderr).starts_with("vm: usage"));
+        let dir = files.0.path();
+        let vm = |extra: &[&str]| {
+            Command::new(&helper)
+                .args([files.kernel(), files.initramfs(), dir.into()])
+                .args(extra)
+                .output()
+                .unwrap()
+        };
+        // With readable boot files, a missing or bad SECONDS is refused before any VM is configured.
+        let missing = vm(&["job 1"]);
+        assert_eq!(missing.status.code(), Some(1));
+        let usage = "vm: usage: vm KERNEL INITRAMFS OUT_DIR MODE SECONDS\n";
+        assert_eq!(String::from_utf8_lossy(&missing.stderr), usage);
+        for bad in ["", "0", "306", "1.5", "x", "-1"] {
+            let refused = vm(&["job 1", bad]);
+            assert_eq!(refused.status.code(), Some(1), "{bad:?}");
+            let expected = format!("vm: SECONDS must be an integer from 1 to 305, not {bad:?}\n");
+            assert_eq!(String::from_utf8_lossy(&refused.stderr), expected);
+        }
         // A missing kernel is refused before any VM is configured: exit 1, never a stop.
         fs::remove_file(files.kernel()).unwrap();
-        let dir = files.0.path();
         let missing = Command::new(&helper)
             .args([files.kernel(), files.initramfs(), dir.into()])
-            .arg("job 1")
+            .args(["job 1", "20"])
             .output()
             .unwrap();
         assert_eq!(missing.status.code(), Some(1));
@@ -203,8 +233,19 @@ cat "$1" "$2" >> "$3/result.bin""#;
         let outcome = run_fake(script, Duration::from_secs(10)).unwrap();
         assert_eq!(
             outcome,
-            HelperOutcome::Stopped(b"4|job 2|unset|KI".to_vec())
+            HelperOutcome::Stopped(b"5|job 2|unset|KI".to_vec())
         );
+    }
+
+    #[test]
+    fn watchdog_outlasts_the_deadline_by_five_whole_seconds() {
+        let script = r#"printf '%s' "$5" > "$3/result.bin""#;
+        for (deadline, watchdog) in [(10_000, "15"), (2_500, "8"), (300_000, "305")] {
+            let outcome = run_fake(script, Duration::from_millis(deadline)).unwrap();
+            assert_eq!(outcome, HelperOutcome::Stopped(watchdog.into()));
+        }
+        let over = run_fake(script, Duration::from_millis(300_001)).unwrap_err();
+        assert_eq!(over.kind(), io::ErrorKind::InvalidInput);
     }
 
     #[test]

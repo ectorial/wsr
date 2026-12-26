@@ -418,6 +418,14 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   exited 0; an `exit 29` job showed only started steps' logs and exited 1. The 20 s watchdog still overrides longer timeouts. Not Ubuntu compatibility or isolation evidence.
 - [x] An overflowing step keeps earlier steps' logs: PID 1 sends their frames, then a payload-free header; `wsr run` prints them and names
   the step (D-036). December 25, 2026, one Apple M4 Max: decoder, stand-in and real-VM tests red, then green. Not isolation evidence.
+- [x] The VM helper no longer stops every job after 20 s (WSR-16, D-036). `run_helper` passes it a watchdog of the deadline
+  rounded up to whole seconds plus 5 s, a backstop if `wsr` dies, and refuses deadlines over 300 s; the helper refuses a
+  missing, non-integer or out-of-range (1 to 305) value before configuring a VM. The guest smoke passes 20. December 25,
+  2026, one Apple M4 Max: stand-in and signed-helper unit tests red, then green. Opt-in `vm_boot.rs`: a looping step under
+  a 25 s deadline timed out between 25 and 27 s, and the helper run directly with 3 on a looping step exited 124 within
+  6 s, each leaving no VM service; both were red against the fixed 20 s watchdog (exit 124 after about 21.7 s).
+  `wsr run` accepts only `true`, `false`, `exit N` and simple `echo`, so no accepted workflow runs long enough to reach
+  its limit through the CLI; this evidence comes from `run_helper` with a looping script. Not isolation evidence.
 - [x] On Apple silicon, `wsr-sandbox`'s build script compiles `crates/wsr-sandbox/helper/vm.swift`, ad hoc signs it
   with only the virtualization entitlement and embeds it; `wsr run` stages it as mode 0500 beside the boot files
   and refuses setup in a build without it. A macOS ARM64 unit test checks `codesign --verify --strict`, the
