@@ -214,8 +214,10 @@ pipe), no VM starts and `wsr` exits 1.
 Step stdout and stderr pass through byte for byte in step order; WSR's own messages, prefixed `warning: wsr run:`
 or `error: wsr run:`, go only to stderr. A failing step stops the job, stderr names the 1-based step and its code, and `wsr` exits 1.
 A timeout (`timeout-minutes`, otherwise 5 minutes; no accepted command runs that long), a helper failure or unusable
-results exit 1 with a reason and no step output. Over 4096 bytes on one stream of a step stops the job: the finished steps' logs are
-printed, none of that step's output, and stderr names the step and the limit. The helper's 256 KiB console log or about 1 MiB result bound is reported by name. Output lost other than to a closed pipe also exits 1.
+results exit 1 with a reason and no step output. Each step can write up to 65,536 bytes (64 KiB) to stdout
+and another 65,536 to stderr. If either stream exceeds its limit, WSR stops the job, prints only earlier steps'
+logs, names the step and limit on stderr, and exits 1. The helper's 256 KiB console log or about 1 MiB result
+bound is reported by name. Output lost other than to a closed pipe also exits 1.
 Dry runs stay offline.
 
 Use `wsr run .github/workflows/example-shell.yml --dry-run` for a static dependency preview.

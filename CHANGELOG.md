@@ -7,10 +7,10 @@
   describes that shape and says the rule covers the whole file and refuses permissions other than `{}`, instead of
   blaming the steps and runner. Nothing else changes.
 - A failing `wsr` command now exits 1 when stderr is a closed pipe; it used to panic and exit 101.
-- When a later step writes more than 4096 bytes to stdout or stderr, `wsr run FILE --job ID` now prints the logs of
-  the steps that finished, names the step that overflowed and the limit, and exits 1. It used to print no step output.
-  If you already ran jobs with an earlier source build, the next run downloads about 4 MB again and needs a
-  network connection, because the guest image changed.
+- `wsr run FILE --job ID` raises each step's log limit from 4 KiB to 64 KiB each for stdout and stderr.
+  If either exceeds 65,536 bytes, WSR prints only earlier steps' logs, names the step and limit, and exits 1.
+  The guest image changed. With an older image cached, the next run reuses the verified kernel and needs
+  network access to download Alpine again (about 4 MB). Later runs reuse the verified image offline.
 - `wsr run FILE --job ID` now writes the 500 KB workflow-size warning, once, before the VM starts, instead of
   after the job. If that warning cannot be written (other than to a closed pipe, for example on a full disk),
   no VM starts and the command exits 1. `wsr inspect` and `wsr run --dry-run` are unchanged.
@@ -144,7 +144,7 @@
 
 ### Decode a job's guest results
 
-- `wsr_shell::read_guest_job_results` decodes a job's back-to-back guest frames, at most 4096 bytes per
+- `wsr_shell::read_guest_job_results` decodes a job's back-to-back guest frames, at most 65,536 bytes per
   stream, stopping at the first nonzero exit. `wsr run` decodes a job's results with it.
 
 ### Plan literal steps for arm64 Linux runners

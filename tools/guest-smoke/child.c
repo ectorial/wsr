@@ -13,7 +13,7 @@ static void put(int fd, const char *s, long n) {
     if (write(fd, s, n) != n) abort();
 }
 
-static char big[8192];
+static char big[128 * 1024];
 
 // Independently checks what PID 1 must have dropped before exec: every uid and gid is 65534, no
 // supplementary groups, no_new_privs set, and each attempt to regain uid or gid 0 fails with EPERM.
@@ -70,9 +70,9 @@ int main(int argc, char **argv) {
         put(2, "wsr guest smoke: stderr open\n", 29);
         return 0;
     }
-    if (strcmp(mode, "overflow") == 0) {  // PID 1's file size limit must cut this at 4097 bytes.
+    if (strcmp(mode, "overflow") == 0) {  // PID 1's file size limit must cut this at 65537 bytes.
         memset(big, 'x', sizeof big);
-        if (write(1, big, sizeof big) != 4097) abort();
+        if (write(1, big, sizeof big) != 65537) abort();
         return 0;
     }
     put(2, "wsr guest smoke: fail\n", 22);

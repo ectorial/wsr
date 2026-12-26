@@ -19,7 +19,7 @@ pub const MAX_GUEST_LOG_BYTES: u64 = 1 << 20;
 
 /// Largest stdout, and separately stderr, accepted from one step by [`read_guest_job_results`].
 /// It mirrors `LOG_MAX` in the guest's `init.c`; change both together.
-pub const MAX_STEP_STREAM_BYTES: u32 = 4096;
+pub const MAX_STEP_STREAM_BYTES: u32 = 65_536;
 
 /// One decoded, untrusted guest step result.
 ///
@@ -564,14 +564,14 @@ mod tests {
 
     #[test]
     fn job_stream_limits_each_stream_before_reading_payload() {
-        let max = MAX_STEP_STREAM_BYTES as usize;
+        let max = 65_536;
         let full = frame(0, &vec![b'a'; max], &vec![b'b'; max]);
         let want = row(0, &vec![b'a'; max], &vec![b'b'; max]);
         assert_eq!(
             job(&[&full[..], &full].concat()[..], 2),
             Ok((vec![want.clone(), want], false))
         );
-        for (out, err) in [(4097, 0), (0, 4097), (u32::MAX, u32::MAX)] {
+        for (out, err) in [(65_537, 0), (0, 65_537), (u32::MAX, u32::MAX)] {
             for before in [vec![], PASS.to_vec()] {
                 let header = encode(0, out, err, b"");
                 let stream = before
@@ -609,13 +609,13 @@ mod tests {
     #[test]
     fn job_stream_keeps_finished_steps_only_before_an_overflow() {
         let rows = vec![row(0, b"ab", b"xyz"), row(0, b"c", b"")];
-        for (out, err) in [(4097, 0), (0, 4097), (u32::MAX, u32::MAX)] {
+        for (out, err) in [(65_537, 0), (0, 65_537), (u32::MAX, u32::MAX)] {
             let over = encode(0, out, err, b"");
             assert_eq!(job(&over[..], 2), Ok((vec![], true)));
             let bytes = [PASS, NEXT, &over].concat();
             assert_eq!(job(&bytes[..], 3), Ok((rows.clone(), true)));
         }
-        let over = encode(0, 4097, 0, b"");
+        let over = encode(0, 65_537, 0, b"");
         // Truncated, after a failure, beyond the job or followed by a byte: no results.
         use GuestResultError::{TrailingBytes as Extra, Truncated};
         for (bytes, steps, error) in [

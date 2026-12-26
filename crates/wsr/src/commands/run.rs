@@ -1031,13 +1031,14 @@ fn step_logs_reach_their_streams_and_decide_the_exit() {
 #[test]
 fn unusable_runs_fail_without_step_output() {
     let ok = [frame(0, b"one\n", b""), frame(0, b"two\n", b"")].concat();
+    let over = frame(0, &vec![b'x'; 65_537], b"");
     #[rustfmt::skip]
     let cases: [(&[u8], _, _, _); 10] = [
         (&ok, "exec sleep 30", 100, "the job timed out after 100ms"),
         (&ok, "exit 124", 10_000, "the job timed out: the VM helper's watchdog stopped the guest"),
         (&ok, "exit 3", 10_000, "guest output exceeded a VM helper bound: 256 KiB of console log or about 1 MiB of results"),
-        (&frame(0, &[b'x'; 4097], b"")[..13], "", 10_000, "step 1 exceeded the 4096-byte limit for stdout or stderr"),
-        (&frame(0, &[b'x'; 4097], b""), "", 10_000, "unusable guest results: guest result has trailing bytes"),
+        (&over[..13], "", 10_000, "step 1 exceeded the 65536-byte limit for stdout or stderr"),
+        (&over, "", 10_000, "unusable guest results: guest result has trailing bytes"),
         (&ok, "exit 1", 10_000, "the VM helper failed with exit code 1"),
         (&ok, "kill -9 $$", 10_000, "the VM helper was killed by a signal"),
         (b"", "", 10_000, "the guest returned no results: guest setup failed or a step could not run or report"),
@@ -1064,9 +1065,9 @@ fn unusable_runs_fail_without_step_output() {
 #[cfg(unix)]
 #[test]
 fn finished_step_logs_survive_a_later_overflow() {
-    let over = &frame(0, &[b'x'; 4097], b"")[..13];
+    let over = &frame(0, &vec![b'x'; 65_537], b"")[..13];
     let res = [&frame(0, b"one\n", b"warn\n")[..], over].concat();
-    let step = "wsr run: step 2 exceeded the 4096-byte limit for stdout or stderr";
+    let step = "wsr run: step 2 exceeded the 65536-byte limit for stdout or stderr";
     let err = [NOTICE.as_bytes(), b"warn\n"].concat();
     let want = (b"one\n".to_vec(), err, Err(step.to_owned()));
     assert_eq!(fake_job(&res, "", 10_000), want);
