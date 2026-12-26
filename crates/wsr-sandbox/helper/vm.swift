@@ -56,7 +56,7 @@ final class Capture {
     }
 }
 let console = Capture(limit: 256 * 1024)  // hvc0: kernel log.
-let result = Capture(limit: 13 + (1 << 20))  // hvc1: one WSR v1 frame, or up to 8 of at most 8205 bytes.
+let result = Capture(limit: 8 * 13 + (1 << 20))  // hvc1: 8 WSR v1 headers and 16 full 64 KiB streams.
 let boot = VZLinuxBootLoader(kernelURL: URL(fileURLWithPath: args[1]))
 boot.initialRamdiskURL = URL(fileURLWithPath: args[2])
 boot.commandLine = "console=hvc0 rdinit=/init panic=-1 -- \(args[4])"

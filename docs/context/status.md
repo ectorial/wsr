@@ -418,6 +418,11 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   exited 0; an `exit 29` job showed only started steps' logs and exited 1. The 20 s watchdog still overrides longer timeouts. Not Ubuntu compatibility or isolation evidence.
 - [x] An overflowing step keeps earlier steps' logs: PID 1 sends their frames, then a payload-free header; `wsr run` prints them and names
   the step (D-036). December 25, 2026, one Apple M4 Max: decoder, stand-in and real-VM tests red, then green. Not isolation evidence.
+- [x] D-036 log limit, December 25, 2026 on one Apple M4 Max (base `fe89742`). Decoder and real VM tests
+  went red then green. `vm_examples` checked 65,536 bytes each on stdout and stderr and only earlier logs
+  at 65,537 bytes on either stream. `vm_boot` used a loop in the guest to fill both streams in all eight
+  steps and checked all 1,048,680 bytes. Literal commands would exceed the 1 MiB script budget.
+  Preserving earlier logs after a signal unrelated to overflow remains open (WSR-19).
 - [x] The VM helper no longer stops every job after 20 s (WSR-16, D-036). `run_helper` passes it a watchdog of the deadline
   rounded up to whole seconds plus 5 s, a backstop if `wsr` dies, and refuses deadlines over 300 s; the helper refuses a
   missing, non-integer or out-of-range (1 to 305) value before configuring a VM. The guest smoke passes 20. December 25,
@@ -445,7 +450,7 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   `BootFiles::run_helper` calls it; the VM-stop check is under `run_helper` below, and step-versus-job process
   lifetime (WSR-04) is untested. It is not isolation evidence.
 - [x] `wsr-sandbox::BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT job N` with an empty
-  environment under `supervise_helper`. Only exit 0 reads `result.bin`, up to the helper's 13 + 1 MiB bound; a
+  environment under `supervise_helper`. Only exit 0 reads `result.bin`, up to the helper's 1 MiB plus eight headers; a
   missing or larger file is an error, another exit is a failure with its code, and an exit first seen at or after
   the deadline a timeout. Reaping after SIGKILL and reading the file have no time bound. Unit tests stage
   `/bin/sh` stand-ins, restaged up to 100 times on Linux `ETXTBSY` (that retry not triggered on macOS): exact
@@ -454,7 +459,7 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   On macOS ARM64 the real signed helper refuses a missing kernel with exit 1 and an exact `vm: cannot read` message,
   now checked in Swift before any VM is configured (December 21, 2026, one Apple M4 Max: red against a stub
   returning a failure, then green; removing `env_clear` or the bound is caught; the Swift check was red with a VM
-  start error, then green). No guest boots in these unit tests. A literal 1,048,589 and the `vm.swift` source
+  start error, then green). No guest boots in these unit tests. A literal 1,048,680 and the `vm.swift` source
   pin the bound (red when either side drifts by one byte). The opt-in `tests/vm_boot.rs`, run only with
   `--ignored` after `run.sh prepare`, boots the pinned guest (December 22, 2026, one Apple M4 Max, three green
   runs): a two-step job stops with exact frames, including `Linux aarch64`, in under 1 s. A 6 s deadline on a
@@ -469,7 +474,7 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   Other hosts and kills during boot are untested. `wsr run` now calls it, and
   descendants of a killed helper are not killed (WSR-04). It is not isolation evidence.
 - [x] `wsr-shell::read_guest_job_results` decodes back-to-back guest frames for one job (D-036 next step): `steps`
-  frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 4096 bytes, no results
+  frames or fewer ending at the first nonzero exit, then end of stream, each stream at most 65,536 bytes, no results
   on any error (since December 25, 2026, an overflow returns the earlier results). Unit tests cover exact literal frames, every truncated prefix, extra frames and bytes with one probe
   byte, both limits refused before payload, bad headers, reader failures and a frame inside a log (December 19,
   2026: red against a stub, green after; two mutations caught). No index, authenticity, deadline or helper exit

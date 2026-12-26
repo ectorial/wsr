@@ -8,7 +8,7 @@ use std::time::Duration;
 use tempfile::TempDir;
 
 /// Most bytes the helper keeps from the guest's result port: `vm.swift`'s own bound.
-const MAX_RESULT_BYTES: u64 = 13 + (1 << 20);
+const MAX_RESULT_BYTES: u64 = 8 * 13 + (1 << 20);
 
 /// How one [`BootFiles::run_helper`] call ended (D-036). Only `Stopped` carries results.
 #[derive(Debug, PartialEq, Eq)]
@@ -270,9 +270,9 @@ cat "$1" "$2" >> "$3/result.bin""#;
 
     #[test]
     fn result_bound_is_the_helpers() {
-        assert_eq!(MAX_RESULT_BYTES, 1_048_589);
+        assert_eq!(MAX_RESULT_BYTES, 1_048_680);
         let swift = include_str!("../helper/vm.swift");
-        assert!(swift.contains("let result = Capture(limit: 13 + (1 << 20))"));
+        assert!(swift.contains("let result = Capture(limit: 8 * 13 + (1 << 20))"));
     }
 
     #[test]
