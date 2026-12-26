@@ -25,7 +25,7 @@ userland_cache=$cache/$alpine
 userland_src=${WSR_GUEST_SMOKE_USERLAND:-$userland_cache}  # Boots only; the pin still applies.
 # The prebuilt PID 1 (init.c); wsr-sandbox's GUEST_INIT_SHA256 pins the same file and says how to rebuild it.
 init_src=$root/crates/wsr-sandbox/guest/init-aarch64
-init_sha=8a88263850cfaf9517b53957a8452656016ec07abff41eb4240931e07ef9b5ae
+init_sha=bf5cbf56a551207d4421b31b92bbafc1b0e18f232b35e4a519eb02e42a64a649
 vm_service=com.apple.Virtualization.VirtualMachine
 sha() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
 case $mode in ok | fail | mixed | credentials | descriptors | shell | workflow | job | job-pass | job-overflow | job-builtins | job-builtin-false | job-unresolved | overflow | hang | prepare) ;; *) echo "usage: run.sh [prepare|ok|fail|mixed|credentials|descriptors|shell|workflow|job|job-pass|job-overflow|job-builtins|job-builtin-false|job-unresolved|overflow|hang]" >&2; exit 2 ;; esac
@@ -220,7 +220,7 @@ case $mode in
     job-pass) frame='WSR\001\000\000\000\000\013\000\000\000\000first kept\nWSR\001\000\000\000\000\000\000\000\000\013last unset\n' ;;
     job-builtins) frame='WSR\001\000\000\000\000\006\000\000\000\007ready\nfailed\nWSR\001\035\000\000\000\000\000\000\000\000' ;;
     job-builtin-false) frame='WSR\001\001\000\000\000\000\000\000\000\000' ;;
-    job-overflow) frame='WSR\001\000\000\000\000\035\000\000\000\000complete before the overflow\nWSR\001\000\000\000\020\001\000\000\000\000' ;;
+    job-overflow) frame='WSR\001\000\000\000\000\035\000\000\000\000complete before the overflow\nWSR\001\000\000\001\000\001\000\000\000\000' ;;
     job-unresolved) frame='WSR\001\177\000\000\000\000\000\000\000\041/script.1: line 1: id: not found\n' ;;
     *) frame= ;;
 esac

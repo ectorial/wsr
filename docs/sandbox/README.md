@@ -101,7 +101,8 @@ is embedded and `wsr run` refuses setup after admission and host checks, before 
 reported as none, and a running helper is killed and reaped. A failed kill returns an error instead.
 `BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT job N SECONDS` with an empty environment
 under that deadline and returns the raw, untrusted `result.bin` only after exit 0. A missing file or one over
-the helper's 13 + 1 MiB bound is an error; other exits and timeouts carry no results. An exit first seen at or
+the helper's 1,048,680-byte bound (1 MiB of logs plus eight 13-byte headers) is an error.
+Other exits and timeouts carry no results. An exit first seen at or
 after the deadline is a timeout; reaping after SIGKILL and reading the file have no time bound. The helper refuses
 an unreadable kernel or initramfs before configuring a VM. `wsr run` calls it with the job's `timeout-minutes`,
 otherwise 5 minutes. It passes the helper a watchdog of that deadline rounded up to whole seconds plus 5 s, a
@@ -129,7 +130,7 @@ writes an owned socket, rechecking an absolute deadline before every write, then
 write side for end of stream; a stalled receiver is refused, and part or all of the frame may
 already have been sent on any error. Neither proves a guest or VM.
 `read_guest_job_results` decodes one job's back-to-back frames: `steps` frames, or fewer ending at the
-first nonzero exit, then end of stream. Each stream is limited to 4096 bytes (mirroring `init.c`). An
+first nonzero exit, then end of stream. Each stream is limited to 65,536 bytes (mirroring `init.c`). An
 oversized header followed by end of stream marks an overflow in that step and returns the earlier results
 with it; any other error, including bytes after that header, returns no results. Frames carry no index, so order and authenticity are unproven; a step
 controls its own logs and exit code; the caller must separately require the VM helper to have exited
@@ -150,7 +151,7 @@ on every boot before it reports its start, hangs or runs a child; otherwise it p
 `prepare` writes only its fixed cache paths and refuses `WSR_GUEST_SMOKE_KERNEL` and
 `WSR_GUEST_SMOKE_USERLAND` before any download.
 PID 1 forks and execs the fixed `child` fixture once, with stdin `/dev/null` and separate
-memfd stdout and stderr (4 KiB each; `RLIMIT_FSIZE` stops either past 4097 bytes). Before exec the
+memfd stdout and stderr (64 KiB each, with `RLIMIT_FSIZE` set to 65,537 bytes to detect overflow). Before exec the
 child clears supplementary groups, sets real, effective and saved gid and uid to 65534 and sets
 `no_new_privs`; after redirecting stdio it closes every descriptor above 2 with Linux `close_range`
 (no fallback; failure sends no frame). PID 1 stays root to report and power off. PID 1 waits for its
@@ -166,8 +167,8 @@ refused before boot, refused `prepare`
 overrides and cache reuse without a download. It also rebuilds `init.c` in two directories with separate
 empty caches, compares both with the committed PID 1 and checks that an altered or missing one is refused
 before boot. Mixed compares the exact frame
-(exit 37, distinct binary stdout and stderr) with independent expected bytes. Overflow checks that an
-8 KiB write is cut at 4097 bytes and refused without a frame; credentials has the child itself check
+(exit 37, distinct binary stdout and stderr) with independent expected bytes. Overflow checks that a
+128 KiB write is cut at 65,537 bytes and refused without a frame; credentials has the child itself check
 every id, empty groups, `no_new_privs` and `EPERM` for regaining uid or gid 0, and must exit 0 with
 an exact marker frame. Descriptors plants a writable non-CLOEXEC stdout copy at descriptor 1000
 before the drop; the child must find descriptors 3–1023 closed (`EBADF`) and empty stdin, then send an
@@ -197,7 +198,7 @@ until a step exits nonzero. The host extracts steps the same way until WSR repor
 failure, an empty script or over 8 steps is refused before boot. PID 1 runs each script as a fresh `/bin/sh
 -e` child with the same privilege drop, limits and fresh capture files, then sends one frame per started step.
 If any step cannot be started or captured or exits abnormally, it sends nothing at all. If a step overflows, even
-when `SIGXFSZ` kills it, PID 1 sends the finished steps' frames, then a 13-byte header declaring 4097 stdout bytes
+when `SIGXFSZ` kills it, PID 1 sends the finished steps' frames, then a 13-byte header declaring 65,537 stdout bytes
 and no payload. The host
 splits the stream by length fields, checks each frame's exit code and compares every byte. `job` stops at the
 second step's exit 29, so the third sends nothing; `job-pass` runs to its last step; `job-overflow` keeps its

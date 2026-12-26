@@ -169,6 +169,28 @@ fn helper_boots_the_guest_and_returns_its_frames() {
 
 #[test]
 #[ignore = "boots the pinned guest; needs tools/guest-smoke/run.sh prepare"]
+fn eight_steps_fill_both_streams() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    // Literal echo scripts for 1 MiB of logs would exceed the 1 MiB script budget.
+    let out = "x".repeat(255);
+    let err = "y".repeat(255);
+    let script =
+        format!("i=0; while [ $i -lt 256 ]; do echo {out}; echo {err} >&2; i=$((i+1)); done\n");
+    let files = stage(&[script.as_str(); 8]);
+    let run = run(&files, 8, Duration::from_secs(15));
+    sole_service_exits(&run);
+    let HelperOutcome::Stopped(bytes) = run.outcome else {
+        panic!("full job failed: {:?}", run.outcome);
+    };
+    let mut frame = b"WSR\x01\x00\x00\x01\x00\x00\x00\x01\x00\x00".to_vec();
+    frame.extend(format!("{out}\n").repeat(256).bytes());
+    frame.extend(format!("{err}\n").repeat(256).bytes());
+    assert_eq!(bytes.len(), 1_048_680);
+    assert!(bytes == frame.repeat(8));
+}
+
+#[test]
+#[ignore = "boots the pinned guest; needs tools/guest-smoke/run.sh prepare"]
 fn deadline_kill_stops_the_vm() {
     let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
     let files = stage(&["while :; do :; done\n"]);
