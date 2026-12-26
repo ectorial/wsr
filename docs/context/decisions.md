@@ -759,7 +759,7 @@ memory, parallel jobs, Linux hosts and other runners were not measured, so this 
 - The overall deadline is 5 minutes from VM start, plus at most 10 s for teardown. A declared `timeout-minutes`
   above 5 is refused before boot; a lower one replaces the deadline. `wsr` enforces it by killing the helper;
   the helper's own watchdog, the deadline rounded up to whole seconds plus 5 s, is only a backstop if `wsr` dies.
-- Each step may write at most 4 KiB to each of stdout and stderr; more fails the job. Finished steps' logs are
+- Each step may write up to 64 KiB to stdout and another 64 KiB to stderr. More fails the job. Finished steps' logs are
   still printed, the error names the step, and none of that step's output is shown. A step that ends another way,
   such as its shell killed by a signal, still loses them all; the accepted commands are not known to cause this.
 - Each job gets a new VM. Add warm VMs or snapshots only if the measurements D-035 requires show a need.
@@ -823,8 +823,8 @@ compared with GitHub's merged log.
 
 **Gaps after that, in order:**
 
-1. Raise the 4 KiB cap per stream toward the decoder's 1 MiB per step (both streams combined) and the helper's
-   1 MiB cap per job, and keep the logs of finished steps when a later step ends by a signal.
+1. Keep the logs of finished steps when a later step ends by a signal (WSR-19, open). The raised 64 KiB
+   per-stream limit lets all eight steps fill both streams within 1 MiB of logs plus eight frame headers.
 2. A writable workspace shared by the job's steps.
 3. `env`, `GITHUB_ENV` and outputs.
 4. `bash` and a fuller userland, then more steps and `needs`.

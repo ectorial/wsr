@@ -7,6 +7,7 @@
 // job, overflow or hang (never reports). Any other privilege drop, descriptor close, exec, capture or
 // bound error, in any step, and any overflow outside job mode, fails closed: no frame is sent.
 #define _GNU_SOURCE
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -23,11 +24,16 @@
 #include <termios.h>
 #include <unistd.h>
 
-enum { LOG_MAX = 4096 };  // Per-stream bound; more captured output fails closed.
+enum { LOG_MAX = 65536 };  // Per-stream bound; more captured output fails closed.
 enum { STEPS_MAX = 8 };   // Same bound as run.sh; one digit in "/script.N".
 // Each frame: magic, version, exit code, big-endian stdout and stderr lengths, then both logs.
 static unsigned char frames[STEPS_MAX * (13 + 2 * LOG_MAX)];
 static int over;  // Set when a captured stream exceeds LOG_MAX.
+
+static void put_length(unsigned char *field, uint32_t length) {
+    uint32_t be = htonl(length);
+    memcpy(field, &be, sizeof be);
+}
 
 // Copies one captured stream to frame + at and its length to the big-endian field at len_at.
 static long take(int fd, unsigned char *frame, int len_at, long at) {
@@ -36,8 +42,7 @@ static long take(int fd, unsigned char *frame, int len_at, long at) {
     if (st.st_size > LOG_MAX) return over = 1, -1;
     long n = st.st_size;
     if (pread(fd, frame + at, n, 0) != n) return -1;
-    frame[len_at + 2] = n >> 8;  // n <= LOG_MAX, so the two high bytes stay zero.
-    frame[len_at + 3] = n & 0xff;
+    put_length(frame + len_at, n);
     return n;
 }
 
@@ -96,9 +101,9 @@ static long run_job(const char *count) {
         unsigned char *frame = frames + len;
         long n = run("job", script, frame);
         if (n < 0 && over) {  // Also when the limit killed the child: run captures before checking it.
-            static const unsigned char big[13] = {'W', 'S', 'R', 1, 0, 0, 0, (LOG_MAX + 1) >> 8, (LOG_MAX + 1) & 0xff};
-            memcpy(frame, big, sizeof big);  // Fits: a finished frame is at most 13 + 2 * LOG_MAX bytes.
-            return len + sizeof big;
+            memset(frame + 4, 0, 9);  // Keep the magic and version, discard any captured stdout length.
+            put_length(frame + 5, LOG_MAX + 1);
+            return len + 13;
         }
         if (n < 0) return -1;
         len += n;
@@ -139,8 +144,16 @@ int main(int argc, char **argv) {
     struct termios raw;
     if (fd >= 0 && tcgetattr(fd, &raw) == 0) {
         cfmakeraw(&raw);  // No newline translation: the frame is binary. Setup errors send nothing.
-        // A short write leaves a truncated frame the host refuses.
-        if (tcsetattr(fd, TCSANOW, &raw) == 0 && write(fd, frames, len) == len) tcdrain(fd);
+        if (tcsetattr(fd, TCSANOW, &raw) == 0) {
+            long sent = 0;
+            while (sent < len) {
+                ssize_t n = write(fd, frames + sent, len - sent);
+                if (n < 0 && errno == EINTR) continue;
+                if (n <= 0) break;  // The host refuses incomplete results.
+                sent += n;
+            }
+            if (sent == len) tcdrain(fd);
+        }
     }
     if (fd >= 0) close(fd);
     sync();
