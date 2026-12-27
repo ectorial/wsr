@@ -52,9 +52,9 @@ fn helper_configures_only_boot_loader_cpu_memory_and_two_serial_ports() {
         "{DECISION}: the helper touches a different member of the VM configuration"
     );
 
-    let ports = "config.serialPorts = [console.port, result.port]\n";
+    let ports = "config.serialPorts = [console.port, result.port]";
     assert_eq!(
-        SOURCE.matches(ports).count(),
+        SOURCE.lines().filter(|line| line.trim() == ports).count(),
         1,
         "{DECISION}: serialPorts is not exactly the two console ports"
     );
