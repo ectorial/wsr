@@ -629,28 +629,28 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
         &unsupported("a", 2, "a ${{ }} expression"),
         "github.sha",
     );
-    // File-wide and deterministic: job `b` comes before `c`, and its lowest step before its later one.
-    let jobs = |runner: &str, b: &str, c: &str| {
-        let job =
-            |id: &str, steps: &str| format!("  {id}:\n    runs-on: {runner}\n    steps:\n{steps}");
-        workflow(&(step("echo ok") + &tail), "") + &job("b", b) + &job("c", c)
-    };
     let (arm, both) = (
         "ubuntu-24.04-arm",
         step("echo ok") + &step(expression) + &step(nul),
     );
+    // Job `c` is written before `b`, so a refusal naming `b` proves ID order, not file order. In `b`,
+    // steps 2 and 3 are both refused, and the lower one is named.
+    let jobs = |c_runner: &str, c_steps: &str| {
+        let job = |id: &str, runner: &str, steps: &str| {
+            format!("  {id}:\n    runs-on: {runner}\n    steps:\n{steps}")
+        };
+        workflow(&(step("echo ok") + &tail), "")
+            + &job("c", c_runner, c_steps)
+            + &job("b", arm, &both)
+    };
     refuse(
-        jobs(arm, &both, &step(nul)),
+        jobs(arm, &step(nul)),
         &unsupported("b", 2, "a ${{ }} expression"),
         "github.sha",
     );
-    // Any other shape problem keeps the shape message, even beside an expression.
+    // Only job `c`'s runner is wrong, so a later job's shape problem outranks an earlier job's script.
     let shape = "wsr run: the whole workflow file, not only the selected job, must have only unconfigured push and workflow_dispatch triggers";
-    refuse(
-        jobs("ubuntu-latest", &both, &step(nul)),
-        shape,
-        "github.sha",
-    );
+    refuse(jobs("ubuntu-latest", &step("echo ok")), shape, "github.sha");
     refuse(
         workflow("      - run: echo ok\n", "permissions: {contents: read}\n"),
         "; permissions other than {} are refused",
