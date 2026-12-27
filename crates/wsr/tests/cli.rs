@@ -518,6 +518,7 @@ fn failed_download_on_a_cache_miss_names_the_asset_and_starts_no_vm() {
         stderr.starts_with("error: wsr run: guest setup failed: could not prepare the Kata 4.4.0 kernel: download failed ("),
         "{output:?}"
     );
+    assert_eq!(stderr.lines().count(), 1, "{output:?}");
     assert!(
         stderr.ends_with(") from https://github.com/kata-containers/kata-containers/releases/download/4.4.0/kata-static-substrate-4.4.0-arm64.tar.zst\n"),
         "{output:?}"
