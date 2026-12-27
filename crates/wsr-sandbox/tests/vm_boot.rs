@@ -238,15 +238,32 @@ fn orphaned_helper_stops_its_guest_after_seconds() {
     let files = stage(&["while :; do :; done\n"]);
     let out = files.kernel().with_file_name("out");
     std::fs::create_dir(&out).unwrap();
-    // Run directly, as if `wsr` had died: only the helper's own watchdog can stop the guest.
+    // Run directly, as if `wsr` had died: only the helper's own watchdog should stop the guest.
     let run = watch(Duration::from_secs(3), || {
-        let status = Command::new(files.helper())
+        let mut helper = Command::new(files.helper())
             .args([files.kernel(), files.initramfs(), out])
             .args(["job 1", "3"])
             .env_clear()
             .stdout(Stdio::null())
-            .status()
+            .spawn()
             .unwrap();
+        // Well past the 6 s limit below. A watchdog that never fires must not hang the test or
+        // leave a busy VM behind, so past the bound the test tries to stop the helper it started.
+        let bound = Duration::from_secs(10);
+        let spawned = Instant::now();
+        let status = loop {
+            if let Ok(Some(status)) = helper.try_wait() {
+                break status;
+            }
+            if spawned.elapsed() >= bound {
+                helper
+                    .kill()
+                    .expect("failed to kill helper after it was not seen to exit in time");
+                helper.wait().unwrap();
+                panic!("helper not seen to exit within {bound:?}");
+            }
+            thread::sleep(Duration::from_millis(10));
+        };
         HelperOutcome::Failed(status.code())
     });
     assert_eq!(run.outcome, HelperOutcome::Failed(Some(124)));
