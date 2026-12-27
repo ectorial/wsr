@@ -248,7 +248,7 @@ fn orphaned_helper_stops_its_guest_after_seconds() {
             .spawn()
             .unwrap();
         // Well past the 6 s limit below. A watchdog that never fires must not hang the test or
-        // leave a busy VM behind, so past the bound the test stops the helper it started.
+        // leave a busy VM behind, so past the bound the test tries to stop the helper it started.
         let bound = Duration::from_secs(10);
         let spawned = Instant::now();
         let status = loop {
