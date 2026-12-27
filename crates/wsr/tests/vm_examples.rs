@@ -1,7 +1,8 @@
 //! Opt-in `wsr run` of the `example-vm-*.yml` dogfood workflows in the real VM, ARM64 macOS only.
-//! GitHub runs the same unchanged files. The first run downloads the pinned guest files; run them with
-//! `cargo test -p wsr --test vm_examples -- --ignored`. The cache refusal tests boot no VM but need
-//! the real kernel, copied from the developer's cache.
+//! GitHub runs the same unchanged files. On a fresh machine, first run
+//! `cargo test -p wsr --test vm_examples -- --ignored passing_example_runs_every_step` alone: it
+//! downloads and caches the pinned guest files, which the two cache refusal tests (no VM, real
+//! kernel copied from that cache) need. Then run the whole suite with `-- --ignored`.
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
 use std::path::Path;
@@ -236,7 +237,7 @@ fn run_with_kernel_cached(
         .join("Library/Application Support/wsr/guest")
         .join(format!("sha256-{}", wsr_sandbox::KERNEL_SHA256));
     let kernel = std::fs::read(&real).unwrap_or_else(|_| {
-        panic!("the kernel is not cached at {real:?}; run another vm_examples test first")
+        panic!("the kernel is not cached at {real:?}; run `passing_example_runs_every_step` first")
     });
     let home = tempfile::tempdir().unwrap();
     let cache = home.path().join("Library/Application Support/wsr/guest");
