@@ -238,7 +238,7 @@ fn orphaned_helper_stops_its_guest_after_seconds() {
     let files = stage(&["while :; do :; done\n"]);
     let out = files.kernel().with_file_name("out");
     std::fs::create_dir(&out).unwrap();
-    // Run directly, as if `wsr` had died: only the helper's own watchdog can stop the guest.
+    // Run directly, as if `wsr` had died: only the helper's own watchdog should stop the guest.
     let run = watch(Duration::from_secs(3), || {
         let mut helper = Command::new(files.helper())
             .args([files.kernel(), files.initramfs(), out])
@@ -252,13 +252,17 @@ fn orphaned_helper_stops_its_guest_after_seconds() {
         let bound = Duration::from_secs(10);
         let spawned = Instant::now();
         let status = loop {
-            if let Some(status) = helper.try_wait().unwrap() {
+            if let Ok(Some(status)) = helper.try_wait() {
                 break status;
             }
             if spawned.elapsed() >= bound {
-                let _ = helper.kill();
-                let _ = helper.wait();
-                panic!("helper still running after {bound:?}: its watchdog did not stop the guest");
+                helper
+                    .kill()
+                    .expect("helper outlived its bound and could not be killed");
+                helper.wait().unwrap();
+                panic!(
+                    "helper not seen to exit within {bound:?}: its watchdog did not stop the guest in time"
+                );
             }
             thread::sleep(Duration::from_millis(10));
         };
