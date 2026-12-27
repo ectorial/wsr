@@ -48,6 +48,8 @@
 
 ### Prepare Linux guest files and run one job
 
+- The VM helper now checks its configuration before creating the VM and exits 1, naming the device kinds, if it
+  holds any device besides its two serial ports, such as a network, shared-directory or disk device.
 - Before guest setup, `wsr run FILE --job ID` now rejects scripts outside the limited
   `true`, `false`, `exit N` and `echo TEXT` grammar. Offline previews are unchanged.
 - `wsr run FILE --job ID` also accepts `echo` with one quoted word, such as `echo "Build done!"`
