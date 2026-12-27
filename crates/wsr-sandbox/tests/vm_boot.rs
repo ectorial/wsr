@@ -258,11 +258,9 @@ fn orphaned_helper_stops_its_guest_after_seconds() {
             if spawned.elapsed() >= bound {
                 helper
                     .kill()
-                    .expect("helper outlived its bound and could not be killed");
+                    .expect("failed to kill helper after it was not seen to exit in time");
                 helper.wait().unwrap();
-                panic!(
-                    "helper not seen to exit within {bound:?}: its watchdog did not stop the guest in time"
-                );
+                panic!("helper not seen to exit within {bound:?}");
             }
             thread::sleep(Duration::from_millis(10));
         };
