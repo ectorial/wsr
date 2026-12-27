@@ -490,6 +490,45 @@ fn job_selection_requires_an_id() {
     }
 }
 
+/// A cache miss with the network denied: curl fails at once, before any file or VM exists.
+#[test]
+fn failed_download_on_a_cache_miss_names_the_asset_and_starts_no_vm() {
+    if !cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        || wsr_sandbox::vm_helper().is_none()
+    {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("flow.yml");
+    fs::write(&file, "on: push\ndefaults:\n  run:\n    shell: sh\njobs:\n  one:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: echo ok\n").unwrap();
+    let output = Command::new("/usr/bin/sandbox-exec")
+        .args(["-p", "(version 1)(allow default)(deny network*)"])
+        .arg(env!("CARGO_BIN_EXE_wsr"))
+        .arg("run")
+        .arg(&file)
+        .args(["--job", "one"])
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    // The status text after "download failed" is curl's exit code, which depends on the sandbox.
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.starts_with("error: wsr run: guest setup failed: could not prepare the Kata 4.4.0 kernel: download failed ("),
+        "{output:?}"
+    );
+    assert_eq!(stderr.lines().count(), 1, "{output:?}");
+    assert!(
+        stderr.ends_with(") from https://github.com/kata-containers/kata-containers/releases/download/4.4.0/kata-static-substrate-4.4.0-arm64.tar.zst\n"),
+        "{output:?}"
+    );
+    assert!(
+        !home.path().join("Library").exists(),
+        "the cache was created"
+    );
+}
+
 #[test]
 fn guest_setup_follows_validation_and_skips_previews() {
     let dir = tempfile::tempdir().unwrap();
@@ -572,10 +611,18 @@ fn guest_setup_follows_validation_and_skips_previews() {
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(1));
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains(setup[1]),
-            "{output:?}"
-        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(setup[1]), "{output:?}");
+        if wsr_sandbox::vm_helper().is_some() {
+            // The experimental notice is written only once a VM is about to start, so an exact
+            // stderr without it shows none started.
+            assert!(output.stdout.is_empty(), "{output:?}");
+            assert_eq!(
+                stderr,
+                "error: wsr run: guest setup failed: could not prepare the Kata 4.4.0 kernel: the file does not match its pin\n"
+            );
+            assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
+        }
         assert_eq!(fs::read(kernel).unwrap(), b"damaged");
     } else {
         refusal(job, "Apple silicon");
