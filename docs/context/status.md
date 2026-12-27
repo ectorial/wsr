@@ -428,6 +428,12 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   `job 'ID' decoded scripts total N bytes; at most 1048576 bytes are allowed`, never echoing script text. A CLI test
   refuses 1,048,577 decoded bytes and, at exactly 1,048,576, reaches admission without touching the guest cache. Red against the
   old combined message, then green; changing the check to `<` fails the exact-limit case. Not isolation evidence.
+- [x] `wsr run` names the job and step of a refused `${{` or NUL script (WSR-15, D-036): `job 'ID' step N contains a
+  ${{ }} expression, which is not supported` (or `a NUL byte`), never echoing script text. The decoder returns a typed
+  refusal that the previews discard; any other shape problem, even beside one, keeps the whole-file message. A CLI test
+  covers NUL, a single-quoted expression that admission alone accepts, an unselected job and the mixed case, each with an
+  admission-refused step so no fixture reaches the guest. Only the NUL case was observed red (the test stops at its
+  first failure); all pass green. Not isolation evidence.
 - [x] The VM helper no longer stops every job after 20 s (WSR-16, D-036). `run_helper` passes it a watchdog of the deadline
   rounded up to whole seconds plus 5 s, a backstop if `wsr` dies, and refuses deadlines over 300 s; the helper refuses a
   missing, non-integer or out-of-range (1 to 305) value before configuring a VM. The guest smoke passes 20. December 25,

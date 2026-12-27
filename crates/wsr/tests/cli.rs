@@ -610,12 +610,46 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
         command,
         "private",
     );
-    // The decoder refuses a decoded NUL before admission, so it gets the shape message.
+    // The decoder refuses these before admission. Every fixture also ends in `ls private` in job
+    // `a`, which admission refuses, so a lost decoder refusal still stops before the guest.
+    let (expression, nul) = ("echo '${{ github.sha }}'", "\"echo a\\0b\"");
+    let step = |run: &str| format!("      - run: {run}\n");
+    let tail = step("ls private");
+    let unsupported = |job: &str, n: u32, what: &str| {
+        format!("wsr run: job '{job}' step {n} contains {what}, which is not supported")
+    };
+    refuse(
+        workflow(&(step("echo ok") + &step(nul) + &tail), ""),
+        &unsupported("a", 2, "a NUL byte"),
+        "echo a",
+    );
+    // Admission alone would accept the single-quoted expression.
+    refuse(
+        workflow(&(step("echo ok") + &step(expression) + &tail), ""),
+        &unsupported("a", 2, "a ${{ }} expression"),
+        "github.sha",
+    );
+    // File-wide and deterministic: job `b` comes before `c`, and its lowest step before its later one.
+    let jobs = |runner: &str, b: &str, c: &str| {
+        let job =
+            |id: &str, steps: &str| format!("  {id}:\n    runs-on: {runner}\n    steps:\n{steps}");
+        workflow(&(step("echo ok") + &tail), "") + &job("b", b) + &job("c", c)
+    };
+    let (arm, both) = (
+        "ubuntu-24.04-arm",
+        step("echo ok") + &step(expression) + &step(nul),
+    );
+    refuse(
+        jobs(arm, &both, &step(nul)),
+        &unsupported("b", 2, "a ${{ }} expression"),
+        "github.sha",
+    );
+    // Any other shape problem keeps the shape message, even beside an expression.
     let shape = "wsr run: the whole workflow file, not only the selected job, must have only unconfigured push and workflow_dispatch triggers";
     refuse(
-        workflow("      - run: echo ok\n      - run: \"echo a\\0b\"\n", ""),
+        jobs("ubuntu-latest", &both, &step(nul)),
         shape,
-        "echo a",
+        "github.sha",
     );
     refuse(
         workflow("      - run: echo ok\n", "permissions: {contents: read}\n"),
