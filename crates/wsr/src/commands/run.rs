@@ -154,12 +154,22 @@ fn write_timeouts(out: &mut String, job: &JobSummary) -> std::fmt::Result {
 }
 
 // D-036 admits complete literal lines only. Never normalize the staged bytes.
+// A whole-line comment is not a command; the guest shell discards it to the end of its line.
 fn admitted_script(script: &str) -> bool {
     let mut seen = false;
     for line in script.split('\n') {
         let line = line.trim_matches([' ', '\t']);
         if line.is_empty() {
             continue;
+        }
+        if line.starts_with('#') {
+            if line
+                .bytes()
+                .all(|b| b == b'\t' || (b' '..=b'~').contains(&b))
+            {
+                continue;
+            }
+            return false;
         }
         seen = true;
         if matches!(line, "true" | "false") {
@@ -1214,6 +1224,12 @@ fn guest_command_boundaries() {
         "echo '# ; | & > * ~'",
         "echo \"# ; | & > * ~\"",
         "echo \"a::b\"\necho 'x ::y ##z'",
+        "# note\ntrue",
+        "true\n \t# indented\n",
+        "#\ntrue",
+        "#!/bin/sh\necho a",
+        "# \"q\" 'q' $(id) `id` ; | & > \t x\ntrue",
+        "# ends with a backslash \\\necho a",
     ] {
         assert!(admitted_script(script), "{script:?}");
     }
@@ -1269,6 +1285,14 @@ fn guest_command_boundaries() {
         "echo 'a'\nls",
         "echo a\0b",
         "true\nfalse\nls",
+        "# note",
+        "# a\n\n \t\n# b\n",
+        "# a\rb\ntrue",
+        "# é\ntrue",
+        "# a\x7fb\ntrue",
+        "# note\nls",
+        "true # x",
+        "echo a # x",
     ] {
         assert!(!admitted_script(script), "{script:?}");
     }

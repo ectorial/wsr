@@ -128,6 +128,37 @@ jobs:
 
 #[test]
 #[ignore = "boots a real VM"]
+fn comment_lines_are_ignored_by_the_guest_shell() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("comments.yml");
+    std::fs::write(
+        &file,
+        r#"on: workflow_dispatch
+permissions: {}
+jobs:
+  steps:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - shell: sh
+        run: |
+          #!/bin/sh
+          echo first
+          # $(id) `id` "unbalanced ' exit 9
+          echo "second" >&2
+            # indented
+          # ends with a backslash \
+          echo third
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        run_file(&file),
+        (Some(0), "first\nthird\n".to_owned(), "second\n".to_owned())
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM"]
 fn both_streams_at_the_limit_are_printed_in_full() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("full.yml");
