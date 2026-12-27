@@ -19,7 +19,7 @@ including `cache list/verify/purge` and `hook install/remove`.
 Seven placeholder leaves write `error: wsr <command>: not implemented yet` followed by a newline
 to stderr, leave stdout empty, and exit with code 1. The command name includes the nested
 leaf, such as `wsr cache verify`. Those placeholders open no workflow file and initialize no configuration, hook, cache,
-service, provider, or execution backend. Supplied nonexistent paths reach the same placeholder.
+service, provider, or execution backend.
 Without `--dry-run`, `run` needs exactly one `--job`; see [Guest commands](#guest-commands).
 `inspect` instead implements the bounded source-inspection contract below.
 

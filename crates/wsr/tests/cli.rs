@@ -51,7 +51,7 @@ fn closed_stderr_keeps_the_failure_exit() {
 }
 
 #[test]
-fn valid_options_and_nonexistent_paths_still_reach_placeholders() {
+fn valid_options_still_reach_placeholders() {
     let directory = tempfile::tempdir().unwrap();
     assert_placeholder(
         &invoke(&["daemon", "--install"], directory.path()),
@@ -240,6 +240,13 @@ fn operational_commands_leave_repository_sentinels_untouched() {
         missing.stderr,
         b"error: wsr run: --dry-run requires a workflow file\n"
     );
+    for args in [&["run"][..], &["run", "workflow.yml"]] {
+        let output = invoke(args, root);
+        assert!(String::from_utf8_lossy(&output.stderr).contains("select exactly one job"));
+        let mut after = BTreeMap::new();
+        snapshot(root, root, &mut after);
+        assert_eq!(before, after, "files changed by {args:?}");
+    }
     for (args, command) in cases {
         assert_placeholder(&invoke(args, root), command);
         let mut after = BTreeMap::new();
