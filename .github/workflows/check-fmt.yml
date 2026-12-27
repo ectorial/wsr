@@ -21,5 +21,6 @@ jobs:
         uses: moonrepo/setup-rust@v1.3.0
         with:
           inherit-toolchain: true
+          cache: false # Caching also installs cargo-cache, which can stall the job.
       - name: "Format"
         run: cargo xtask ci --job format
