@@ -5,7 +5,6 @@ use std::process::{Command, Output};
 
 const LEAVES: &[(&[&str], &str)] = &[
     (&["init"], "init"),
-    (&["run"], "run"),
     (&["daemon"], "daemon"),
     (&["cache", "list"], "cache list"),
     (&["cache", "verify"], "cache verify"),
@@ -52,25 +51,41 @@ fn closed_stderr_keeps_the_failure_exit() {
 }
 
 #[test]
-fn valid_options_and_nonexistent_paths_still_reach_placeholders() {
+fn valid_options_still_reach_placeholders() {
     let directory = tempfile::tempdir().unwrap();
-    for (args, command) in [
-        (&["run", "missing.yml"][..], "run"),
-        (
-            &[
-                "run",
-                "workflow.yml",
-                "--event",
-                "push",
-                "--verbose",
-                "--format",
-                "human",
-            ][..],
+    assert_placeholder(
+        &invoke(&["daemon", "--install"], directory.path()),
+        "daemon",
+    );
+}
+
+#[test]
+fn run_without_exactly_one_job_names_the_rule() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("flow.yml"), "on: push\njobs: {}\n").unwrap();
+    for args in [
+        &["run"][..],
+        &["run", "missing.yml"],
+        &["run", "flow.yml"],
+        &[
             "run",
-        ),
-        (&["daemon", "--install"][..], "daemon"),
+            "workflow.yml",
+            "--event",
+            "push",
+            "--verbose",
+            "--format",
+            "human",
+        ],
+        &["run", "flow.yml", "--job", "a", "--job", "b"],
     ] {
-        assert_placeholder(&invoke(args, directory.path()), command);
+        let output = invoke(args, directory.path());
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            "error: wsr run: select exactly one job: wsr run FILE --job ID; list a file's jobs with wsr inspect FILE\n",
+            "{args:?}"
+        );
     }
 }
 
@@ -96,6 +111,7 @@ fn help_and_version_succeed_without_operational_output() {
         .map(|(_, path)| path.split(' ').collect())
         .collect();
     paths.extend([
+        vec!["run"],
         vec!["cache"],
         vec!["hook"],
         vec!["inspect"],
@@ -224,6 +240,13 @@ fn operational_commands_leave_repository_sentinels_untouched() {
         missing.stderr,
         b"error: wsr run: --dry-run requires a workflow file\n"
     );
+    for args in [&["run"][..], &["run", "workflow.yml"]] {
+        let output = invoke(args, root);
+        assert!(String::from_utf8_lossy(&output.stderr).contains("select exactly one job"));
+        let mut after = BTreeMap::new();
+        snapshot(root, root, &mut after);
+        assert_eq!(before, after, "files changed by {args:?}");
+    }
     for (args, command) in cases {
         assert_placeholder(&invoke(args, root), command);
         let mut after = BTreeMap::new();
