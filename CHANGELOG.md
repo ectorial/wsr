@@ -4,7 +4,8 @@
 
 - `wsr run FILE --job ID` now names the job and the step number when a step uses a command outside `true`, `false`,
   `exit N` and `echo TEXT`, without echoing the script. It also names the job and step of a `run` script that contains
-  `${{` or a NUL byte, in any job of the file, and says which; it used to get the whole-file message.
+  `${{` or a NUL byte, in any job of the file, and says which; it used to get the whole-file message. For the selected
+  job it adds `; expected true, false, exit N or echo TEXT`; for another job, `in any job of the file`.
   When the workflow file is otherwise outside the supported shape, it now
   describes that shape and says the rule covers the whole file and refuses permissions other than `{}`, instead of
   blaming the steps and runner. Nothing else changes.

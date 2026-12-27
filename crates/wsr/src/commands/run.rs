@@ -210,6 +210,8 @@ fn quoted_text(text: &str) -> bool {
         && !inner.windows(3).any(|w| w == b"##[")
 }
 
+const GUEST_COMMANDS: &str = "true, false, exit N or echo TEXT";
+
 fn admitted_scripts(mut plan: wsr_gha::LiteralPlan, id: &str) -> anyhow::Result<Vec<String>> {
     let scripts = plan
         .take_scripts(id)
@@ -217,7 +219,7 @@ fn admitted_scripts(mut plan: wsr_gha::LiteralPlan, id: &str) -> anyhow::Result<
     // Job IDs are validated identifiers; the script text is never echoed.
     if let Some(index) = scripts.iter().position(|script| !admitted_script(script)) {
         anyhow::bail!(
-            "wsr run: job '{id}' step {} uses an unsupported guest command; expected true, false, exit N or echo TEXT",
+            "wsr run: job '{id}' step {} uses an unsupported guest command; expected {GUEST_COMMANDS}",
             index + 1
         );
     }
@@ -350,10 +352,14 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
                     wsr_gha::Construct::Expression => "a ${{ }} expression",
                     wsr_gha::Construct::Nul => "a NUL byte",
                 };
+                // Another job may use other literal commands, so only the selected job gets the list.
+                let end = if job == *id {
+                    format!("; expected {GUEST_COMMANDS}")
+                } else {
+                    " in any job of the file".to_owned()
+                };
                 // Job IDs are validated identifiers (inspection ran first); no script text is echoed.
-                anyhow::anyhow!(
-                    "wsr run: job '{job}' step {step} contains {what}, which is not supported"
-                )
+                anyhow::anyhow!("wsr run: job '{job}' step {step} contains {what}, which is not supported{end}")
             }
             wsr_gha::Refusal::Shape => anyhow::anyhow!(
                 "wsr run: the whole workflow file, not only the selected job, must have {}; permissions other than {{}} are refused",
