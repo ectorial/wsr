@@ -867,9 +867,9 @@ this grammar, matching bytes from beginning to end, including the last line with
 - December 27, 2026 refinement: a whole-line comment is accepted. After the trim, its first
   byte is `#`, and every byte is a tab or printable ASCII; any other byte refuses the job.
   A comment is not a command, so a script needs at least one command besides comments. A
-  comment after a command stays refused. The shell discards a comment to the end of its line
-  with no expansion, and the bytes stay restricted. A trailing backslash does not join the
-  next line, so the next line still runs. Scripts are still passed unchanged.
+  comment on the same line as a command stays refused. The shell discards a comment to the end
+  of its line with no expansion, and the bytes stay restricted. A trailing backslash does not
+  join the next line, so the next line still runs. Scripts are still passed unchanged.
 
 This deliberately rejects many valid GitHub scripts. Checking only the first word misses
 substitutions and later commands. A general shell parser adds maintenance and still cannot

@@ -204,7 +204,7 @@ start with `-`, start with `::` (even after spaces) or contain `##[` (GitHub wor
 the closing quote other than ` >&2`. Use a single space after the command and before redirection.
 A line whose first byte is `#`, after that trim, is a comment. It may hold only tabs and printable ASCII.
 A comment is not a command, so a script of only comments and blank lines is refused.
-A comment after a command is refused.
+A comment on the same line as a command is refused.
 Richer scripts such as the smoke harness examples remain previewable.
 A refusal names the job and the 1-based number of the first step that breaks these rules, never the script text.
 A run script with `${{` or a NUL byte anywhere in the file, even in an unselected job, is refused the same way, naming
