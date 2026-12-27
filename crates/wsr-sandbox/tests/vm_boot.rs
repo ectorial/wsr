@@ -275,7 +275,7 @@ fn orphaned_helper_stops_its_guest_after_seconds() {
 
 #[test]
 #[ignore = "boots the pinned guest; needs tools/guest-smoke/run.sh prepare"]
-fn host_environment_does_not_reach_the_guest() {
+fn guest_step_exports_only_the_expected_environment() {
     let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
     // Cargo sets this for every test process; `set_var` would need unsafe code.
     let marker = std::env::var("CARGO_MANIFEST_DIR").expect("the host marker is not set");
