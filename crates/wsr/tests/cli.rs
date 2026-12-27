@@ -648,9 +648,9 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
         &unsupported("b", 2, "a ${{ }} expression"),
         "github.sha",
     );
-    // Only job `c`'s runner is wrong, so a later job's shape problem outranks an earlier job's script.
+    // `c`'s wrong runner outranks both its own refused script and `b`'s, which is earlier in ID order.
     let shape = "wsr run: the whole workflow file, not only the selected job, must have only unconfigured push and workflow_dispatch triggers";
-    refuse(jobs("ubuntu-latest", &step("echo ok")), shape, "github.sha");
+    refuse(jobs("ubuntu-latest", &step(nul)), shape, "github.sha");
     refuse(
         workflow(
             &(step("echo ok") + &tail),
