@@ -201,8 +201,10 @@ Richer scripts such as the smoke harness examples remain previewable.
 A refusal names the job and the 1-based number of the first step that breaks these rules, never the script text.
 A run script with `${{` or a NUL byte anywhere in the file, even in an unselected job, is refused the same way, naming
 the first such job in ID order and its lowest such step, and saying which of the two it contains. If any other part of
-the workflow file is outside the supported shape, the error says so: the rule covers the whole file, not
-only the selected job, and permissions other than `{}` are refused. It does not say which part broke the rule.
+the workflow file is outside the supported shape, the whole file is refused, not only the selected job.
+Inspection runs first and reports its own error, which may name the field, such as a blank `run`. If the file
+passes inspection but is still outside the supported shape, the error states that shape, including that permissions
+other than `{}` are refused, and does not say which part broke it.
 WSR counts the selected job's decoded script text, and 1 MiB (1,048,576 bytes) in total is the most it accepts;
 a block scalar's trailing LF counts.
 
