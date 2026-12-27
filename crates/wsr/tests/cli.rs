@@ -676,7 +676,7 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
         // Refused before the host check, so no guest cache and no download.
         assert!(!dir.path().join("Library").exists(), "{output:?}");
     };
-    let command = "wsr run: job 'a' step 2 uses an unsupported guest command; expected true, false, exit N or echo TEXT";
+    let command = "wsr run: job 'a' step 2 uses an unsupported guest command; expected true, false, exit N, export -p or echo TEXT";
     refuse(
         workflow("      - run: echo ok\n      - run: ls private\n", ""),
         command,
@@ -698,7 +698,7 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
     // other job says only that no job accepts it, and neither message carries the other's ending.
     let unsupported = |job: &str, n: u32, what: &str| {
         let end = match job {
-            "a" => ", which is not supported; expected true, false, exit N or echo TEXT",
+            "a" => ", which is not supported; expected true, false, exit N, export -p or echo TEXT",
             _ => ", which is not supported in any job of the file",
         };
         format!("wsr run: job '{job}' step {n} contains {what}{end}\n")

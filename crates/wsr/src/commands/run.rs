@@ -172,7 +172,7 @@ fn admitted_script(script: &str) -> bool {
             return false;
         }
         seen = true;
-        if matches!(line, "true" | "false") {
+        if matches!(line, "true" | "false" | "export -p") {
             continue;
         }
         if let Some(code) = line.strip_prefix("exit ") {
@@ -220,7 +220,7 @@ fn quoted_text(text: &str) -> bool {
         && !inner.windows(3).any(|w| w == b"##[")
 }
 
-const GUEST_COMMANDS: &str = "true, false, exit N or echo TEXT";
+const GUEST_COMMANDS: &str = "true, false, exit N, export -p or echo TEXT";
 
 fn admitted_scripts(mut plan: wsr_gha::LiteralPlan, id: &str) -> anyhow::Result<Vec<String>> {
     let scripts = plan
@@ -1202,7 +1202,7 @@ fn guest_command_refusal_names_the_first_bad_step_without_its_text() {
         .to_string();
     assert_eq!(
         error,
-        "wsr run: job 'passing' step 1 uses an unsupported guest command; expected true, false, exit N or echo TEXT"
+        "wsr run: job 'passing' step 1 uses an unsupported guest command; expected true, false, exit N, export -p or echo TEXT"
     );
 }
 
@@ -1213,6 +1213,8 @@ fn guest_command_boundaries() {
         "false",
         "exit 0",
         "exit 255",
+        "export -p",
+        " \texport -p \t\ntrue",
         "\t echo 1_a.-  b >&2 \t\n\ntrue\n",
         "echo 'x'",
         "echo \"=== Build: 50% (a/b) [x], 'ok'! ===\"",
@@ -1241,6 +1243,14 @@ fn guest_command_boundaries() {
         "exit +1",
         "exit 00",
         "exit  2",
+        "export",
+        "export  -p",
+        "export -p >&2",
+        "export -p A",
+        "export A=1",
+        "export -n A",
+        "export -p; id",
+        "export -p #x",
         "exit 256",
         "echo",
         "echo  a",
