@@ -277,7 +277,7 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   or missing, reading neither. CLI tests cover counts, unchanged files, symlinked or non-regular
   config and discovery errors before stdout. No validation, bootstrap or execution.
 - [x] Typed CLI argument definitions, help/version, command dispatch, and consistent placeholder diagnostics/exit codes.
-- [x] CLI parser/executable contract tests and smoke coverage of all eleven operational command paths.
+- [x] CLI parser/executable contract tests and smoke coverage of all fourteen operational leaf paths: the seven placeholder leaves, `run`, `inspect`, `list` and `status` in `crates/wsr/tests/cli.rs`, and `verify-plan`, `verify-guest-result` and `verify-provider` in their own test files.
 - [x] Early serializable types, legacy provider trait, and errors.
 - [x] Experimental `wsr-shell` decoder for one guest step result (D-035; see
   [execution backends](../sandbox/README.md#current-scaffold)). Unit tests cover zero, nonzero and
@@ -433,7 +433,9 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   refusal that the previews discard; any other shape problem, even beside one, keeps the whole-file message. A CLI test
   covers NUL, a single-quoted expression that admission alone accepts, an unselected job and the mixed case, each with an
   admission-refused step so no fixture reaches the guest. Only the NUL case was observed red (the test stops at its
-  first failure); all pass green. Not isolation evidence.
+  first failure); all pass green. Not isolation evidence. The selected job's message ends `; expected true, false,
+  exit N or echo TEXT`; another job's ends `, which is not supported in any job of the file`, since it may use other
+  literal commands. The test pins each ending with the trailing newline. Observed red for each ending, then green.
 - [x] The VM helper no longer stops every job after 20 s (WSR-16, D-036). `run_helper` passes it a watchdog of the deadline
   rounded up to whole seconds plus 5 s, a backstop if `wsr` dies, and refuses deadlines over 300 s; the helper refuses a
   missing, non-integer or out-of-range (1 to 305) value before configuring a VM. The guest smoke passes 20. December 25,

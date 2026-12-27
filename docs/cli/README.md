@@ -205,7 +205,9 @@ the closing quote other than ` >&2`. Use a single space after the command and be
 Richer scripts such as the smoke harness examples remain previewable.
 A refusal names the job and the 1-based number of the first step that breaks these rules, never the script text.
 A run script with `${{` or a NUL byte anywhere in the file, even in an unselected job, is refused the same way, naming
-the first such job in ID order and its lowest such step, and saying which of the two it contains. If any other part of
+the first such job in ID order and its lowest such step, and saying which of the two it contains. For the selected job
+it ends `; expected true, false, exit N or echo TEXT`; for any other job it ends `, which is not supported in any job of
+the file`, because that job may use other literal commands. If any other part of
 the workflow file is outside the supported shape, the whole file is refused, not only the selected job.
 Inspection runs first and reports its own error, which may name the field, such as a blank `run`. If the file
 passes inspection but is still outside the supported shape, the error states that shape, including that permissions

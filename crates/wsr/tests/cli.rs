@@ -638,8 +638,14 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
     let (expression, nul) = ("echo '${{ github.sha }}'", "\"echo a\\0b\"");
     let step = |run: &str| format!("      - run: {run}\n");
     let tail = step("ls private");
+    // The trailing newline pins the end: the selected job `a` suggests the supported commands, any
+    // other job says only that no job accepts it, and neither message carries the other's ending.
     let unsupported = |job: &str, n: u32, what: &str| {
-        format!("wsr run: job '{job}' step {n} contains {what}, which is not supported")
+        let end = match job {
+            "a" => ", which is not supported; expected true, false, exit N or echo TEXT",
+            _ => ", which is not supported in any job of the file",
+        };
+        format!("wsr run: job '{job}' step {n} contains {what}{end}\n")
     };
     refuse(
         workflow(&(step("echo ok") + &step(nul) + &tail), ""),
