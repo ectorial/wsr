@@ -848,8 +848,8 @@ this grammar, matching bytes from beginning to end, including the last line with
 
 - Split on LF. Ignore leading and trailing ASCII spaces and tabs on each line. Skip empty
   lines. Require at least one command per script.
-- A command is exactly `true`, `false`, `exit N` or `echo TEXT`, with one ASCII space
-  between words. N is canonical unsigned decimal from 0 through 255.
+- A command is exactly `true`, `false`, `exit N` or `echo TEXT` (but see the last December 27
+  refinement below), with one ASCII space between words. N is canonical unsigned decimal from 0 through 255.
 - TEXT is one or more ASCII letters, digits, spaces, underscores, periods or hyphens,
   starting with a letter or digit and ending with a non-space. Allow one optional literal
   suffix ` >&2` on echo only. No quoting (but see the December 24 refinement below),
@@ -870,6 +870,12 @@ this grammar, matching bytes from beginning to end, including the last line with
   comment on the same line as a command stays refused. The shell discards a comment to the end
   of its line with no expansion, and the bytes stay restricted. A trailing backslash does not
   join the next line, so the next line still runs. Scripts are still passed unchanged.
+- December 27, 2026 refinement: the line `export -p`, exactly, is accepted; nothing else beginning
+  with `export`. The `boundary` row of the acceptance table needs a command that shows the guest's
+  environment. It is a shell builtin with fixed text, no operands and nothing to expand, so it
+  starts no program and needs no parser. Its output differs from GitHub, which sets many more
+  variables; this shows what the guest has, not what GitHub's runner has. `echo "$NAME"` was
+  rejected: a variable GitHub sets but WSR does not would silently print empty.
 
 This deliberately rejects many valid GitHub scripts. Checking only the first word misses
 substitutions and later commands. A general shell parser adds maintenance and still cannot

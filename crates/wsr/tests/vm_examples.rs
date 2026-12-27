@@ -16,10 +16,15 @@ fn run(name: &str) -> (Option<i32>, String, String) {
 }
 
 fn run_file(file: &Path) -> (Option<i32>, String, String) {
+    run_file_with_env(file, &[])
+}
+
+fn run_file_with_env(file: &Path, env: &[(&str, &str)]) -> (Option<i32>, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
         .arg("run")
         .arg(file)
         .args(["--job", "steps"])
+        .envs(env.iter().copied())
         .output()
         .unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
@@ -118,6 +123,36 @@ jobs:
     assert_eq!(
         run_file(&file),
         (Some(0), "first\nthird\n".to_owned(), "second\n".to_owned())
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM"]
+fn guest_environment_does_not_inherit_the_host_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("environment.yml");
+    std::fs::write(
+        &file,
+        r#"on: workflow_dispatch
+permissions: {}
+jobs:
+  steps:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - shell: sh
+        run: export -p
+"#,
+    )
+    .unwrap();
+    // Set on the child only. Exact stdout shows the guest has no trace of it.
+    let marker = [("WSR_BOUNDARY_MARKER_4f1c9e", "host-secret-7d2b83")];
+    assert_eq!(
+        run_file_with_env(&file, &marker),
+        (
+            Some(0),
+            "export PATH='/bin'\nexport PWD='/'\nexport SHLVL='1'\n".to_owned(),
+            String::new()
+        )
     );
 }
 

@@ -3,9 +3,9 @@
 ### Fix failure exit and size warning for `wsr run`
 
 - `wsr run FILE --job ID` now names the job and the step number when a step uses a command outside `true`, `false`,
-  `exit N` and `echo TEXT`, without echoing the script. It also names the job and step of a `run` script that contains
+  `exit N`, `export -p` and `echo TEXT`, without echoing the script. It also names the job and step of a `run` script that contains
   `${{` or a NUL byte, in any job of the file, and says which; it used to get the whole-file message. For the selected
-  job it adds `; expected true, false, exit N or echo TEXT`; for another job, `in any job of the file`.
+  job it adds `; expected true, false, exit N, export -p or echo TEXT`; for another job, `in any job of the file`.
   When the workflow file is otherwise outside the supported shape, it now
   describes that shape and says the rule covers the whole file and refuses permissions other than `{}`, instead of
   blaming the steps and runner. Nothing else changes.
@@ -29,6 +29,8 @@
 - `wsr run FILE --job ID` now accepts whole-line `#` comments in a job's scripts, such as `# build step`. A comment
   may hold only tabs and printable ASCII. A script of only comments is still refused, and so is a comment on the
   same line as a command.
+- `wsr run FILE --job ID` now accepts the exact line `export -p`, which prints the guest's environment. It lists far
+  fewer variables than GitHub sets. Any other line starting with `export` is still refused.
 
 ### Bound repeated environment, input and secret values
 
