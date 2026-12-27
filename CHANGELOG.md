@@ -28,8 +28,11 @@
   `if`, `uses`, `shell`, `working-directory`, `runs-on`, `outputs`, `concurrency`, `environment`,
   `defaults`, `strategy`, `container`, job `permissions` and `timeout-minutes`, `cancel-timeout-minutes` and
   `continue-on-error` expressions. The run script, `needs` and matrix limits also allow the extra
-  64 KiB, so jobs can share ordinary scripts, lists and values through aliases. Workflow-level text, `on`
-  content and step `id` are still unbounded.
+  64 KiB, so jobs can share ordinary scripts, lists and values through aliases. Workflow-level text and
+  step `id` are still unbounded.
+- The content of `on`, such as branch filters and `workflow_dispatch` input text, has its own bound of the same
+  size. `wsr inspect` and `wsr run --dry-run` refuse aliases that expand it past that, reporting them at `on`
+  without echoing them. A workflow with no aliases never exceeds this bound.
 
 ### Prepare Linux guest files and run one job
 

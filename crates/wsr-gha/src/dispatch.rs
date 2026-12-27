@@ -66,6 +66,15 @@ pub(super) fn deserialize<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Vec<Trigger>, D::Error> {
     let value = Value::deserialize(deserializer)?;
+    // Charged before parsing, so aliases cannot amplify the retained content; it is not echoed.
+    let mut budget = crate::ON.get();
+    if !crate::strategy::within(&value, &mut budget) {
+        return Err(diagnostic::raise(Error::unsupported(
+            "on",
+            "on content expands beyond twice the workflow source size plus 64 KiB through YAML aliases; not inspected yet",
+        )));
+    }
+    crate::ON.set(budget);
     parse(&value).map_err(diagnostic::raise)
 }
 
