@@ -24,9 +24,9 @@ fn run_file(file: &Path) -> (Option<i32>, String, String) {
         .unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
     let (notice, rest) = stderr.split_once('\n').unwrap();
-    assert!(
-        notice.starts_with("warning: wsr run: execution is experimental"),
-        "{stderr}"
+    assert_eq!(
+        notice,
+        "warning: wsr run: execution is experimental and isolation is unproven; run only trusted workflows. The guest is BusyBox on a pinned kernel, not GitHub's Ubuntu image."
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
     (output.status.code(), stdout, rest.to_owned())
@@ -54,6 +54,42 @@ fn failing_example_stops_at_the_failing_step() {
             Some(1),
             "first step stdout\nbefore exit\n".to_owned(),
             "first step stderr\nerror: wsr run: step 2 exited with code 7\n".to_owned()
+        )
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM"]
+fn exit_29_in_step_2_stops_the_job_and_names_the_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("exit29.yml");
+    std::fs::write(
+        &file,
+        r#"on: workflow_dispatch
+permissions: {}
+jobs:
+  steps:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - shell: sh
+        run: |
+          echo step one stdout
+          echo step one stderr >&2
+      - shell: sh
+        run: |
+          echo step two stdout
+          exit 29
+      - shell: sh
+        run: echo step three must never run
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        run_file(&file),
+        (
+            Some(1),
+            "step one stdout\nstep two stdout\n".to_owned(),
+            "step one stderr\nerror: wsr run: step 2 exited with code 29\n".to_owned()
         )
     );
 }
