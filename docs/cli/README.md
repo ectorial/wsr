@@ -16,10 +16,11 @@ flowchart LR
 `list`, `inspect`, `cache`, `hook`, `status`, `verify-plan`, `verify-guest-result`, and `verify-provider`. These cover fourteen operational leaf paths,
 including `cache list/verify/purge` and `hook install/remove`.
 
-Plain `run` and seven other placeholder leaves write `error: wsr <command>: not implemented yet` followed by a newline
+Seven placeholder leaves write `error: wsr <command>: not implemented yet` followed by a newline
 to stderr, leave stdout empty, and exit with code 1. The command name includes the nested
 leaf, such as `wsr cache verify`. Those placeholders open no workflow file and initialize no configuration, hook, cache,
 service, provider, or execution backend. Supplied nonexistent paths reach the same placeholder.
+Without `--dry-run`, `run` needs exactly one `--job`; see [Guest commands](#guest-commands).
 `inspect` instead implements the bounded source-inspection contract below.
 
 `wsr list` prints `.github/workflows/<name>` for each regular file directly in the current
@@ -187,6 +188,10 @@ jobs:
       - shell: sh
         run: echo hello
 ```
+
+`wsr run` without `--dry-run` needs exactly one `--job ID`. With none or several it exits 1 before reading the file,
+prints nothing on stdout, and writes `error: wsr run: select exactly one job: wsr run FILE --job ID; list a file's
+jobs with wsr inspect FILE`.
 
 Select one independent job with up to eight literal `sh` steps. Before cache access, every selected
 script must contain at least one command. Use one command per line, separated by LF. Blank lines and

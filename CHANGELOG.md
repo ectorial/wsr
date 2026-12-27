@@ -8,6 +8,9 @@
   When the workflow file is otherwise outside the supported shape, it now
   describes that shape and says the rule covers the whole file and refuses permissions other than `{}`, instead of
   blaming the steps and runner. Nothing else changes.
+- `wsr run` with no `--job`, or with several, now exits 1 with `select exactly one job: wsr run FILE --job ID; list a
+  file's jobs with wsr inspect FILE` before reading the file. A bare `wsr run` or `wsr run FILE` used to say
+  `not implemented yet`.
 - A failing `wsr` command now exits 1 when stderr is a closed pipe; it used to panic and exit 101.
 - `wsr run FILE --job ID` raises each step's log limit from 4 KiB to 64 KiB each for stdout and stderr.
   If either exceeds 65,536 bytes, WSR prints only earlier steps' logs, names the step and limit, and exits 1.

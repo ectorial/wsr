@@ -312,11 +312,10 @@ fn stage_job(
 }
 
 fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
-    if args.job.is_empty() {
-        return super::not_implemented("run");
-    }
     let [id] = args.job.as_slice() else {
-        anyhow::bail!("wsr run: select exactly one job with --job");
+        anyhow::bail!(
+            "wsr run: select exactly one job: wsr run FILE --job ID; list a file's jobs with wsr inspect FILE"
+        );
     };
     let file = args
         .file

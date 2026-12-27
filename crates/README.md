@@ -32,7 +32,7 @@ do not establish working subsystems. See [architecture](../docs/context/architec
 The binary forwards OS-string arguments to `wsr::main`, which parses the `wsr-cli` schema and
 dispatches to eleven handlers covering fourteen operational leaf paths. Inspection, dry runs, listing,
 status, provider verification, plan validation and guest result decoding work offline.
-Eight paths retain placeholder errors.
+Seven paths retain placeholder errors.
 See [the inspection contract](../docs/cli/README.md#static-workflow-inspection).
 `wsr-types` exposes early/legacy models, not a complete stable workflow or plugin contract.
 
