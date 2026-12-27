@@ -16,7 +16,7 @@ jobs:
         shell: sh
         run: |
           echo before exit
-          exit 7
+          exit 29
       - name: "Must not run"
         shell: sh
         run: |
