@@ -240,13 +240,28 @@ fn orphaned_helper_stops_its_guest_after_seconds() {
     std::fs::create_dir(&out).unwrap();
     // Run directly, as if `wsr` had died: only the helper's own watchdog can stop the guest.
     let run = watch(Duration::from_secs(3), || {
-        let status = Command::new(files.helper())
+        let mut helper = Command::new(files.helper())
             .args([files.kernel(), files.initramfs(), out])
             .args(["job 1", "3"])
             .env_clear()
             .stdout(Stdio::null())
-            .status()
+            .spawn()
             .unwrap();
+        // Well past the 6 s limit below. A watchdog that never fires must not hang the test or
+        // leave a busy VM behind, so past the bound the test stops the helper it started.
+        let bound = Duration::from_secs(10);
+        let spawned = Instant::now();
+        let status = loop {
+            if let Some(status) = helper.try_wait().unwrap() {
+                break status;
+            }
+            if spawned.elapsed() >= bound {
+                let _ = helper.kill();
+                let _ = helper.wait();
+                panic!("helper still running after {bound:?}: its watchdog did not stop the guest");
+            }
+            thread::sleep(Duration::from_millis(10));
+        };
         HelperOutcome::Failed(status.code())
     });
     assert_eq!(run.outcome, HelperOutcome::Failed(Some(124)));
