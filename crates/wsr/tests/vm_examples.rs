@@ -1,6 +1,7 @@
 //! Opt-in `wsr run` of the `example-vm-*.yml` dogfood workflows in the real VM, ARM64 macOS only.
 //! GitHub runs the same unchanged files. The first run downloads the pinned guest files; run them with
-//! `cargo test -p wsr --test vm_examples -- --ignored`.
+//! `cargo test -p wsr --test vm_examples -- --ignored`. The cache refusal tests boot no VM but need
+//! the real kernel, copied from the developer's cache.
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
 use std::path::Path;
@@ -223,4 +224,96 @@ jobs:
     let stderr = "first step stderr\nerror: wsr run: step 2 exceeded the 65536-byte limit for stdout or stderr\n";
     let want = (Some(1), "first step done\n".to_owned(), stderr.to_owned());
     assert_eq!(run_file(&file), want);
+}
+
+/// Runs `wsr run` under a network-denied sandbox with a temporary `HOME` whose cache holds the real
+/// pinned kernel (copied; the real cache is only read) and, if given, a base image file. Returns the
+/// exit code, stdout, stderr, the sorted cache file names and the image file afterwards.
+fn run_with_kernel_cached(
+    image: Option<&[u8]>,
+) -> (Option<i32>, String, String, Vec<String>, Option<Vec<u8>>) {
+    let real = Path::new(&std::env::var_os("HOME").unwrap())
+        .join("Library/Application Support/wsr/guest")
+        .join(format!("sha256-{}", wsr_sandbox::KERNEL_SHA256));
+    let kernel = std::fs::read(&real).unwrap_or_else(|_| {
+        panic!("the kernel is not cached at {real:?}; run another vm_examples test first")
+    });
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("Library/Application Support/wsr/guest");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(
+        cache.join(format!("sha256-{}", wsr_sandbox::KERNEL_SHA256)),
+        kernel,
+    )
+    .unwrap();
+    if let Some(image) = image {
+        std::fs::write(
+            cache.join(format!("sha256-{}", wsr_sandbox::BASE_IMAGE_SHA256)),
+            image,
+        )
+        .unwrap();
+    }
+    let file = home.path().join("flow.yml");
+    std::fs::write(&file, "on: push\npermissions: {}\njobs:\n  one:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - shell: sh\n        run: echo MARKER-RAN\n").unwrap();
+    let output = Command::new("/usr/bin/sandbox-exec")
+        .args(["-p", "(version 1)(allow default)(deny network*)"])
+        .arg(env!("CARGO_BIN_EXE_wsr"))
+        .arg("run")
+        .arg(&file)
+        .args(["--job", "one"])
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+    let mut names: Vec<String> = std::fs::read_dir(&cache)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    let image_after =
+        std::fs::read(cache.join(format!("sha256-{}", wsr_sandbox::BASE_IMAGE_SHA256))).ok();
+    (
+        output.status.code(),
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+        names,
+        image_after,
+    )
+}
+
+#[test]
+#[ignore = "needs the real cached kernel; boots no VM"]
+fn missing_base_image_with_a_valid_kernel_starts_no_vm() {
+    let (code, stdout, stderr, cache, _) = run_with_kernel_cached(None);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert_eq!(stdout, "");
+    // curl's status text between the parentheses depends on the sandbox.
+    assert!(
+        stderr.starts_with("error: wsr run: guest setup failed: could not prepare the Alpine 3.25.1 base image: download failed ("),
+        "{stderr}"
+    );
+    assert!(
+        stderr.ends_with(") from https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz\n"),
+        "{stderr}"
+    );
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert_eq!(cache, [format!("sha256-{}", wsr_sandbox::KERNEL_SHA256)]);
+}
+
+#[test]
+#[ignore = "needs the real cached kernel; boots no VM"]
+fn damaged_base_image_with_a_valid_kernel_starts_no_vm() {
+    let (code, stdout, stderr, cache, image) = run_with_kernel_cached(Some(b"damaged"));
+    assert_eq!(code, Some(1), "{stderr}");
+    assert_eq!(stdout, "");
+    assert_eq!(
+        stderr,
+        "error: wsr run: guest setup failed: could not prepare the Alpine 3.25.1 base image: the file does not match its pin\n"
+    );
+    let mut expected = [
+        format!("sha256-{}", wsr_sandbox::KERNEL_SHA256),
+        format!("sha256-{}", wsr_sandbox::BASE_IMAGE_SHA256),
+    ];
+    expected.sort();
+    assert_eq!(cache, expected);
+    assert_eq!(image.as_deref(), Some(&b"damaged"[..]));
 }
