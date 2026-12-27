@@ -261,25 +261,31 @@ fn inspect_rejects_alias_amplified_on_content_without_echo() {
 // A small aliased `on` list and a large literal one both inspect with their content rendered.
 #[test]
 fn inspect_accepts_small_aliased_and_large_literal_on_content() {
-    let branches: Vec<String> = (0..3_000).map(|i| format!("release/{i}")).collect();
-    for (on, rendered) in [
+    // About 170 KiB of literal `on`, well past the 64 KiB allowance alone.
+    let branches: Vec<String> = (0..12_000).map(|i| format!("release/{i}")).collect();
+    for (on, rendered, copies) in [
         (
             "on:\n  push: {branches: &m [main, dev]}\n  pull_request: {branches: *m}\n".to_owned(),
-            "dev",
+            "branches: [\"main\", \"dev\"]",
+            2,
         ),
         (
             format!("on:\n  push:\n    branches: [{}]\n", branches.join(", ")),
-            "release/2999",
+            "\"release/11999\"]",
+            1,
         ),
     ] {
         let workflow =
             format!("{on}jobs:\n  a:\n    runs-on: linux\n    steps:\n      - run: echo\n");
+        if copies == 1 {
+            assert!(workflow.len() > 128 * 1024, "{}", workflow.len());
+        }
         let directory = tempfile::tempdir().unwrap();
         fs::write(directory.path().join("ci.yml"), workflow).unwrap();
         let output = inspect(directory.path(), "ci.yml");
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         let stdout = String::from_utf8(output.stdout).unwrap();
-        assert!(stdout.contains(rendered), "{stdout}");
+        assert_eq!(stdout.matches(rendered).count(), copies, "{stdout}");
     }
 }
 

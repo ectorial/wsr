@@ -690,7 +690,7 @@ are separate and the same size. The content of workflow `on` (event filters, `wo
 text and options) has its own budget of that size too, charged before it is parsed into triggers, so
 aliases repeating it past the budget are reported as unsupported at `on` (`on content expands
 beyond twice the workflow source size plus 64 KiB through YAML aliases; not inspected yet`) without
-echoing it; `wsr run --dry-run` shares this decoder. A workflow without aliases is never refused. Still
+echoing it; `wsr run --dry-run` shares this decoder. A workflow without aliases never exceeds this bound. Still
 unbounded are workflow-level `name`, `description`, `run-name`, `defaults` and `concurrency` and step
 `id`. Workflow-level `permissions` occurs once and is not charged.
 

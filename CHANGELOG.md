@@ -32,7 +32,7 @@
   step `id` are still unbounded.
 - The content of `on`, such as branch filters and `workflow_dispatch` input text, has its own bound of the same
   size. `wsr inspect` and `wsr run --dry-run` refuse aliases that expand it past that, reporting them at `on`
-  without echoing them. A workflow with no aliases is never refused.
+  without echoing them. A workflow with no aliases never exceeds this bound.
 
 ### Prepare Linux guest files and run one job
 
