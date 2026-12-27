@@ -520,9 +520,11 @@ fn guest_setup_follows_validation_and_skips_previews() {
     refusal(&["--job", "passing", "--yes"], "--yes");
     let job = &["--job", "passing"];
     refusal(job, "unsupported guest command");
-    // Keep the richer, unselected smoke jobs in the same plan.
+    // Keep the richer, unselected smoke jobs in the same plan. Exactly eight steps are admitted:
+    // the count passes, so only the script or the host stops the job.
     let admitted = format!(
-        "{workflow}\n  simple:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: echo \"Build done!\"\n      - run: echo last >&2\n"
+        "{workflow}\n  simple:\n    runs-on: ubuntu-24.04-arm\n    steps:\n{}      - run: echo \"Build done!\"\n      - run: echo last >&2\n",
+        "      - run: echo ok\n".repeat(6)
     );
     let job = &["--job", "simple"];
     for script in [
@@ -638,6 +640,13 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
     let (expression, nul) = ("echo '${{ github.sha }}'", "\"echo a\\0b\"");
     let step = |run: &str| format!("      - run: {run}\n");
     let tail = step("ls private");
+    // The count is checked first and the message ends the line. The unsupported ninth step keeps a
+    // lost count check from reaching the guest.
+    refuse(
+        workflow(&(step("echo private").repeat(8) + &tail), ""),
+        "wsr run: job 'a' has 9 steps; at most 8 steps are allowed\n",
+        "private",
+    );
     // The trailing newline pins the end: the selected job `a` suggests the supported commands, any
     // other job says only that no job accepts it, and neither message carries the other's ending.
     let unsupported = |job: &str, n: u32, what: &str| {
