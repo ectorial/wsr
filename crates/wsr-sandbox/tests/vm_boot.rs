@@ -272,3 +272,28 @@ fn orphaned_helper_stops_its_guest_after_seconds() {
     let (pid, cpu, _) = sole_service_exits(&run);
     assert!(cpu >= 1.0, "VM service {pid} used only {cpu} s of CPU");
 }
+
+#[test]
+#[ignore = "boots the pinned guest; needs tools/guest-smoke/run.sh prepare"]
+fn guest_step_exports_only_the_expected_environment() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    // Cargo sets this for every test process; `set_var` would need unsafe code.
+    let marker = std::env::var("CARGO_MANIFEST_DIR").expect("the host marker is not set");
+    assert!(!marker.is_empty());
+    let files = stage(&["export -p\n"]);
+    let run = run(&files, 1, Duration::from_secs(15));
+    sole_service_exits(&run);
+    let HelperOutcome::Stopped(bytes) = run.outcome else {
+        panic!("job failed: {:?}", run.outcome);
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(
+        !text.contains("CARGO_MANIFEST_DIR") && !text.contains(&marker),
+        "{text:?}"
+    );
+    // `sh_env` in tools/guest-smoke/init.c gives the step only `PATH=/bin`. BusyBox ash itself exports
+    // `PWD` and `SHLVL` at startup. One frame: exit 0, 51 stdout bytes, no stderr.
+    let frame = b"WSR\x01\x00\x00\x00\x00\x33\x00\x00\x00\x00\
+        export PATH='/bin'\nexport PWD='/'\nexport SHLVL='1'\n";
+    assert_eq!(bytes, frame);
+}
