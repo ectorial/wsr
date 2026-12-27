@@ -60,11 +60,41 @@ let result = Capture(limit: 8 * 13 + (1 << 20))  // hvc1: 8 WSR v1 headers and 1
 let boot = VZLinuxBootLoader(kernelURL: URL(fileURLWithPath: args[1]))
 boot.initialRamdiskURL = URL(fileURLWithPath: args[2])
 boot.commandLine = "console=hvc0 rdinit=/init panic=-1 -- \(args[4])"
+// Refuses a configuration with any device list besides the two serial ports, which are all the guest gets.
+func requireOnlySerialPorts(_ configuration: VZVirtualMachineConfiguration) {
+    var lists: [(String, Int)] = [
+        ("audio", configuration.audioDevices.count),
+        ("directory sharing", configuration.directorySharingDevices.count),
+        ("entropy", configuration.entropyDevices.count),
+        ("graphics", configuration.graphicsDevices.count),
+        ("keyboard", configuration.keyboards.count),
+        ("memory balloon", configuration.memoryBalloonDevices.count),
+        ("network", configuration.networkDevices.count),
+        ("pointing", configuration.pointingDevices.count),
+        ("socket", configuration.socketDevices.count),
+        ("storage", configuration.storageDevices.count),
+    ]
+    // Read by name, so the helper still compiles with SDKs or deployment targets older than these lists
+    // (macOS 13, 15 and 27). An OS without such a list cannot configure such a device.
+    let newer = [("console", "consoleDevices"), ("USB controller", "usbControllers"), ("custom Virtio", "customVirtioDevices")]
+    for (kind, key) in newer where configuration.responds(to: NSSelectorFromString(key)) {
+        guard let list = configuration.value(forKey: key) as? [Any] else { fail("cannot read \(key)") }
+        lists.append((kind, list.count))
+    }
+    let unexpected = lists.filter { $0.1 > 0 }.map { $0.0 }.sorted()
+    if !unexpected.isEmpty {
+        fail("refusing to start: the VM configuration has unexpected devices: \(unexpected.joined(separator: ", "))")
+    }
+    if configuration.serialPorts.count != 2 {
+        fail("refusing to start: the VM configuration has \(configuration.serialPorts.count) serial ports, not 2")
+    }
+}
 let config = VZVirtualMachineConfiguration()
 config.bootLoader = boot
 config.cpuCount = 1
 config.memorySize = 256 * 1024 * 1024
 config.serialPorts = [console.port, result.port]
+requireOnlySerialPorts(config)
 do { try config.validate() } catch { fail("invalid configuration: \(error)") }
 
 func finish(_ vm: VZVirtualMachine, status: Int32, state: String) {
