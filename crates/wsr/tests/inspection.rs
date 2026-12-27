@@ -225,6 +225,64 @@ fn inspect_accepts_small_aliased_and_large_literal_run_scripts() {
     }
 }
 
+// The content of `on` that YAML aliases repeat has its own bound, without echoing it.
+#[test]
+fn inspect_rejects_alias_amplified_on_content_without_echo() {
+    let text = format!("s3cret-{}", "x".repeat(30_000));
+    let branches = ", *b".repeat(10);
+    let inputs: String = (1..10)
+        .map(|i| format!("      i{i}: {{description: *d}}\n"))
+        .collect();
+    for on in [
+        format!("on:\n  push:\n    branches: [&b '{text}'{branches}]\n"),
+        format!(
+            "on:\n  workflow_dispatch:\n    inputs:\n      i0: {{description: &d '{text}'}}\n{inputs}"
+        ),
+    ] {
+        let workflow =
+            format!("{on}jobs:\n  a:\n    runs-on: linux\n    steps:\n      - run: echo\n");
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("ci.yml"), workflow).unwrap();
+        let output = inspect(directory.path(), "ci.yml");
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            stderr.contains("on: on content expands beyond twice the workflow source size plus 64 KiB through YAML aliases; not inspected yet"),
+            "{stderr}"
+        );
+        assert!(
+            !stderr.contains("s3cret") && stderr.len() < 1_000,
+            "{stderr}"
+        );
+    }
+}
+
+// A small aliased `on` list and a large literal one both inspect with their content rendered.
+#[test]
+fn inspect_accepts_small_aliased_and_large_literal_on_content() {
+    let branches: Vec<String> = (0..3_000).map(|i| format!("release/{i}")).collect();
+    for (on, rendered) in [
+        (
+            "on:\n  push: {branches: &m [main, dev]}\n  pull_request: {branches: *m}\n".to_owned(),
+            "dev",
+        ),
+        (
+            format!("on:\n  push:\n    branches: [{}]\n", branches.join(", ")),
+            "release/2999",
+        ),
+    ] {
+        let workflow =
+            format!("{on}jobs:\n  a:\n    runs-on: linux\n    steps:\n      - run: echo\n");
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("ci.yml"), workflow).unwrap();
+        let output = inspect(directory.path(), "ci.yml");
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(stdout.contains(rendered), "{stdout}");
+    }
+}
+
 // `env`, `with` and `secrets` values repeated through aliases share one bound, without echoing them.
 #[test]
 fn inspect_rejects_alias_amplified_env_and_with_without_echo() {

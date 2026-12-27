@@ -686,9 +686,13 @@ without aliases never exceeds it. The budget counts decoded text, so printed out
 because of per-entry formatting; many short repeated entries can print over ten times the budget.
 Aliases repeating text past it are reported as unsupported at that field (`job and step text repeated through YAML aliases expands beyond twice the workflow source size
 plus 64 KiB; not inspected yet`) without echoing the text. The run script, `needs` and matrix budgets
-are separate and the same size. Still unbounded are workflow-level `name`,
-`description`, `run-name`, `defaults` and `concurrency`, the content of `on` and step `id`. Workflow-level
-`permissions` occurs once and is not charged.
+are separate and the same size. The content of workflow `on` (event filters, `workflow_dispatch` input
+text and options) has its own budget of that size too, charged before it is parsed into triggers, so
+aliases repeating it past the budget are reported as unsupported at `on` (`on content expands
+beyond twice the workflow source size plus 64 KiB through YAML aliases; not inspected yet`) without
+echoing it; `wsr run --dry-run` shares this decoder. A workflow without aliases is never refused. Still
+unbounded are workflow-level `name`, `description`, `run-name`, `defaults` and `concurrency` and step
+`id`. Workflow-level `permissions` occurs once and is not charged.
 
 ### Workflow and job environment and run defaults
 

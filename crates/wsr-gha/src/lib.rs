@@ -147,6 +147,8 @@ thread_local! {
     static INPUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     // Other job and step text charge units left for the workflow (`charged`, `charge`).
     static TEXT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    // Decoded workflow `on` content charge units left (`dispatch::deserialize`), separate from the rest.
+    static ON: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// A run script classified as it is decoded; its text is never retained.
@@ -240,6 +242,7 @@ pub fn inspect(raw: &[u8]) -> Result<WorkflowSummary, Error> {
     NEEDS.set(budget);
     INPUTS.set(budget);
     TEXT.set(budget);
+    ON.set(budget);
     let decoded = diagnostic::decode::<Fields<Workflow>>(raw);
     CALLS.take();
     CALL.set(None);
@@ -785,7 +788,7 @@ fn converted_string<'de, D: serde::Deserializer<'de>>(
 
 const TEXT_AMPLIFIED: &str = "job and step text repeated through YAML aliases expands beyond twice the workflow source size plus 64 KiB; not inspected yet";
 
-/// Added to each alias budget (run scripts, needs, env/with/secrets, matrices, job and step text),
+/// Added to each alias budget (run scripts, needs, env/with/secrets, matrices, job and step text, `on`),
 /// so a small workflow can share values through aliases, as GitHub allows, without being refused.
 const ALIAS_ALLOWANCE: usize = 64 * 1024;
 
