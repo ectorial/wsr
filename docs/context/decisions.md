@@ -893,7 +893,8 @@ and prove zero fetches and launches. A rejected command in an unselected indepen
 must not veto the selection. Verify dry-run still works offline on the same input.
 
 Then connect the helper for admitted pass/fail jobs. Keep the timeout, overflow and host
-marker acceptance cases above open until their additional constructs are qualified.
+marker acceptance cases above open until their additional constructs are qualified (the host
+marker case was qualified by the December 27 `export -p` refinement).
 A refusal or skipped fixture never counts as a successful guest test.
 
 ### D-037 — Product minimum Rust 1.87
