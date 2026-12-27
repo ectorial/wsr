@@ -490,6 +490,22 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   byte, both limits refused before payload, bad headers, reader failures and a frame inside a log (December 19,
   2026: red against a stub, green after; two mutations caught). No index, authenticity, deadline or helper exit
   check; `wsr run` calls it only after the helper exits 0, and it is not isolation evidence.
+- [ ] D-036 acceptance table, checked row by row against source and tests (WSR-16, December 27, 2026). None of this
+  is isolation or Ubuntu compatibility evidence. No run records the table's preconditions, a Mac without Docker
+  installed and networking off, so a row says what ran, not that it passed under them. `met` covers only the row's
+  result; `partial` means some of it has evidence at the required layer; `open` means only lower layers do. A stand-in is a host `/bin/sh` in place of the helper: no VM boots.
+
+  | Row | State | Evidence | Missing |
+  | --- | --- | --- | --- |
+  | `pass` | met | `vm_examples::passing_example_runs_every_step` (exit 0, exact stdout and stderr); the December 23 GitHub comparison in `tests/reference-runs.md`. The job is called `steps`, not `pass`. The comparison was recorded at `9be4172`; the VM test passed again at `027466e`. | Nothing in the result. |
+  | `fail` | partial | `failing_example_stops_at_the_failing_step`: exit 1, step 2 named, step 3 absent, but with code 7 (`example-vm-fail.yml`). A stand-in test names code 29 for step 1 only. The December 22 dogfood note above says an `exit 29` job exited 1; it names no step. | A real-VM run where step 2 exits 29, with steps 1 and 2 logged and stderr naming step 2 and 29. |
+  | `hang` | open | The grammar admits no endless command, so no CLI run can hang. `vm_boot` kills a looping step through `run_helper` at 6 s and 25 s and sees the VM service exit. A stand-in test checks the message and exit for a 100 ms deadline. | A CLI run held to the 5 minute plus 10 s bound, and the check that no helper or VM remains. |
+  | `timeout` | open | Same as `hang`; `timeout-minutes: 1` is accepted but no accepted command outlasts it. | A CLI run held to 1 minute plus 10 s, naming the timeout, and the check that no helper or VM remains. |
+  | `overflow` | partial | `vm_examples::an_overflow_keeps_the_finished_steps_logs`: real CLI, exit 1, stderr names the 65,536-byte limit, never success, earlier logs kept, both streams. | No test looks for a remaining helper or VM at this layer. Its fixtures write exactly 65,537 bytes; I found no test where the limit kills the shell itself through the CLI. |
+  | `boundary` | partial | `vm_boot::host_environment_does_not_reach_the_guest`: the host's `CARGO_MANIFEST_DIR` is set, and `export -p` in the guest lists only `PATH`, `PWD` and `SHLVL` (the last two come from BusyBox ash). It runs at the `run_helper` layer. Stand-in tests check the notice text. | A CLI run with a marker set, exit 0 and both notices. `vm_examples` checks only the notice's prefix, not the BusyBox sentence. No test inspects the helper's VM configuration for network, shared-directory or disk devices; `vm.swift` only says so in a comment. |
+  | Refusals | partial | Admission, `needs`, 9 steps, `timeout-minutes` above 5, no, several or unknown `--job` and the missing helper: exit 1, empty stdout, specific message, no cache access (`cli.rs` `guest_setup_follows_validation_and_skips_previews`, `guest_refusals_name_the_job_and_step_and_touch_no_cache`; `run.rs` `missing_helper_refuses_before_guest_preparation`). A damaged cached kernel: exit 1, `guest setup failed`, file untouched (macOS ARM64 only). | A failed download on a cache miss is tested only inside `ensure_asset`, not through `wsr run`. The altered-asset test does not show that no VM starts. A bad `HOME` stands in for other setup failures. |
+  | `ubuntu-24.04` | met | The last step of `guest_setup_follows_validation_and_skips_previews`: the same job under `ubuntu-24.04` is refused with exit 1, empty stdout and a message naming `ubuntu-24.04-arm`, in its own file. | Nothing in the result. |
+  | Linux host | met | The non-macOS branch of the same test: exit 1, empty stdout and a message naming Apple silicon. It passed on GitHub's `ubuntu-26.04` image in the [CI run for `027466e`](https://github.com/ectorial/wsr/actions/runs/52126993887). | Nothing in the result. |
 - [x] CI/release workflow definitions (their existence is not runtime feature coverage).
 - [x] Documentation distinguishes current scaffold, preserved prototype, accepted design, and proposals.
 
