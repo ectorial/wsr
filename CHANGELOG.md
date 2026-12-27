@@ -17,6 +17,9 @@
 - `wsr status` now reports `execution: experimental; wsr run FILE --job ID runs one job in a VM` on Apple silicon
   builds that embed the VM helper, and `execution: unavailable; needs an Apple silicon macOS build with the VM helper`
   elsewhere. It used to say `unavailable (not implemented yet)` everywhere.
+- `wsr run FILE --job ID` now says whether it refused a job for having more than 8 steps or for decoded scripts
+  totalling more than 1 MiB (1,048,576 bytes), with the count or total, instead of one message for both.
+  The size limit is now documented. The limits are unchanged.
 
 ### Bound repeated environment, input and secret values
 
