@@ -652,7 +652,10 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
     let shape = "wsr run: the whole workflow file, not only the selected job, must have only unconfigured push and workflow_dispatch triggers";
     refuse(jobs("ubuntu-latest", &step("echo ok")), shape, "github.sha");
     refuse(
-        workflow("      - run: echo ok\n", "permissions: {contents: read}\n"),
+        workflow(
+            &(step("echo ok") + &tail),
+            "permissions: {contents: read}\n",
+        ),
         "; permissions other than {} are refused",
         "--literal-plan",
     );
