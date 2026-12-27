@@ -405,6 +405,10 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   (D-036 refinement). Unit and CLI tests cover admission and refusal before cache access. The
   opt-in real-VM test `quoted_echo_prints_its_word_unchanged` passed on one Apple silicon Mac with exact
   stdout and stderr. Not compared on GitHub.
+- [x] December 27, 2026: the grammar also admits whole-line `#` comments (D-036 refinement). A unit test
+  covers admission and refusal. The opt-in real-VM test `comment_lines_are_ignored_by_the_guest_shell` was
+  refused before the change and passed after on one Apple silicon Mac, with exact stdout and stderr, including
+  the line after a comment that ends in a backslash. Not compared on GitHub.
 - [x] The guest smoke's `job-builtins`, `job-builtin-false` and `job-unresolved` modes run `true`, `false`,
   `exit N` and `echo TEXT` (with ` >&2`) on the pinned BusyBox `sh -e` with `PATH=/bin`, whose only entries
   are `busybox` and `sh`. Exact frames: exit 0 with `ready` and `failed` on separate streams, then `exit 29`

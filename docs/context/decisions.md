@@ -853,8 +853,9 @@ this grammar, matching bytes from beginning to end, including the last line with
 - TEXT is one or more ASCII letters, digits, spaces, underscores, periods or hyphens,
   starting with a letter or digit and ending with a non-space. Allow one optional literal
   suffix ` >&2` on echo only. No quoting (but see the December 24 refinement below),
-  escapes, expansions, comments, CR or other bytes. Pass accepted scripts unchanged. Verify
-  the four builtins against the pinned shell before enabling launch. Do not resolve commands through host PATH.
+  escapes, expansions, comments (but see the December 27 refinement below), CR or other bytes.
+  Pass accepted scripts unchanged. Verify the four builtins against the pinned shell before
+  enabling launch. Do not resolve commands through host PATH.
 - December 24, 2026 refinement: TEXT may instead be one whole quoted word, still with the
   optional ` >&2` outside it. `"Q"` allows printable ASCII except `"`, `$`, backtick and
   backslash; `'Q'` allows printable ASCII except `'` and backslash. Q is non-empty, on one
@@ -863,6 +864,12 @@ this grammar, matching bytes from beginning to end, including the last line with
   escapes and BusyBox's does not. Q may not start with `-`, since echo options differ.
   Q may not start with `::` after spaces or contain `##[`: GitHub's runner reads those as
   workflow commands, which WSR does not implement.
+- December 27, 2026 refinement: a whole-line comment is accepted. After the trim, its first
+  byte is `#`, and every byte is a tab or printable ASCII; any other byte refuses the job.
+  A comment is not a command, so a script needs at least one command besides comments. A
+  comment on the same line as a command stays refused. The shell discards a comment to the end
+  of its line with no expansion, and the bytes stay restricted. A trailing backslash does not
+  join the next line, so the next line still runs. Scripts are still passed unchanged.
 
 This deliberately rejects many valid GitHub scripts. Checking only the first word misses
 substitutions and later commands. A general shell parser adds maintenance and still cannot

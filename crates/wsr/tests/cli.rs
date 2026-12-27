@@ -658,6 +658,13 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
         &unsupported("a", 2, "a ${{ }} expression"),
         "github.sha",
     );
+    // A comment is not a command, but the expression scan still sees it.
+    let comment = "|\n          # ${{ github.sha }}\n          true";
+    refuse(
+        workflow(&(step("echo ok") + &step(comment) + &tail), ""),
+        &unsupported("a", 2, "a ${{ }} expression"),
+        "github.sha",
+    );
     let (arm, both) = (
         "ubuntu-24.04-arm",
         step("echo ok") + &step(expression) + &step(nul),

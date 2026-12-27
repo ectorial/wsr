@@ -26,6 +26,9 @@
 - `wsr run FILE --job ID` now says whether it refused a job for having more than 8 steps or for decoded scripts
   totalling more than 1 MiB (1,048,576 bytes), with the count or total, instead of one message for both.
   The size limit is now documented. The limits are unchanged.
+- `wsr run FILE --job ID` now accepts whole-line `#` comments in a job's scripts, such as `# build step`. A comment
+  may hold only tabs and printable ASCII. A script of only comments is still refused, and so is a comment on the
+  same line as a command.
 
 ### Bound repeated environment, input and secret values
 
