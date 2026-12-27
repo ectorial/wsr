@@ -20,7 +20,8 @@ for delivery gates.
 Dated entries below that say `wsr run` does not execute jobs describe the state on their dates.
 Since #190 (December 22, 2026), `wsr run FILE --job ID` runs one job on Apple silicon builds that embed the helper.
 On December 23, 2026, one passing and one failing workflow gave the same results in `wsr run` and on GitHub; see
-[the comparison](../../tests/reference-runs.md#github-and-wsr-run-comparison--december-23-2026). Nothing broader is claimed.
+[the comparison](../../tests/reference-runs.md#github-and-wsr-run-comparison--december-23-2026). The failing file was
+re-run with exit 29 on December 27. Nothing broader is claimed.
 
 - [x] Inspection host-boundary hardening: diagnostics escape control and Unicode format (bidi, zero-width) characters before reaching stderr,
   only regular files are read (symlinks followed; FIFOs, devices and directories exit 1), and a closed
@@ -504,7 +505,7 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   | Row | State | Evidence | Missing |
   | --- | --- | --- | --- |
   | `pass` | met | `vm_examples::passing_example_runs_every_step` (exit 0, exact stdout and stderr); the December 23 GitHub comparison in `tests/reference-runs.md`. The job is called `steps`, not `pass`. The comparison was recorded at `9be4172`; the VM test passed again at `027466e`. | Nothing in the result. |
-  | `fail` | partial | `vm_examples::exit_29_in_step_2_stops_the_job_and_names_the_code`: a temporary workflow through `wsr run` where step 2 exits 29: exit 1, exact stdout of steps 1 and 2 only, exact stderr naming `step 2 exited with code 29`, step 3 never runs. `failing_example_stops_at_the_failing_step` shows the same with code 7, the code of the recorded GitHub comparison. The guest smoke's `job` check (`test.sh:78`) covers exit 29 at the guest layer. The December 22 dogfood entry above recorded an `exit 29` job without a fixture. | No exit-29 job has run on GitHub's `ubuntu-24.04-arm`; the recorded comparison used 7, and the exit-29 test is not a committed example. |
+  | `fail` | met | `vm_examples::failing_example_stops_at_the_failing_step`: the committed `example-vm-fail.yml` (step 2 `exit 29`) through `wsr run`: exit 1, exact stdout of steps 1 and 2 only, exact stderr naming `step 2 exited with code 29`, step 3 never runs; the [December 27 GitHub comparison](../../tests/reference-runs.md#github-and-wsr-run-comparison-exit-29--december-27-2026) of the same file at `27e0e47`. The job is called `steps`, not `fail`. | Nothing in the result. |
   | `hang` | open | `vm_boot` kills a looping step through `run_helper` at 6 s and 25 s and sees the VM service exit. A stand-in test (100 ms deadline) calls the internal job function and asserts its error string. The grammar admits no deliberately endless step, but a run can still stall in setup or in the VM. The smoke checks that its helper is gone and that the VM service count did not rise (`run.sh:237`); smoke layer only. | CLI exit 1, the reason, the 5 minute plus 10 s bound, and a check at the CLI that no helper or VM remains. |
   | `timeout` | open | Same as `hang`; `timeout-minutes: 1` is accepted. | CLI exit 1, a reason naming the timeout, the 1 minute plus 10 s bound, and a check at the CLI that no helper or VM remains. |
   | `overflow` | partial | `vm_examples::an_overflow_keeps_the_finished_steps_logs`: through `wsr run`, exit 1, stderr names the 65,536-byte limit, earlier logs kept, either stream. The guest smoke's `job-overflow` (`test.sh:128`) keeps the first frame; the `SIGXFSZ` case is described under `guest_init` above. Guest layer only. | Through `wsr run`: no check that no helper or VM remains, and a shell killed by the limit (the fixtures write exactly 65,537 bytes). |
