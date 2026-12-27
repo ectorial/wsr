@@ -354,10 +354,18 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
         let lengths = plan
             .script_lens(id)
             .ok_or_else(|| anyhow::anyhow!("wsr run: missing job scripts"))?;
+        // Job IDs are validated identifiers; the script text is never echoed.
         anyhow::ensure!(
-            lengths.len() <= wsr_sandbox::MAX_JOB_SCRIPTS
-                && lengths.iter().sum::<usize>() <= wsr_sandbox::MAX_JOB_SCRIPT_BYTES,
-            "wsr run: expected at most 8 steps and 1 MiB of scripts"
+            lengths.len() <= wsr_sandbox::MAX_JOB_SCRIPTS,
+            "wsr run: job '{id}' has {} steps; at most {} steps are allowed",
+            lengths.len(),
+            wsr_sandbox::MAX_JOB_SCRIPTS
+        );
+        let total = lengths.iter().sum::<usize>();
+        anyhow::ensure!(
+            total <= wsr_sandbox::MAX_JOB_SCRIPT_BYTES,
+            "wsr run: job '{id}' decoded scripts total {total} bytes; at most {} bytes are allowed",
+            wsr_sandbox::MAX_JOB_SCRIPT_BYTES
         );
         let scripts = admitted_scripts(plan, id)?;
         anyhow::ensure!(

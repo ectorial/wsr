@@ -753,9 +753,9 @@ memory, parallel jobs, Linux hosts and other runners were not measured, so this 
 
 **Scope of the first version:**
 
-- Input is the existing literal-plan subset: one job without `needs`, up to 8 literal `sh` steps. Execution
-  requires exactly one `--job`; none, several or an unknown ID is refused before boot. `--job` in the preview
-  also selects prerequisites; execution refuses them until jobs can run in order.
+- Input is the existing literal-plan subset: one job without `needs`, up to 8 literal `sh` steps and at most 1 MiB of
+  decoded script text in total. Execution requires exactly one `--job`; none, several or an unknown ID is refused
+  before boot. `--job` in the preview also selects prerequisites; execution refuses them until jobs can run in order.
 - The overall deadline is 5 minutes from VM start, plus at most 10 s for teardown. A declared `timeout-minutes`
   above 5 is refused before boot; a lower one replaces the deadline. `wsr` enforces it by killing the helper;
   the helper's own watchdog, the deadline rounded up to whole seconds plus 5 s, is only a backstop if `wsr` dies.

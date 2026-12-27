@@ -424,6 +424,10 @@ On December 23, 2026, one passing and one failing workflow gave the same results
   at 65,537 bytes on either stream. `vm_boot` used a loop in the guest to fill both streams in all eight
   steps and checked all 1,048,680 bytes. Literal commands would exceed the 1 MiB script budget.
   Preserving earlier logs after a signal unrelated to overflow remains open (WSR-19).
+- [x] `wsr run` names which job limit it refused (WSR-17): `job 'ID' has N steps; at most 8 steps are allowed` or
+  `job 'ID' decoded scripts total N bytes; at most 1048576 bytes are allowed`, never echoing script text. A CLI test
+  refuses 1,048,577 decoded bytes and, at exactly 1,048,576, reaches admission without touching the guest cache. Red against the
+  old combined message, then green; changing the check to `<` fails the exact-limit case. Not isolation evidence.
 - [x] The VM helper no longer stops every job after 20 s (WSR-16, D-036). `run_helper` passes it a watchdog of the deadline
   rounded up to whole seconds plus 5 s, a backstop if `wsr` dies, and refuses deadlines over 300 s; the helper refuses a
   missing, non-integer or out-of-range (1 to 305) value before configuring a VM. The guest smoke passes 20. December 25,

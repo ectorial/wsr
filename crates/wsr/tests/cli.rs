@@ -625,6 +625,51 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
 }
 
 #[test]
+fn guest_refuses_decoded_scripts_over_one_mebibyte_and_admits_the_exact_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("flow.yml");
+    // Plain one-line scalars: the decoded script is exactly the text after `run: `. The last step is
+    // always refused by admission, so a lost size check stops there and never reaches the guest.
+    let last = "git status";
+    let run = |total: usize| {
+        let yaml = format!(
+            "on: push\ndefaults: {{run: {{shell: sh}}}}\njobs:\n  a:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: echo {}\n      - run: {last}\n",
+            "a".repeat(total - last.len() - "echo ".len())
+        );
+        fs::write(&file, yaml).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
+            .arg("run")
+            .arg(&file)
+            .args(["--job", "a"])
+            .env("HOME", dir.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        // Refused before the host check, so no guest cache and no download.
+        assert!(!dir.path().join("Library").exists(), "{output:?}");
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    let limit = wsr_sandbox::MAX_JOB_SCRIPT_BYTES;
+    // The size message, not admission's, proves the size check runs first.
+    let stderr = run(limit + 1);
+    assert!(
+        stderr.contains(&format!(
+            "wsr run: job 'a' decoded scripts total {} bytes; at most {limit} bytes are allowed",
+            limit + 1
+        )),
+        "{stderr}"
+    );
+    let stderr = run(limit);
+    assert!(
+        stderr.contains("wsr run: job 'a' step 2 uses an unsupported guest command"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("bytes are allowed"), "{stderr}");
+    assert!(!stderr.contains("git status"), "{stderr}");
+}
+
+#[test]
 fn dry_run_layers_group_jobs_by_longest_dependency_path() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(
