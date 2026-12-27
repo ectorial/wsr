@@ -64,7 +64,6 @@ boot.commandLine = "console=hvc0 rdinit=/init panic=-1 -- \(args[4])"
 func requireOnlySerialPorts(_ configuration: VZVirtualMachineConfiguration) {
     var lists: [(String, Int)] = [
         ("audio", configuration.audioDevices.count),
-        ("console", configuration.consoleDevices.count),
         ("directory sharing", configuration.directorySharingDevices.count),
         ("entropy", configuration.entropyDevices.count),
         ("graphics", configuration.graphicsDevices.count),
@@ -75,10 +74,10 @@ func requireOnlySerialPorts(_ configuration: VZVirtualMachineConfiguration) {
         ("socket", configuration.socketDevices.count),
         ("storage", configuration.storageDevices.count),
     ]
-    // Read by name, so the helper still compiles with SDKs that lack these lists (14.x, 26.x).
-    // An OS without such a list cannot configure such a device.
-    for (kind, key) in [("USB controller", "usbControllers"), ("custom Virtio", "customVirtioDevices")]
-    where configuration.responds(to: NSSelectorFromString(key)) {
+    // Read by name, so the helper still compiles with SDKs or deployment targets older than these lists
+    // (macOS 13, 15 and 27). An OS without such a list cannot configure such a device.
+    let newer = [("console", "consoleDevices"), ("USB controller", "usbControllers"), ("custom Virtio", "customVirtioDevices")]
+    for (kind, key) in newer where configuration.responds(to: NSSelectorFromString(key)) {
         guard let list = configuration.value(forKey: key) as? [Any] else { fail("cannot read \(key)") }
         lists.append((kind, list.count))
     }

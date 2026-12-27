@@ -1,6 +1,6 @@
 //! WSR-16, D-036 `boundary`: the VM helper refuses a configuration holding a device besides its serial
-//! ports. Each test compiles `helper/vm.swift` without signing it, so it lacks the virtualization
-//! entitlement and `validate` fails before any VM is created. Apple silicon macOS only, and skipped when
+//! ports. Each test compiles `helper/vm.swift` without the virtualization entitlement (the linker only
+//! ad hoc signs it), so `validate` fails before any VM is created. Apple silicon macOS only, and skipped when
 //! `swiftc` does not run.
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
@@ -10,15 +10,19 @@ use std::process::Command;
 const SOURCE: &str = include_str!("../helper/vm.swift");
 const ANCHOR: &str = "config.serialPorts = [console.port, result.port]\n";
 
-/// Whether `swiftc` runs; the macOS shim fails without developer tools.
+/// Whether `swiftc` runs; the macOS shim fails without developer tools. Reports a skip otherwise.
 fn swiftc_works() -> bool {
-    Command::new("swiftc")
+    let works = Command::new("swiftc")
         .arg("-version")
         .output()
-        .is_ok_and(|output| output.status.success())
+        .is_ok_and(|output| output.status.success());
+    if !works {
+        eprintln!("skipped: swiftc does not run, so the VM helper cannot be compiled");
+    }
+    works
 }
 
-/// Compiles `source` as build.rs does, without signing, and runs it with readable dummy boot files.
+/// Compiles `source` as build.rs does, without the entitlement, and runs it with readable dummy boot files.
 fn run(source: &str) -> (Option<i32>, String, String) {
     let dir = tempfile::tempdir().unwrap();
     let swift = dir.path().join("vm.swift");
@@ -62,8 +66,8 @@ fn macos_major() -> u32 {
     version.trim().split('.').next().unwrap().parse().unwrap()
 }
 
-/// Adds network, sharing and storage devices, and a USB controller (macOS 15) and custom Virtio device
-/// (macOS 27) by name where the host has them, so the inserted line compiles with older SDKs too.
+/// Adds network, sharing and storage devices, and a console (macOS 13), USB controller (macOS 15) and
+/// custom Virtio device (macOS 27) by name where the host has them, so the inserted line compiles with older SDKs too.
 #[test]
 fn helper_refuses_every_added_device_kind() {
     if !swiftc_works() {
@@ -78,11 +82,15 @@ fn helper_refuses_every_added_device_kind() {
                    config.directorySharingDevices = [VZVirtioFileSystemDeviceConfiguration(tag: \"share\")]; \
                    config.storageDevices = [VZVirtioBlockDeviceConfiguration(attachment: \
                    try! VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: args[1]), readOnly: true))]; \
-                   for (name, key) in [(\"VZXHCIControllerConfiguration\", \"usbControllers\"), \
+                   for (name, key) in [(\"VZVirtioConsoleDeviceConfiguration\", \"consoleDevices\"), \
+                   (\"VZXHCIControllerConfiguration\", \"usbControllers\"), \
                    (\"VZCustomVirtioDeviceConfiguration\", \"customVirtioDevices\")] { \
                    if let type = NSClassFromString(name) as? NSObject.Type { config.setValue([type.init()], forKey: key) } }\n";
     let (code, stdout, stderr) = run(&SOURCE.replace(ANCHOR, &format!("{ANCHOR}{devices}")));
     let mut kinds = vec!["directory sharing", "network", "storage"];
+    if macos_major() >= 13 {
+        kinds.push("console");
+    }
     if macos_major() >= 15 {
         kinds.push("USB controller");
     }
