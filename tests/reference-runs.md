@@ -41,7 +41,8 @@ not implement or establish GHA-to-IR translation, WSR execution, or isolation.
 ## GitHub and `wsr run` comparison — December 23, 2026
 
 The same two unchanged files ran at source revision `9be41724bf7d3ad0446123404128e16e65ffa486` (PR #192)
-on GitHub, by manual dispatch, and in WSR with `wsr run FILE --job steps`.
+on GitHub, by manual dispatch, and in WSR with `wsr run FILE --job steps`. The failing file then used
+`exit 7`; it now uses `exit 29` (see the December 27 section).
 
 - **GitHub:** hosted runner image `ubuntu-24.04-arm` version 20261213.212.1, shell `/usr/bin/sh -e`.
 - **WSR:** a debug build of that revision on one Apple silicon Mac; the guest is BusyBox on a pinned kernel.
@@ -65,3 +66,21 @@ To repeat the WSR half on Apple silicon, run `cargo test -p wsr --test vm_exampl
 
 This covers two jobs of simple `echo`, `true` and `exit` commands. It does not establish general GitHub
 compatibility, matching tools or timing, or isolation. EXE-001 and EXE-002 remain planned.
+
+## GitHub and `wsr run` comparison, exit 29 — December 27, 2026
+
+`example-vm-fail.yml` at revision `27e0e47686b59be96d0da7a59fc7e3c998be06fa` (blob `feb00ea9b801a1b5a7d66140f972a27542a138e7`),
+the file D-036 requires to exit 29, ran the same way as above. Same GitHub image and shell; WSR was a debug build of that
+revision on one Apple silicon Mac (macOS 27.3.1).
+
+| | [example-vm-fail.yml](../.github/workflows/example-vm-fail.yml) |
+| --- | --- |
+| GitHub run | [Failure, as intended](https://github.com/ectorial/wsr/actions/runs/52164096625) |
+| Job result | GitHub: failure. WSR: exit 1 |
+| Failing step and code (workflow numbering) | Both: step 2, exit code 29 (GitHub: "Process completed with exit code 29.") |
+| Steps that ran (workflow numbering) | Both: 1 and 2. GitHub marks step 3 skipped |
+| Step output | Both: `first step stdout`, `first step stderr`, `before exit` |
+
+No mismatch was found in these fields; the expected differences listed for December 23 apply. The full
+`vm_examples` suite passed (6 tests). This is one job of `echo` and `exit` commands, not general GitHub
+compatibility or isolation evidence.
