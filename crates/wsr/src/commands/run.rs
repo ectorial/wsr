@@ -339,12 +339,27 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
             job.needs.is_empty(),
             "wsr run: jobs with needs are unsupported"
         );
-        // The decoder reports only refusal, not its cause, so state the whole accepted shape.
-        let plan = wsr_gha::literal_plan_arm64(raw).ok_or_else(|| {
-            anyhow::anyhow!(
+        // The decoder names a step script it refuses (`${{` or NUL) when all else fits; any other
+        // cause is not reported, so state the whole accepted shape.
+        let plan = wsr_gha::try_literal_plan_arm64(raw).map_err(|refusal| match refusal {
+            wsr_gha::Refusal::Script {
+                job,
+                step,
+                construct,
+            } => {
+                let what = match construct {
+                    wsr_gha::Construct::Expression => "a ${{ }} expression",
+                    wsr_gha::Construct::Nul => "a NUL byte",
+                };
+                // Job IDs are validated identifiers (inspection ran first); no script text is echoed.
+                anyhow::anyhow!(
+                    "wsr run: job '{job}' step {step} contains {what}, which is not supported"
+                )
+            }
+            wsr_gha::Refusal::Shape => anyhow::anyhow!(
                 "wsr run: the whole workflow file, not only the selected job, must have {}; permissions other than {{}} are refused",
                 literal_shape(true)
-            )
+            ),
         })?;
         let deadline = plan.timeout(id).unwrap_or(Duration::from_secs(300));
         anyhow::ensure!(

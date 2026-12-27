@@ -199,7 +199,9 @@ start with `-`, start with `::` (even after spaces) or contain `##[` (GitHub wor
 the closing quote other than ` >&2`. Use a single space after the command and before redirection.
 Richer scripts such as the smoke harness examples remain previewable.
 A refusal names the job and the 1-based number of the first step that breaks these rules, never the script text.
-If the workflow file is outside the supported shape, the error says so: the rule covers the whole file, not
+A run script with `${{` or a NUL byte anywhere in the file, even in an unselected job, is refused the same way, naming
+the first such job in ID order and its lowest such step, and saying which of the two it contains. If any other part of
+the workflow file is outside the supported shape, the error says so: the rule covers the whole file, not
 only the selected job, and permissions other than `{}` are refused. It does not say which part broke the rule.
 WSR counts the selected job's decoded script text, and 1 MiB (1,048,576 bytes) in total is the most it accepts;
 a block scalar's trailing LF counts.

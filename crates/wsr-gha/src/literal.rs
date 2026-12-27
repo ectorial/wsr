@@ -288,43 +288,103 @@ impl<'de> Visitor<'de> for NoPermissionsVisitor {
 }
 
 fn is_literal(text: &str) -> bool {
-    !text.trim().is_empty() && !text.contains("${{") && !text.contains('\0')
+    !text.trim().is_empty() && construct(text).is_none()
+}
+
+/// What makes a run script unsupported.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Construct {
+    Expression,
+    Nul,
+}
+
+fn construct(text: &str) -> Option<Construct> {
+    if text.contains("${{") {
+        Some(Construct::Expression)
+    } else {
+        text.contains('\0').then_some(Construct::Nul)
+    }
+}
+
+/// Why a decode refused. No source text: only a job ID, a step number and which construct. `job` is
+/// a validated identifier only when the caller inspected the same bytes first.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// Any other shape problem, in any job; the cause is not reported.
+    Shape,
+    /// All else fits, but this 1-based step's script has a construct: the lowest step of the first
+    /// job in ID order.
+    Script {
+        job: String,
+        step: usize,
+        construct: Construct,
+    },
 }
 
 /// Decode `raw` into a [`LiteralPlan`], or None for any other shape in any job. Callers inspect the
 /// same bytes first; the decode error is discarded so no source text can be echoed.
 pub fn literal_plan(raw: &[u8]) -> Option<LiteralPlan> {
-    decode(raw, "ubuntu-24.04")
+    decode(raw, "ubuntu-24.04").ok()
 }
 
 /// [`literal_plan`] with exact scalar `runs-on: ubuntu-24.04-arm` in place of `ubuntu-24.04` on
 /// every job. The caller must have declared the arm64 target; nothing detects or emulates it.
 pub fn literal_plan_arm64(raw: &[u8]) -> Option<LiteralPlan> {
+    decode(raw, "ubuntu-24.04-arm").ok()
+}
+
+/// [`literal_plan_arm64`] that reports which step stopped an otherwise supported file.
+pub fn try_literal_plan_arm64(raw: &[u8]) -> Result<LiteralPlan, Refusal> {
     decode(raw, "ubuntu-24.04-arm")
 }
 
 // Only the two fixed labels above reach `runner`; no caller-supplied label is accepted.
-fn decode(raw: &[u8], runner: &'static str) -> Option<LiteralPlan> {
-    let workflow: Workflow = serde_yaml::from_slice(raw).ok()?;
+fn decode(raw: &[u8], runner: &'static str) -> Result<LiteralPlan, Refusal> {
+    let workflow: Workflow = serde_yaml::from_slice(raw).map_err(|_| Refusal::Shape)?;
     let inherited = workflow.defaults.is_some();
     let timeouts = (workflow.jobs.iter())
         .filter_map(|(id, job)| Some((id.clone(), job.timeout?)))
         .map(|(id, minutes)| (id, Duration::from_secs(u64::from(minutes.get()) * 60)))
         .collect();
-    let jobs: BTreeMap<_, _> = (workflow.jobs.into_iter())
-        .map(|(id, job)| Some((id, scripts(job, inherited, runner)?)))
-        .collect::<Option<_>>()?;
-    (!jobs.is_empty()).then_some(LiteralPlan { jobs, timeouts })
+    let (mut jobs, mut first) = (BTreeMap::new(), None);
+    for (id, job) in workflow.jobs {
+        match scripts(&id, job, inherited, runner) {
+            Ok(scripts) => drop(jobs.insert(id, scripts)),
+            Err(Refusal::Shape) => return Err(Refusal::Shape),
+            // Jobs come in ID order, so the first is kept; any shape problem still outranks it.
+            Err(script) => drop(first.get_or_insert(script)),
+        }
+    }
+    match first {
+        Some(script) => Err(script),
+        None if jobs.is_empty() => Err(Refusal::Shape),
+        None => Ok(LiteralPlan { jobs, timeouts }),
+    }
 }
 
-fn scripts(job: Job, inherited: bool, runner: &str) -> Option<Vec<String>> {
+fn scripts(id: &str, job: Job, inherited: bool, runner: &str) -> Result<Vec<String>, Refusal> {
     // Every declared shell is already sh; each step still needs one by step or defaults.
     let inherited = inherited || job.defaults.is_some();
     let scripts: Vec<String> = (job.steps.into_iter())
         .map(|step| (inherited || step.shell.is_some()).then_some(step.run))
-        .collect::<Option<_>>()?;
-    let valid = !scripts.is_empty() && scripts.iter().all(|script| is_literal(script));
-    (job.runner == runner && valid).then_some(scripts)
+        .collect::<Option<_>>()
+        .ok_or(Refusal::Shape)?;
+    if job.runner != runner || scripts.is_empty() {
+        return Err(Refusal::Shape);
+    }
+    // A blank script is another shape problem, so it outranks a refused construct.
+    if scripts.iter().any(|script| script.trim().is_empty()) {
+        return Err(Refusal::Shape);
+    }
+    let refused = scripts.iter().enumerate().find_map(|(index, script)| {
+        let (job, step) = (id.to_owned(), index + 1);
+        Some(Refusal::Script {
+            job,
+            step,
+            construct: construct(script)?,
+        })
+    });
+    refused.map_or(Ok(scripts), Err)
 }
 
 #[cfg(test)]
@@ -352,6 +412,24 @@ mod tests {
         for run in ["\" \"", "\"a\\0\"", "echo ${{ x }}"] {
             assert!(literal_plan(source(run).as_bytes()).is_none(), "{run}");
         }
+    }
+
+    #[test]
+    fn refusal_names_the_unsupported_script_or_any_other_shape_problem() {
+        let refusal = |raw: &str| try_literal_plan_arm64(raw.as_bytes()).err();
+        let arm = |run: &str| source(run).replace("ubuntu-24.04", "ubuntu-24.04-arm");
+        let script = |step, construct| Refusal::Script {
+            job: "a".to_owned(),
+            step,
+            construct,
+        };
+        let both = arm("\"${{ x }}\\0\"");
+        assert_eq!(refusal(&both), Some(script(1, Construct::Expression)));
+        assert_eq!(refusal(&arm("\"a\\0\"")), Some(script(1, Construct::Nul)));
+        // A blank script is another shape problem, wherever it sits.
+        let blank = both.clone() + "      - shell: sh\n        run: \" \"\n";
+        assert_eq!(refusal(&blank), Some(Refusal::Shape));
+        assert!(refusal(&arm("echo a")).is_none());
     }
 
     #[test]

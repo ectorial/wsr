@@ -3,7 +3,9 @@
 ### Fix failure exit and size warning for `wsr run`
 
 - `wsr run FILE --job ID` now names the job and the step number when a step uses a command outside `true`, `false`,
-  `exit N` and `echo TEXT`, without echoing the script. When the workflow file is outside the supported shape, it now
+  `exit N` and `echo TEXT`, without echoing the script. It also names the job and step of a `run` script that contains
+  `${{` or a NUL byte, in any job of the file, and says which; it used to get the whole-file message.
+  When the workflow file is otherwise outside the supported shape, it now
   describes that shape and says the rule covers the whole file and refuses permissions other than `{}`, instead of
   blaming the steps and runner. Nothing else changes.
 - A failing `wsr` command now exits 1 when stderr is a closed pipe; it used to panic and exit 101.
