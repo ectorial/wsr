@@ -2,7 +2,10 @@
 
 use crate::pinned_file::sha256_hex;
 use crate::tar::read_whole_tar;
-use crate::{PinnedFileError, TarError, base_image, read_pinned_file, read_tar_gz_members};
+use crate::{
+    PinnedFileError, TarError, base_image, read_pinned_file, read_tar_gz_members,
+    ubuntu_image_from_tar_gz,
+};
 use ruzstd::decoding::StreamingDecoder;
 use std::{fmt, path::Path};
 
@@ -35,15 +38,31 @@ const KERNEL: &str = "./opt/kata/share/kata-containers/vmlinux-6.18.62-211";
 /// The kernel's exact size.
 pub(crate) const MAX_KERNEL_BYTES: u64 = 18_883_072;
 
-/// A refusal from [`base_image_from_archive`] or [`kernel_from_archive`]; it never contains archive
-/// contents.
+/// SHA-256 of the image [`ubuntu_image_from_archive`] returns, in lowercase hexadecimal.
+///
+/// It changes with the archive or with [`ubuntu_image_from_tar_gz`]'s output format.
+pub const UBUNTU_IMAGE_SHA256: &str =
+    "09434e87590424f98cab8177e69e5ea0e4692507e590a448dff1430831531561";
+/// The image's exact size.
+pub(crate) const UBUNTU_IMAGE_BYTES: u64 = 101_299_064;
+
+/// `ubuntu-base-24.04.5-base-arm64.tar.gz` (D-038).
+const UBUNTU_ARCHIVE_SHA256: &str =
+    "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2";
+pub(crate) const UBUNTU_ARCHIVE_BYTES: u64 = 29_936_675;
+/// The archive's exact uncompressed size.
+const UBUNTU_MAX_TAR_BYTES: u64 = 106_741_760;
+
+/// A refusal from [`base_image_from_archive`], [`ubuntu_image_from_archive`] or
+/// [`kernel_from_archive`]; it never contains archive contents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GuestAssetError {
     /// The archive file could not be loaded or does not match its pin.
     Archive(PinnedFileError),
     /// The archive could not be decompressed, or its tar stream was refused.
     Tar(TarError),
-    /// The image's SHA-256 is not [`BASE_IMAGE_SHA256`].
+    /// The image's SHA-256 is not the one pinned for its archive, [`BASE_IMAGE_SHA256`] or
+    /// [`UBUNTU_IMAGE_SHA256`].
     ImageMismatch,
     /// The kernel's SHA-256 is not [`KERNEL_SHA256`].
     KernelMismatch,
@@ -87,6 +106,29 @@ fn image_from_gzip(archive: &[u8], sha256: &str) -> Result<Vec<u8>, GuestAssetEr
     Ok(image)
 }
 
+/// Builds the Ubuntu Base 24.04.5 `newc` image (D-038) from a local copy of its pinned ARM64 archive.
+///
+/// The file must match its pinned SHA-256 and size. It is converted by [`ubuntu_image_from_tar_gz`]
+/// within fixed limits and returned only if its digest is [`UBUNTU_IMAGE_SHA256`]; any failure
+/// returns no bytes.
+///
+/// It downloads, extracts to disk and executes nothing, and proves no isolation.
+pub fn ubuntu_image_from_archive(path: &Path) -> Result<Vec<u8>, GuestAssetError> {
+    let archive = read_pinned_file(path, UBUNTU_ARCHIVE_SHA256, UBUNTU_ARCHIVE_BYTES)
+        .map_err(GuestAssetError::Archive)?;
+    ubuntu_image_from_gzip(&archive, UBUNTU_IMAGE_SHA256)
+}
+
+/// [`ubuntu_image_from_archive`] after the archive's own check, for an image with digest `sha256`.
+fn ubuntu_image_from_gzip(archive: &[u8], sha256: &str) -> Result<Vec<u8>, GuestAssetError> {
+    let image =
+        ubuntu_image_from_tar_gz(archive, UBUNTU_MAX_TAR_BYTES).map_err(GuestAssetError::Tar)?;
+    if sha256_hex(&image) != sha256 {
+        return Err(GuestAssetError::ImageMismatch);
+    }
+    Ok(image)
+}
+
 /// Returns the guest kernel from a local copy of the pinned Kata Containers 4.4.0 ARM64 archive.
 ///
 /// The file must match its pinned SHA-256 and size. It is decompressed in memory within fixed
@@ -123,7 +165,7 @@ fn kernel_from_zstd(mut archive: &[u8], sha256: &str) -> Result<Vec<u8>, GuestAs
 #[cfg(test)]
 mod tests {
     use super::{GuestAssetError::*, *};
-    use crate::tar::tests::{archive, entry, gzip};
+    use crate::tar::tests::{archive, entry, gzip, patched};
     use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
     const BUSYBOX: &str = "./bin/busybox";
@@ -187,6 +229,47 @@ mod tests {
         for (extra, error) in [(0, ImageMismatch), (1, Tar(TarError::MemberTooLarge))] {
             let big = entry(BUSYBOX, b'0', &vec![0; MAX_MEMBER_BYTES as usize + extra]);
             assert!(build(&gzip(&archive(&[big, loader.clone()]))) == Err(error));
+        }
+    }
+
+    /// SHA-256 of the image of [`ubuntu_sample`], computed by `shasum` on the bytes written to disk.
+    const UBUNTU_SAMPLE_SHA256: &str =
+        "269f30520564f707151d702b5abe75ad8be3e2a77bd08385ee141378f947a69a";
+
+    /// A small stand-in for the Ubuntu Base archive, gzip-compressed.
+    fn ubuntu_sample() -> Vec<u8> {
+        // The Ubuntu converter wants a mode, owner and group on every member.
+        let member = |name, kind, mode, data| {
+            let fields = format!("{mode:07o}\0{:07o}\0{:07o}\0", 0, 0);
+            patched(entry(name, kind, data), 100, fields.as_bytes())
+        };
+        let dir = member("./etc/", b'5', 0o755, b"");
+        gzip(&archive(&[
+            dir,
+            member("./etc/hostname", b'0', 0o644, b"ubuntu"),
+        ]))
+    }
+
+    #[test]
+    fn a_small_archive_converts_for_its_own_digest_and_not_for_the_ubuntu_pin() {
+        let gz = ubuntu_sample();
+        let image = ubuntu_image_from_gzip(&gz, UBUNTU_SAMPLE_SHA256).unwrap();
+        assert_eq!(Ok(&image), ubuntu_image_from_tar_gz(&gz, 1 << 20).as_ref());
+        let pinned = ubuntu_image_from_gzip(&gz, UBUNTU_IMAGE_SHA256);
+        assert!(pinned == Err(ImageMismatch));
+        let broken = ubuntu_image_from_gzip(&gz[..gz.len() - 1], UBUNTU_SAMPLE_SHA256);
+        assert!(broken == Err(Tar(TarError::Unreadable)));
+    }
+
+    #[test]
+    fn a_file_other_than_the_pinned_ubuntu_archive_is_refused() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        for (len, error) in [
+            (UBUNTU_ARCHIVE_BYTES, PinnedFileError::DigestMismatch),
+            (UBUNTU_ARCHIVE_BYTES + 1, PinnedFileError::TooLarge),
+        ] {
+            file.as_file().set_len(len).unwrap();
+            assert!(ubuntu_image_from_archive(file.path()) == Err(Archive(error)));
         }
     }
 

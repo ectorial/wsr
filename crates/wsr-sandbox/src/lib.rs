@@ -12,7 +12,8 @@ use std::fmt;
 
 mod assets;
 pub use assets::{
-    BASE_IMAGE_SHA256, GuestAssetError, KERNEL_SHA256, base_image_from_archive, kernel_from_archive,
+    BASE_IMAGE_SHA256, GuestAssetError, KERNEL_SHA256, UBUNTU_IMAGE_SHA256,
+    base_image_from_archive, kernel_from_archive, ubuntu_image_from_archive,
 };
 #[cfg(unix)]
 mod boot;
@@ -22,7 +23,8 @@ mod pinned_file;
 pub use pinned_file::{PinnedFileError, read_pinned_file};
 mod store;
 pub use store::{
-    PreparedGuest, PreparedGuestError, ensure_guest, load_prepared_guest, store_guest_asset,
+    PreparedGuest, PreparedGuestError, ensure_guest, ensure_ubuntu_image, load_prepared_guest,
+    store_guest_asset,
 };
 mod supervise;
 pub use supervise::supervise_helper;
