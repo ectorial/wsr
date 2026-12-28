@@ -76,8 +76,8 @@ pub fn vm_helper() -> Option<&'static [u8]> {
 /// Builds the planned guest's base image: one uncompressed cpio `newc` archive, to which
 /// [`append_job_scripts`] can append a job.
 ///
-/// It holds, in this order, the root directory, `bin`, `bin/busybox`, `bin/sh` (a symbolic link to
-/// `/bin/busybox`, as in Alpine), `dev` (where PID 1 mounts devtmpfs), `lib`,
+/// It holds, in this order, the root directory, `bin`, `bin/busybox`, `bin/sh` and `bin/sleep`
+/// (symbolic links to `/bin/busybox`, as in Alpine), `dev` (where PID 1 mounts devtmpfs), `lib`,
 /// `lib/ld-musl-aarch64.so.1` and [`guest_init`] as `init`. All are root-owned with zero
 /// timestamps. Directories have mode 0755 and files 0555, since nothing may change them. The root
 /// is listed so that its mode does not depend on the kernel's default. The same input always gives
@@ -101,6 +101,7 @@ pub fn base_image(busybox: &[u8], musl_loader: &[u8]) -> Vec<u8> {
     append_entry(&mut out, "bin", DIR, 1, b"");
     append_entry(&mut out, "bin/busybox", FILE, 1, busybox);
     append_entry(&mut out, "bin/sh", SYMLINK, 1, b"/bin/busybox");
+    append_entry(&mut out, "bin/sleep", SYMLINK, 1, b"/bin/busybox");
     append_entry(&mut out, "dev", DIR, 1, b"");
     append_entry(&mut out, "lib", DIR, 1, b"");
     append_entry(&mut out, "lib/ld-musl-aarch64.so.1", FILE, 1, musl_loader);
@@ -253,11 +254,12 @@ mod tests {
     fn base_image_lists_exactly_the_guest_files() {
         let (dir, file, link) = (0o040_755, 0o100_555, 0o120_777);
         #[rustfmt::skip]
-        let expected: [(&str, u32, u32, &[u8]); 8] = [
+        let expected: [(&str, u32, u32, &[u8]); 9] = [
             (".", dir, 1, b""),
             ("bin", dir, 1, b""),
             ("bin/busybox", file, 1, b"\x7fBB\0\xff"),
             ("bin/sh", link, 1, b"/bin/busybox"),
+            ("bin/sleep", link, 1, b"/bin/busybox"),
             ("dev", dir, 1, b""),
             ("lib", dir, 1, b""),
             ("lib/ld-musl-aarch64.so.1", file, 1, b"loader"),
@@ -312,7 +314,7 @@ mod tests {
         let mut image = base.clone();
         append_job_scripts(&mut image, &["echo one\n", "exit 2\n"]).unwrap();
         assert!(image.starts_with(&base), "base bytes changed");
-        assert_eq!(read_archive(&base, 0).len(), 8);
+        assert_eq!(read_archive(&base, 0).len(), 9);
         let scripts = read_archive(&image, base.len());
         let names: Vec<&str> = scripts.iter().map(|e| e.0.as_str()).collect();
         assert_eq!(names, ["script.1", "script.2"]);

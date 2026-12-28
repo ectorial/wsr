@@ -38,7 +38,7 @@ command. It links musl ([notice](../../crates/wsr-sandbox/guest/COPYRIGHT-musl))
 
 `base_image` in the same crate joins that PID 1 with BusyBox and its musl loader, passed in as bytes, into an
 uncompressed `newc` archive to which `append_job_scripts` can append a job: `bin`, `dev` and `lib`, the two
-files, the `sh` link and `init`, all root-owned with zero timestamps in a fixed order. The same input gives
+files, the `sh` and `sleep` links and `init`, all root-owned with zero timestamps in a fixed order. The same input gives
 the same bytes. It does not check its inputs, so the caller must verify their digests. The smoke still builds its own image with `cpio`. In a one-off manual
 check on one ARM64 Mac, not a repeatable test, the pinned kernel booted this image with the smoke workflow's
 scripts appended: `passing` ran both steps and `smoke` stopped at step 2 with exit 29.

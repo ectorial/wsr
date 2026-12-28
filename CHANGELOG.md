@@ -2,10 +2,12 @@
 
 ### Fix failure exit and size warning for `wsr run`
 
+- `wsr run FILE --job ID` now accepts a step line `sleep N`, with N from 0 through 300 seconds, and runs
+  BusyBox's `sleep` in the guest. The guest image changed, so the next run downloads Alpine again (about 4 MB).
 - `wsr run FILE --job ID` now names the job and the step number when a step uses an unsupported command,
   without echoing the script. It also names the job and step of a `run` script that contains
   `${{` or a NUL byte, in any job of the file, and says which; it used to get the whole-file message. For the selected
-  job it adds `; expected true, false, exit N, export -p or echo TEXT`; for another job, `in any job of the file`.
+  job it adds `; expected true, false, exit N, export -p, sleep N or echo TEXT`; for another job, `in any job of the file`.
   When the workflow file is otherwise outside the supported shape, it now
   describes that shape and says the rule covers the whole file and refuses permissions other than `{}`, instead of
   blaming the steps and runner. Nothing else changes.
@@ -57,7 +59,7 @@
 - The VM helper now checks its configuration before creating the VM and exits 1, naming the device kinds, if it
   holds any device besides its two serial ports, such as a network, shared-directory or disk device.
 - Before guest setup, `wsr run FILE --job ID` now rejects scripts outside the limited
-  `true`, `false`, `exit N`, `export -p` and `echo TEXT` grammar. Offline previews are unchanged.
+  `true`, `false`, `exit N`, `export -p`, `sleep N` and `echo TEXT` grammar. Offline previews are unchanged.
 - `wsr run FILE --job ID` also accepts `echo` with one quoted word, such as `echo "Build done!"`
   or `echo 'Cost: $5'`. Backslashes, `$` and backticks in double quotes, and GitHub workflow
   commands stay refused.
