@@ -28,6 +28,8 @@ mod supervise;
 pub use supervise::supervise_helper;
 mod tar;
 pub use tar::{TarError, read_tar_gz_members, read_tar_members};
+mod ubuntu;
+pub use ubuntu::ubuntu_image_from_tar_gz;
 
 /// Most scripts one job may carry (D-036).
 pub const MAX_JOB_SCRIPTS: usize = 8;
@@ -171,19 +173,25 @@ fn pad(bytes: &mut Vec<u8>) {
     bytes.resize(bytes.len().next_multiple_of(4), 0);
 }
 
-/// One `newc` entry; the fields are `ino`, `mode`, `uid`, `gid`, `nlink`, `mtime`, `filesize`,
-/// device and rdev numbers, `namesize` and `check`, each as 8 hex digits. `data` is a file's
-/// contents, a symbolic link's target or, for a directory, empty.
+/// [`append_newc`] with inode number, owner and group 0.
 fn append_entry(out: &mut Vec<u8>, name: &str, mode: u32, nlink: u32, data: &[u8]) {
+    append_newc(out, name.as_bytes(), [0, mode, 0, 0, nlink], data);
+}
+
+/// One `newc` entry; the fields are `ino`, `mode`, `uid`, `gid` and `nlink` from `ids`, then a zero
+/// `mtime`, `filesize`, zero device and rdev numbers, `namesize` and a zero `check`, each as 8 hex
+/// digits. `data` is a file's contents, a symbolic link's target or, for a directory, empty.
+fn append_newc(out: &mut Vec<u8>, name: &[u8], ids: [u32; 5], data: &[u8]) {
     let size = u32::try_from(data.len()).expect("newc entry data must be under 4 GiB");
-    let namesize = name.len() as u32 + 1; // Names are short and fixed.
+    let namesize = name.len() as u32 + 1; // Names are fixed or at most 100 tar bytes.
+    let [ino, mode, uid, gid, nlink] = ids;
     #[rustfmt::skip]
-    let fields = [0, mode, 0, 0, nlink, 0, size, 0, 0, 0, 0, namesize, 0];
+    let fields = [ino, mode, uid, gid, nlink, 0, size, 0, 0, 0, 0, namesize, 0];
     out.extend_from_slice(b"070701");
     for field in fields {
         out.extend_from_slice(format!("{field:08x}").as_bytes());
     }
-    out.extend_from_slice(name.as_bytes());
+    out.extend_from_slice(name);
     out.push(0);
     pad(out);
     out.extend_from_slice(data);
