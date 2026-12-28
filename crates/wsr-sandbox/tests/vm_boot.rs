@@ -297,3 +297,27 @@ fn guest_step_exports_only_the_expected_environment() {
         export PATH='/bin'\nexport PWD='/'\nexport SHLVL='1'\n";
     assert_eq!(bytes, frame);
 }
+
+#[test]
+#[ignore = "boots the pinned guest; needs tools/guest-smoke/run.sh prepare"]
+fn a_write_past_the_log_cap_kills_the_shell_with_sigxfsz() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    // PID 1 discards a step's output once a stream reaches the cap, so the child's status is encoded
+    // as finish or timeout: only status 153 (128 + SIGXFSZ) lets the step end. A child that ignored
+    // the signal would see EFBIG, and `-e` would end it with another status, so the step would loop.
+    let script = format!(
+        "status=0\nsh -e -c 'echo {}; echo more' || status=$?\n[ \"$status\" = 153 ] || while :; do :; done\n",
+        "x".repeat(65_536)
+    );
+    let files = stage(&[script.as_str()]);
+    let run = run(&files, 1, Duration::from_secs(15));
+    sole_service_exits(&run);
+    // The overflow header: no code, 65,537 stdout bytes, no stderr bytes.
+    let header = b"WSR\x01\x00\x00\x01\x00\x01\x00\x00\x00\x00";
+    assert_eq!(
+        run.outcome,
+        HelperOutcome::Stopped(header.to_vec()),
+        "after {:?}",
+        run.elapsed
+    );
+}

@@ -116,9 +116,11 @@ fn an_overflow_that_kills_the_shell_on_stderr_leaves_no_helper_or_vm() {
     check_killed_shell(" >&2");
 }
 
-/// Step 2 fills one stream to the 65,537-byte cap, so the next `echo` to it starts at the limit and
-/// the kernel sends SIGXFSZ. The loop then separates a dead shell from a live one: a shell that
-/// survived would run into the one-minute timeout, not the limit error.
+/// Step 2 fills one stream to the 65,537-byte cap, then runs `echo more` to it and loops. PID 1 runs
+/// `sh -e`, so the shell ends at that `echo` whether SIGXFSZ killed it or a write error did; this test
+/// shows only that it stopped there, with the limit error instead of the one-minute timeout. That the
+/// signal killed it is shown by `vm_boot::a_write_past_the_log_cap_kills_the_shell_with_sigxfsz` in
+/// `wsr-sandbox`.
 fn check_killed_shell(redirect: &str) {
     let workflow = format!(
         "on: workflow_dispatch\npermissions: {{}}\njobs:\n  killed:\n    runs-on: ubuntu-24.04-arm\n    timeout-minutes: 1\n    steps:\n      \
