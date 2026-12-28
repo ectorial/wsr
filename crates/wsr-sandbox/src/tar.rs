@@ -13,6 +13,8 @@ const BLOCK: u64 = 512;
 /// nonempty name prefix, are refused, because ignoring them could select a wrong name or size.
 /// So are base-256 sizes, links, directories or devices that claim data, and a regular file whose
 /// name ends with `/`, which tar tools treat as a directory.
+/// Only [`ubuntu_image_from_tar_gz`](crate::ubuntu_image_from_tar_gz) accepts pax `x` headers, and
+/// only those that set nothing but times.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TarError {
     /// The stream could not be read.
@@ -20,13 +22,16 @@ pub enum TarError {
     /// The stream ended before the two zero blocks that end an archive.
     Truncated,
     /// A header has a bad checksum, no `ustar` magic or an unusable size, names a regular file with
-    /// a trailing slash, or a single zero block is followed by other data.
+    /// a trailing slash, or a single zero block is followed by other data; or an image conversion's
+    /// pax records are malformed or not directly followed by a member.
     InvalidHeader,
-    /// The archive uses a member type or a name prefix that this reader does not interpret.
+    /// The archive uses a member type, a name prefix or pax records that this reader does not
+    /// interpret.
     Unsupported,
-    /// A wanted name is a link, directory or device.
+    /// A wanted name, or a hard link's target in an image conversion, is a link, directory or device.
     NotRegularFile,
-    /// A wanted name is not in the archive.
+    /// A wanted name is not in the archive, or a hard link's target in an image conversion is not
+    /// an earlier member.
     Missing,
     /// A wanted name, or any name in an image conversion, is in the archive twice.
     Duplicate,
@@ -98,7 +103,7 @@ pub fn read_tar_members<const N: usize>(
             }
             break;
         }
-        let header = parse_header(&block)?;
+        let header = parse_header(&block, false)?;
         let padded = header.size.next_multiple_of(BLOCK);
         let Some(wanted) = names.iter().position(|n| n.as_bytes() == header.name) else {
             copy(padded, &mut io::sink())?;
@@ -165,12 +170,13 @@ pub(crate) struct Header<'a> {
     pub(crate) name: &'a [u8],
     /// Whether this is a regular file, not a link, directory or device.
     regular: bool,
-    /// The claimed data size, without padding; always 0 unless `regular`.
+    /// The claimed data size, without padding; always 0 unless `regular` or a pax header.
     pub(crate) size: u64,
 }
 
-/// Parses one member header. A zero block, which ends an archive, is not a header.
-pub(crate) fn parse_header(block: &[u8; 512]) -> Result<Header<'_>, TarError> {
+/// Parses one member header. A zero block, which ends an archive, is not a header. With `pax`, a
+/// pax extended header (`x`) is accepted too; its data is left to the caller.
+pub(crate) fn parse_header(block: &[u8; 512], pax: bool) -> Result<Header<'_>, TarError> {
     use TarError::*;
     // The checksum counts its own field as eight spaces.
     let sum: u64 = block.iter().map(|&b| u64::from(b)).sum();
@@ -181,14 +187,15 @@ pub(crate) fn parse_header(block: &[u8; 512]) -> Result<Header<'_>, TarError> {
         return Err(InvalidHeader);
     }
     let kind = block[156];
-    if !matches!(kind, 0 | b'0'..=b'6') || block[345..500].iter().any(|&b| b != 0) {
+    let pax = pax && kind == b'x';
+    if !(pax || matches!(kind, 0 | b'0'..=b'6')) || block[345..500].iter().any(|&b| b != 0) {
         return Err(Unsupported);
     }
     let regular = matches!(kind, 0 | b'0');
     let size = octal(&block[124..136]).ok_or(InvalidHeader)?;
     let name = block[..100].split(|&b| b == 0).next().unwrap_or_default();
     // Tar tools treat a regular file named with a trailing slash as a directory.
-    if (!regular && size != 0) || (regular && name.ends_with(b"/")) {
+    if (!regular && !pax && size != 0) || (regular && name.ends_with(b"/")) {
         return Err(InvalidHeader);
     }
     Ok(Header {
@@ -270,7 +277,7 @@ pub(crate) mod tests {
     }
 
     fn parse(entry: &[u8]) -> Result<Header<'_>, TarError> {
-        parse_header(entry.first_chunk().unwrap())
+        parse_header(entry.first_chunk().unwrap(), false)
     }
 
     /// Members whose headers are invalid.

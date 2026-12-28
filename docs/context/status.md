@@ -385,13 +385,17 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   member and wrong archive and kernel digests (December 20, 2026: red against a stub, green after). A manual run on
   the real archive gave the pinned kernel, 18,883,072 bytes; no test covers it. `wsr run` still does
   not execute jobs, and it is not isolation evidence.
-- [x] `wsr-sandbox::ubuntu_image_from_tar_gz`, the first part of D-038 delivery item (a), converts a gzip tar in
+- [x] `wsr-sandbox::ubuntu_image_from_tar_gz`, D-038 delivery item (a), converts a gzip tar in
   memory into a `newc` image: a root-owned 0755 `.`, then every member with its name, numeric owner, mode (setuid,
   setgid and sticky bits included) and verbatim symlink target. Unit tests decode the image with a separate reader
   and cover unsafe, reserved and repeated names, `TRAILER!!!`, parents that are not earlier directories (such as
   symbolic links), empty link targets, devices, FIFOs, extensions, truncation, gzip corruption and limits
-  (December 28, 2026: red against a stub and, for the review's cases, the first version; green after). It still
-  refuses pax headers and hard links, so it refuses the real Ubuntu Base archive. Nothing downloads, caches or boots
+  (December 28, 2026: red against a stub and, for the review's cases, the first version; green after). Part 2
+  accepts pax headers setting only `atime`, `ctime` or `mtime`, and hard links to earlier regular files, which take
+  the target's inode, mode, owner and group, with the group's link count and the contents once, on the first name.
+  Its tests were red against part 1 and, for 100 links to one 64 KiB file (a 6,631,084-byte image) and a `+12`
+  record length, against the prototype; green after (December 28, 2026). That Linux keeps the contents when it links
+  later names comes from reading v6.18 `init/initramfs.c`, not from a boot. Nothing downloads, caches or boots
   Ubuntu, and no milestone is claimed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file

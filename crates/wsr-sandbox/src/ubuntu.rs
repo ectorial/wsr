@@ -6,23 +6,27 @@ use flate2::bufread::GzDecoder;
 use std::collections::HashMap;
 use std::io::Read;
 
-/// Converts a gzip-compressed tar archive into one uncompressed cpio `newc` archive, to which
-/// [`crate::append_job_scripts`] can append a job. This is the first part of converting Ubuntu
-/// Base 24.04.5's ARM64 root (D-038), which it still refuses: that archive has pax extended headers
-/// and hard links, which are refused like every other extension listed in [`TarError`].
+/// Converts a gzip-compressed tar archive, such as Ubuntu Base 24.04.5's ARM64 root (D-038), into
+/// one uncompressed cpio `newc` archive, to which [`crate::append_job_scripts`] can append a job.
 ///
 /// The image holds a root-owned `.` directory with mode 0755, every member in archive order, then a
 /// padded `TRAILER!!!`. Names lose a leading `./` and, for directories, a trailing `/`. Members keep
 /// their numeric owner, group and mode, setuid, setgid and sticky bits included; timestamps are zero
 /// and each has its own nonzero inode number and one link. Symbolic link targets are copied
-/// verbatim, never resolved. The same input always gives the same bytes.
+/// verbatim, never resolved. A hard link instead takes its target's inode number, mode, owner and
+/// group; each name of the group carries its link count, and only the first carries the contents,
+/// as Linux links later names to the first without truncating it. The same input always gives the
+/// same bytes.
 ///
 /// `max_total` limits the uncompressed bytes, as for [`crate::read_tar_gz_members`], whose gzip and
-/// header checks apply too; memory grows linearly with `max_total`. Also refused: names that are
-/// empty, absolute, `TRAILER!!!`, have an empty, `.` or `..` component, or start with the component
-/// `init` or `script.` and digits, which staging adds; names whose parent is not an earlier directory
-/// member, such as a symbolic link; repeated names; empty link targets; and devices and FIFOs. Any
-/// failure returns no bytes.
+/// header checks apply too; memory grows linearly with `max_total`. A pax extended header (`x`) is
+/// accepted directly before a member if its records are well formed, total at most 512 bytes and
+/// set only `atime`, `ctime` or `mtime`; their values are ignored. The other extensions listed in
+/// [`TarError`] are refused. Also refused: names that are empty, absolute, `TRAILER!!!`, have an
+/// empty, `.` or `..` component, or start with the component `init` or `script.` and digits, which
+/// staging adds; names whose parent is not an earlier directory member, such as a symbolic link;
+/// repeated names; empty link targets; devices and FIFOs; and hard links whose target is such a
+/// name, is not an earlier member or is not a regular file. Any failure returns no bytes.
 ///
 /// It downloads, extracts to disk and executes nothing, and proves no isolation.
 pub fn ubuntu_image_from_tar_gz(gzip: &[u8], max_total: u64) -> Result<Vec<u8>, TarError> {
@@ -40,46 +44,75 @@ pub fn ubuntu_image_from_tar_gz(gzip: &[u8], max_total: u64) -> Result<Vec<u8>, 
         rest = after;
         Ok(taken)
     };
-    let mut image = Vec::new();
-    append_newc(&mut image, b".", [1, 0o040_755, 0, 0, 1], b"");
-    let mut names = HashMap::new(); // Whether each name is a directory.
+    // Each entry's name, `[ino, mode, uid, gid, nlink]` and data; `nlink` is set at the end.
+    let mut entries: Vec<(&[u8], [u32; 5], &[u8])> = vec![(b".", [1, 0o040_755, 0, 0, 0], b"")];
+    let mut index = HashMap::<&[u8], usize>::new();
+    let mut pax = false; // Whether the previous header was pax, which must precede a member.
     loop {
         let block = next(512)?.first_chunk().ok_or(Truncated)?;
         if *block == [0; 512] {
-            if next(512)? != [0; 512] {
+            if pax || next(512)? != [0; 512] {
                 return Err(InvalidHeader);
             }
             break;
         }
-        let header = parse_header(block)?;
+        let header = parse_header(block, true)?;
         let data = &next(header.size.next_multiple_of(512))?[..header.size as usize];
+        if block[156] == b'x' {
+            if pax {
+                return Err(InvalidHeader);
+            }
+            check_pax(data)?;
+            pax = true;
+            continue;
+        }
+        pax = false;
         let number = |at: usize| octal(&block[at..at + 8]).map(|n| n as u32); // At most 8 digits.
         let mode = number(100)
             .filter(|&mode| mode <= 0o7777)
             .ok_or(InvalidHeader)?;
         let (uid, gid) = number(108).zip(number(116)).ok_or(InvalidHeader)?;
+        let ino = u32::try_from(entries.len() + 1).map_err(|_| TotalTooLarge)?;
+        let ids = |kind| [ino, kind | mode, uid, gid, 0];
         let link = block[157..257]
             .split(|&b| b == 0)
             .next()
             .unwrap_or_default();
         let name = safe_name(header.name, block[156] == b'5')?;
-        let (kind, data) = match block[156] {
+        let entry = match block[156] {
             0 | b'0' if data.len() > u32::MAX as usize => return Err(MemberTooLarge),
-            0 | b'0' => (0o100_000, data),
+            0 | b'0' => (name, ids(0o100_000), data),
             b'2' if link.is_empty() => return Err(InvalidHeader),
-            b'2' => (0o120_000, link),
-            b'5' => (0o040_000, &[][..]),
+            b'2' => (name, ids(0o120_000), link),
+            b'5' => (name, ids(0o040_000), &[][..]),
+            b'1' => match entries[*index.get(safe_name(link, false)?).ok_or(Missing)?] {
+                (_, ids, _) if ids[1] & 0o170_000 == 0o100_000 => (name, ids, &[][..]),
+                _ => return Err(NotRegularFile),
+            },
             _ => return Err(Unsupported),
         };
         let parent = name.iter().rposition(|&b| b == b'/').map(|at| &name[..at]);
-        if name == b"TRAILER!!!" || parent.is_some_and(|p| names.get(p) != Some(&true)) {
+        let directory = |p| {
+            index
+                .get(p)
+                .is_some_and(|&i| entries[i].1[1] & 0o170_000 == 0o040_000)
+        };
+        if name == b"TRAILER!!!" || parent.is_some_and(|p| !directory(p)) {
             return Err(UnsafeName);
         }
-        if names.insert(name, kind == 0o040_000).is_some() {
+        if index.insert(name, entries.len()).is_some() {
             return Err(Duplicate);
         }
-        let ino = u32::try_from(names.len() + 1).map_err(|_| TotalTooLarge)?;
-        append_newc(&mut image, name, [ino, kind | mode, uid, gid, 1], data);
+        entries.push(entry);
+    }
+    let mut links = vec![0; entries.len() + 1];
+    for (_, [ino, ..], _) in &entries {
+        links[*ino as usize] += 1;
+    }
+    let mut image = Vec::new();
+    for (name, [ino, mode, uid, gid, _], data) in entries {
+        let nlink = links[ino as usize];
+        append_newc(&mut image, name, [ino, mode, uid, gid, nlink], data);
     }
     append_newc(&mut image, b"TRAILER!!!", [0; 5], b"");
     Ok(image)
@@ -102,6 +135,34 @@ fn safe_name(name: &[u8], directory: bool) -> Result<&[u8], TarError> {
     Ok(name)
 }
 
+/// Checks pax records, each `LENGTH KEY=VALUE` and a newline, where `LENGTH` counts the record's
+/// bytes in decimal.
+fn check_pax(records: &[u8]) -> Result<(), TarError> {
+    use TarError::*;
+    if records.len() > 512 {
+        return Err(Unsupported);
+    }
+    let mut text = std::str::from_utf8(records).map_err(|_| InvalidHeader)?;
+    while !text.is_empty() {
+        // Plain decimal digits; `parse` alone would also take a leading `+`.
+        let len = text.split_once(' ').map(|(len, _)| len);
+        let len = len.filter(|l| l.bytes().all(|b| b.is_ascii_digit()));
+        let len = len.and_then(|len| len.parse().ok());
+        let (record, rest) = len
+            .and_then(|len| text.split_at_checked(len))
+            .ok_or(InvalidHeader)?;
+        let record = record.strip_suffix('\n').and_then(|r| r.split_once(' '));
+        let (key, _) = record
+            .and_then(|(_, r)| r.split_once('='))
+            .ok_or(InvalidHeader)?;
+        if !matches!(key, "atime" | "ctime" | "mtime") {
+            return Err(Unsupported);
+        }
+        text = rest;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,6 +178,14 @@ mod tests {
 
     fn file(name: &str) -> Vec<u8> {
         member(name, b'0', [0o644, 0, 0], b"x", "")
+    }
+
+    fn hard_link(name: &str, target: &str) -> Vec<u8> {
+        member(name, b'1', [0o777, 5, 6], b"", target)
+    }
+
+    fn pax(records: &str) -> Vec<u8> {
+        entry("PaxHeaders/a", b'x', records.as_bytes())
     }
 
     fn convert(entries: &[Vec<u8>]) -> Result<Vec<u8>, TarError> {
@@ -152,9 +221,10 @@ mod tests {
     }
 
     #[test]
-    fn members_keep_names_owners_modes_and_link_targets() {
+    fn members_keep_names_owners_modes_link_targets_and_hard_links() {
         let tar = [
             member("usr/", b'5', [0o2755, 0, 0], b"", ""),
+            pax("30 atime=1788826552.516239391\n20 ctime=1788826943\n11 mtime=1\n"),
             member("./usr/su", b'0', [0o4755, 0, 0], b"su", ""),
             member("usr/f", b'0', [0o640, 1000, 1001], b"abc", ""),
             member("usr/abs", b'2', [0o777, 0, 0], b"", "/etc/x"),
@@ -162,20 +232,24 @@ mod tests {
             member("./tmp/", b'5', [0o1777, 0, 0], b"", ""),
             file("script.x"),
             file("usr/init"),
+            hard_link("usr/h", "usr/f"),
+            hard_link("tmp/h", "./usr/f"),
         ];
         let image = convert(&tar).unwrap();
         assert!(image == convert(&tar).unwrap(), "not repeatable");
         let (dir, reg, sym) = (0o040_000, 0o100_000, 0o120_000);
-        let want: [(&str, [u32; 4], &[u8]); 9] = [
+        let want: [(&str, [u32; 4], &[u8]); 11] = [
             (".", [dir | 0o755, 0, 0, 1], b""),
             ("usr", [dir | 0o2755, 0, 0, 1], b""),
             ("usr/su", [reg | 0o4755, 0, 0, 1], b"su"),
-            ("usr/f", [reg | 0o640, 1000, 1001, 1], b"abc"),
+            ("usr/f", [reg | 0o640, 1000, 1001, 3], b"abc"),
             ("usr/abs", [sym | 0o777, 0, 0, 1], b"/etc/x"),
             ("usr/up", [sym | 0o777, 5, 6, 1], b"../../x"),
             ("tmp", [dir | 0o1777, 0, 0, 1], b""),
             ("script.x", [reg | 0o644, 0, 0, 1], b"x"),
             ("usr/init", [reg | 0o644, 0, 0, 1], b"x"),
+            ("usr/h", [reg | 0o640, 1000, 1001, 3], b""),
+            ("tmp/h", [reg | 0o640, 1000, 1001, 3], b""),
         ];
         let entries = decode(&image);
         let got: Vec<_> = entries
@@ -183,10 +257,31 @@ mod tests {
             .map(|(n, i, d)| (&n[..], [i[1], i[2], i[3], i[4]], &d[..]))
             .collect();
         assert_eq!(got, want);
-        // One distinct nonzero inode number per member.
+        // One distinct nonzero inode number per member, shared only by the hard-link group.
+        let ino = |name: &str| entries.iter().find(|e| e.0 == name).unwrap().1[0];
+        assert!(ino("usr/h") == ino("usr/f") && ino("tmp/h") == ino("usr/f"));
         let inos: std::collections::HashSet<_> = entries.iter().map(|e| e.1[0]).collect();
         assert!(!inos.contains(&0));
-        assert_eq!(inos.len(), want.len());
+        assert_eq!(inos.len(), want.len() - 2);
+        let fit = format!("512 mtime={}\n", "1".repeat(501));
+        assert_eq!(convert(&[pax(&fit), file("a")]), convert(&[file("a")]));
+    }
+
+    #[test]
+    fn many_hard_links_carry_the_contents_once() {
+        let big = vec![7; 64 << 10];
+        let mut tar = vec![member("f", b'0', [0o600, 0, 0], &big, "")];
+        tar.extend((0..100).map(|i| hard_link(&format!("h{i}"), "f")));
+        let tar = archive(&tar);
+        let image = ubuntu_image_from_tar_gz(&gzip(&tar), tar.len() as u64).unwrap();
+        // Each `newc` header is smaller than the tar header it replaces.
+        assert!(image.len() < tar.len(), "{} bytes", image.len());
+        let entries = decode(&image);
+        assert_eq!((entries.len(), &entries[1].2), (102, &big));
+        for (name, ids, data) in &entries[1..] {
+            assert_eq!(*ids, [entries[1].1[0], 0o100_600, 0, 0, 101], "{name}");
+            assert!(name == "f" || data.is_empty(), "{name}");
+        }
     }
 
     #[test]
@@ -209,6 +304,8 @@ mod tests {
             (vec![link("a", "")], InvalidHeader),
             (vec![file("a"), file("./a")], Duplicate),
             (vec![dir("a/"), dir("a")], Duplicate),
+            (vec![dir("a/"), file("a")], Duplicate),
+            (vec![file("f"), dir("a/"), hard_link("a", "f")], Duplicate),
             (
                 vec![member("a", b'0', [0o10000, 0, 0], b"", "")],
                 InvalidHeader,
@@ -220,11 +317,57 @@ mod tests {
     }
 
     #[test]
-    fn devices_fifos_hard_links_and_extensions_are_refused() {
-        // Hard links, devices, FIFOs, pax, GNU long names and links, sparse and contiguous files.
-        for kind in *b"1346xgLKS7" {
+    fn devices_fifos_and_extensions_are_refused() {
+        // Devices, FIFOs, pax global headers, GNU long names and links, sparse and contiguous files.
+        for kind in *b"346gLKS7" {
             let tar = [file("a"), member("b", kind, [0o644, 0, 0], b"", "a")];
             assert_eq!(convert(&tar), Err(Unsupported), "{kind}");
+        }
+    }
+
+    #[test]
+    fn bad_hard_links_and_pax_headers_are_refused() {
+        let dir = member("d/", b'5', [0o755, 0, 0], b"", "");
+        let symlink = member("s", b'2', [0o777, 0, 0], b"", "a");
+        let mut cases = vec![
+            (vec![hard_link("h", "a"), file("a")], Missing),
+            (vec![file("a"), hard_link("h", "b")], Missing),
+            (vec![dir, hard_link("h", "d")], NotRegularFile),
+            (
+                vec![file("a"), symlink, hard_link("h", "s")],
+                NotRegularFile,
+            ),
+            (vec![file("a"), hard_link("a/h", "a")], UnsafeName),
+            (vec![file("a"), hard_link("init", "a")], UnsafeName),
+        ];
+        for target in ["/a", "d/../a", "", "init", "script.1"] {
+            cases.push((vec![file("a"), hard_link("h", target)], UnsafeName));
+        }
+        let big = format!("513 mtime={}\n", "1".repeat(502));
+        #[rustfmt::skip]
+        let unsupported = [
+            "15 path=/etc/x\n", "16 linkpath=/xy\n", "12 size=100\n", "8 uid=0\n",
+            "25 SCHILY.xattr.user.a=b\n", "11 mtime=1\n8 uid=0\n", &big,
+        ];
+        let malformed = [
+            "13 mtime=1\n",
+            "10 mtime=1",
+            "8 mtime\n",
+            "0 \n",
+            "x mtime=1\n",
+        ];
+        let records = unsupported.map(|r| (r, Unsupported)).into_iter();
+        for (records, error) in records.chain(malformed.map(|r| (r, InvalidHeader))) {
+            cases.push((vec![pax(records), file("a")], error));
+        }
+        let time = || pax("11 mtime=1\n");
+        cases.extend([
+            (vec![pax("+12 mtime=1\n"), file("a")], InvalidHeader),
+            (vec![file("a"), time()], InvalidHeader),
+            (vec![time(), time(), file("a")], InvalidHeader),
+        ]);
+        for (i, (tar, error)) in cases.iter().enumerate() {
+            assert_eq!(convert(tar), Err(*error), "case {i}");
         }
     }
 
