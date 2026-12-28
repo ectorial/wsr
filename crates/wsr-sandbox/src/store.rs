@@ -4,6 +4,7 @@ use crate::assets::{BASE_IMAGE_SHA256, KERNEL_SHA256, MAX_KERNEL_BYTES};
 use crate::pinned_file::{PinnedFileError, read_pinned_file, sha256_hex};
 use anyhow::Context as _;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::{fmt, fs, io, io::Write as _};
 
 /// Most bytes read for the base image. The real one has 1,660,740; its digest is the actual check.
@@ -97,27 +98,34 @@ fn asset_path(dir: &Path, sha256: &str) -> PathBuf {
     dir.join(format!("sha256-{sha256}"))
 }
 
+const KATA_URL: &str = "https://github.com/kata-containers/kata-containers/releases/download/4.4.0/kata-static-substrate-4.4.0-arm64.tar.zst";
+const ALPINE_URL: &str = "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz";
+
 /// Loads the pinned ARM64 guest, downloading only missing assets via system curl.
 /// Each archive and its result are checked before publication. Damaged files are refused.
 /// A retry after a partial setup can reuse each successfully stored file offline.
 pub fn ensure_guest(dir: &Path) -> anyhow::Result<PreparedGuest> {
-    let kernel = ensure_asset(dir, KERNEL_SHA256, MAX_KERNEL_BYTES, || {
-        let archive = download(
-            "https://github.com/kata-containers/kata-containers/releases/download/4.4.0/kata-static-substrate-4.4.0-arm64.tar.zst",
-            crate::assets::KATA_BYTES,
-        )?;
+    let kernel = ensure_kernel(dir, curl(KATA_URL))?;
+    let base_image = ensure_base_image(dir, curl(ALPINE_URL))?;
+    Ok(PreparedGuest { kernel, base_image })
+}
+
+/// The kernel, fetched with `transfer` if it is missing.
+fn ensure_kernel(dir: &Path, transfer: Command) -> anyhow::Result<Vec<u8>> {
+    ensure_asset(dir, KERNEL_SHA256, MAX_KERNEL_BYTES, || {
+        let archive = download(transfer, KATA_URL, crate::assets::KATA_BYTES)?;
         Ok(crate::kernel_from_archive(archive.path())?)
     })
-    .context("could not prepare the Kata 4.4.0 kernel")?;
-    let base_image = ensure_asset(dir, BASE_IMAGE_SHA256, MAX_BASE_IMAGE_BYTES, || {
-        let archive = download(
-            "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz",
-            crate::assets::ARCHIVE_BYTES,
-        )?;
+    .context("could not prepare the Kata 4.4.0 kernel")
+}
+
+/// The base image, fetched with `transfer` if it is missing.
+fn ensure_base_image(dir: &Path, transfer: Command) -> anyhow::Result<Vec<u8>> {
+    ensure_asset(dir, BASE_IMAGE_SHA256, MAX_BASE_IMAGE_BYTES, || {
+        let archive = download(transfer, ALPINE_URL, crate::assets::ARCHIVE_BYTES)?;
         Ok(crate::base_image_from_archive(archive.path())?)
     })
-    .context("could not prepare the Alpine 3.25.1 base image")?;
-    Ok(PreparedGuest { kernel, base_image })
+    .context("could not prepare the Alpine 3.25.1 base image")
 }
 
 fn ensure_asset(
@@ -136,12 +144,10 @@ fn ensure_asset(
     Ok(read_pinned_file(&path, pin, limit)?)
 }
 
-fn download(url: &str, size: u64) -> anyhow::Result<tempfile::NamedTempFile> {
-    use std::io::Read as _;
-    use std::process::{Command, Stdio};
-
-    let mut archive = tempfile::NamedTempFile::new()?;
-    let mut child = Command::new("/usr/bin/curl")
+/// The only transfer program: system curl with a clean environment and only `https` allowed.
+fn curl(url: &str) -> Command {
+    let mut command = Command::new("/usr/bin/curl");
+    command
         .env_clear()
         .args([
             "--disable",
@@ -159,7 +165,22 @@ fn download(url: &str, size: u64) -> anyhow::Result<tempfile::NamedTempFile> {
             "--max-time",
             "180",
         ])
-        .arg(url)
+        .arg(url);
+    command
+}
+
+/// Runs `transfer`, which should write the archive at `url` to its stdout, and keeps the result only
+/// if it has exactly `size` bytes.
+fn download(
+    mut transfer: Command,
+    url: &str,
+    size: u64,
+) -> anyhow::Result<tempfile::NamedTempFile> {
+    use std::io::Read as _;
+    use std::process::Stdio;
+
+    let mut archive = tempfile::NamedTempFile::new()?;
+    let mut child = transfer
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
@@ -228,6 +249,57 @@ mod tests {
             ensure_asset(path, IMAGE, 5, || Ok(b"image".to_vec())).unwrap(),
             b"image"
         );
+    }
+
+    /// A stand-in for curl that writes `bytes` zero bytes.
+    fn zeros(bytes: u64) -> Command {
+        let mut command = Command::new("/usr/bin/head");
+        command.args(["-c", &bytes.to_string(), "/dev/zero"]);
+        command
+    }
+
+    /// Replies of the wrong size, or of the right size with the wrong bytes, store nothing. One
+    /// byte too long is the most `download` reads. A longer reply closes the pipe on the writer,
+    /// which dies of `SIGPIPE`, so curl would report a failed transfer.
+    #[test]
+    fn a_wrong_sized_or_altered_archive_is_refused_and_stores_nothing() {
+        type Ensure = fn(&Path, Command) -> anyhow::Result<Vec<u8>>;
+        let assets: [(Ensure, &str, &str, u64); 2] = [
+            (
+                ensure_kernel,
+                "Kata 4.4.0 kernel",
+                KATA_URL,
+                crate::assets::KATA_BYTES,
+            ),
+            (
+                ensure_base_image,
+                "Alpine 3.25.1 base image",
+                ALPINE_URL,
+                crate::assets::ARCHIVE_BYTES,
+            ),
+        ];
+        for (ensure, name, url, size) in assets {
+            let size_error = format!("unexpected archive size from {url}");
+            let cases = [
+                (size - 1, size_error.clone()),
+                (size + 1, size_error),
+                (size, "the file does not match its pin".to_owned()),
+                (
+                    u64::MAX >> 1,
+                    format!("download failed (signal: 13 (SIGPIPE)) from {url}"),
+                ),
+            ];
+            for (bytes, error) in cases {
+                let dir = tempfile::tempdir().unwrap();
+                let guest = dir.path().join("guest");
+                let result = ensure(&guest, zeros(bytes)).unwrap_err();
+                assert_eq!(
+                    format!("{result:#}"),
+                    format!("could not prepare the {name}: {error}")
+                );
+                assert!(!guest.exists(), "{name}, {bytes} bytes");
+            }
+        }
     }
 
     #[test]
