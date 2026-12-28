@@ -1202,6 +1202,54 @@ fn missing_helper_refuses_before_guest_preparation() {
     );
 }
 
+/// Proves only that the helper never ran; it does not observe staged files.
+#[cfg(unix)]
+#[test]
+fn failed_guest_preparation_returns_its_error_and_never_runs_the_helper() {
+    let dir = tempfile::tempdir().unwrap();
+    let ran = dir.path().join("ran");
+    let helper = format!("#!/bin/sh\ntouch '{}'\nexit 1\n", ran.display());
+    let setup = |prepare: fn() -> anyhow::Result<wsr_sandbox::PreparedGuest>| {
+        let scripts = ["true".to_owned()];
+        // Linux: a child forked by a concurrent test can briefly hold the new helper open (ETXTBSY).
+        for _ in 0..100 {
+            let result = setup_job(
+                &scripts,
+                Some(helper.as_bytes()),
+                Duration::from_secs(10),
+                "",
+                prepare,
+            );
+            match result {
+                Err(e)
+                    if e.downcast_ref::<std::io::Error>()
+                        .is_some_and(|e| e.kind() == ErrorKind::ExecutableFileBusy) =>
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                result => return result.map_err(|e| e.to_string()),
+            }
+        }
+        panic!("staged stand-in stayed busy");
+    };
+    let failure = setup(|| anyhow::bail!("guest download failed"));
+    assert!(!ran.exists(), "the helper ran");
+    assert_eq!(failure, Err("guest download failed".to_owned()));
+    // Control: the same helper with a successful `prepare` does run, so the absent marker means something.
+    let guest = || {
+        Ok(wsr_sandbox::PreparedGuest {
+            kernel: Vec::new(),
+            base_image: b"base".to_vec(),
+        })
+    };
+    let control = setup(guest);
+    assert_eq!(
+        control,
+        Err("wsr run: the VM helper failed with exit code 1".to_owned())
+    );
+    assert!(ran.exists(), "the control helper did not run");
+}
+
 // The smoke's job-builtins and job-builtin-false modes run these admitted jobs on the pinned guest sh.
 #[test]
 fn guest_smoke_builtin_jobs_are_admitted() {
