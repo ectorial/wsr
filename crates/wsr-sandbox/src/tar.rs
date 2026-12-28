@@ -28,12 +28,15 @@ pub enum TarError {
     NotRegularFile,
     /// A wanted name is not in the archive.
     Missing,
-    /// A wanted name is in the archive twice.
+    /// A wanted name, or any name in an image conversion, is in the archive twice.
     Duplicate,
     /// A wanted member is larger than `max_member`.
     MemberTooLarge,
     /// The archive needs more than `max_total` bytes to be read.
     TotalTooLarge,
+    /// An image conversion found an unsafe or reserved name; see
+    /// [`ubuntu_image_from_tar_gz`](crate::ubuntu_image_from_tar_gz).
+    UnsafeName,
 }
 
 impl fmt::Display for TarError {
@@ -48,6 +51,7 @@ impl fmt::Display for TarError {
             Self::Duplicate => "a wanted member appears twice",
             Self::MemberTooLarge => "a wanted member is larger than the allowed size",
             Self::TotalTooLarge => "the archive is larger than the allowed size",
+            Self::UnsafeName => "a member name is unsafe or reserved",
         })
     }
 }
@@ -156,17 +160,17 @@ pub(crate) fn read_whole_tar<const N: usize>(
 
 /// What an accepted header says about its member.
 #[derive(Debug, PartialEq, Eq)]
-struct Header<'a> {
+pub(crate) struct Header<'a> {
     /// The name's exact bytes, up to the first NUL.
-    name: &'a [u8],
+    pub(crate) name: &'a [u8],
     /// Whether this is a regular file, not a link, directory or device.
     regular: bool,
     /// The claimed data size, without padding; always 0 unless `regular`.
-    size: u64,
+    pub(crate) size: u64,
 }
 
 /// Parses one member header. A zero block, which ends an archive, is not a header.
-fn parse_header(block: &[u8; 512]) -> Result<Header<'_>, TarError> {
+pub(crate) fn parse_header(block: &[u8; 512]) -> Result<Header<'_>, TarError> {
     use TarError::*;
     // The checksum counts its own field as eight spaces.
     let sum: u64 = block.iter().map(|&b| u64::from(b)).sum();
@@ -195,7 +199,7 @@ fn parse_header(block: &[u8; 512]) -> Result<Header<'_>, TarError> {
 }
 
 /// Parses octal digits after optional spaces, ended by NULs or spaces or by the field's end.
-fn octal(field: &[u8]) -> Option<u64> {
+pub(crate) fn octal(field: &[u8]) -> Option<u64> {
     let digits = field.trim_ascii_start();
     let len = digits.iter().take_while(|b| matches!(b, b'0'..=b'7'));
     let (digits, end) = digits.split_at(len.count());
@@ -232,7 +236,7 @@ pub(crate) mod tests {
     }
 
     /// `entry` with the header bytes at `at` replaced and a valid checksum.
-    fn patched(mut entry: Vec<u8>, at: usize, bytes: &[u8]) -> Vec<u8> {
+    pub(crate) fn patched(mut entry: Vec<u8>, at: usize, bytes: &[u8]) -> Vec<u8> {
         entry[at..at + bytes.len()].copy_from_slice(bytes);
         seal(entry)
     }

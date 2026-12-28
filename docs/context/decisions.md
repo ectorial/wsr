@@ -961,7 +961,7 @@ the ARM64 source and root format.
 **Choice:** fetch the official Ubuntu Base 24.04.5 ARM64 tarball. On first use, convert it to an
 uncompressed cpio `newc` image of the tar's entries plus a synthetic root-owned 0755 `.`, then pin and
 cache it. Each run's staged copy appends WSR's separately pinned Ubuntu PID 1 as `init` with the job's
-scripts, so the cached digest does not depend on WSR's code; today's BusyBox image contains its `init`
+scripts, so the cached digest depends on WSR's converter but not on its PID 1; today's BusyBox image contains its `init`
 (`crates/wsr-sandbox/src/assets.rs:11`). The kernel unpacks the result into the guest's RAM root. That copy
 is the job's private writable layer, shared by its steps and gone when the VM stops. The cached file is the
 immutable base; the guest gets no disk or shared-directory device. The pinned kernel has the required
