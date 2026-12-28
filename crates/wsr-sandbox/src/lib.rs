@@ -63,6 +63,29 @@ pub fn guest_init() -> &'static [u8] {
     include_bytes!("../guest/init-aarch64")
 }
 
+/// SHA-256 of [`guest_init_ubuntu`], in lowercase hexadecimal.
+///
+/// The file is the same `tools/guest-smoke/init.c` built with zig 0.17.1 and `-DWSR_UBUNTU`. To
+/// rebuild it, run this from the repository root, then update this pin:
+///
+/// ```text
+/// zig cc -target aarch64-linux-musl -static -Os -s -DWSR_UBUNTU \
+///     -o crates/wsr-sandbox/guest/init-ubuntu-aarch64 tools/guest-smoke/init.c
+/// ```
+///
+/// `tools/guest-smoke/test.sh` checks this build as it checks [`GUEST_INIT_SHA256`]'s.
+pub const GUEST_INIT_UBUNTU_SHA256: &str =
+    "c5fee21145917517f9b128ca93fa4178606586ca0ca2a36efeab6e1cedcb5c7e";
+
+/// The Ubuntu guest's prebuilt PID 1 (D-038), a stripped static ARM64 Linux executable with the
+/// same notices as [`guest_init`]. Unlike it, the job runs on a writable root as `runner`, UID and
+/// GID 1001, and only the stdout and stderr logs are limited. Nothing boots it yet, so its guest
+/// behavior is untested. This only returns bytes; a caller that reads the file from elsewhere must
+/// check [`GUEST_INIT_UBUNTU_SHA256`] itself.
+pub fn guest_init_ubuntu() -> &'static [u8] {
+    include_bytes!("../guest/init-ubuntu-aarch64")
+}
+
 /// The VM helper `wsr run` stages beside the boot files: `helper/vm.swift`, compiled and ad hoc
 /// signed with the virtualization entitlement when built natively on Apple silicon, including by
 /// `cargo install`. `None` on other hosts or targets, or when `swiftc` or `codesign` fails.
@@ -207,14 +230,24 @@ mod tests {
 
     #[test]
     fn guest_init_matches_its_pin() {
-        let digest = Sha256::digest(guest_init());
-        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-        assert_eq!(hex, GUEST_INIT_SHA256);
+        for (init, pin) in [
+            (guest_init(), GUEST_INIT_SHA256),
+            (guest_init_ubuntu(), GUEST_INIT_UBUNTU_SHA256),
+        ] {
+            let digest = Sha256::digest(init);
+            let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(hex, pin);
+        }
     }
 
     #[test]
     fn guest_init_is_a_static_arm64_elf_executable() {
-        let elf = guest_init();
+        for elf in [guest_init(), guest_init_ubuntu()] {
+            assert_static_arm64_elf(elf);
+        }
+    }
+
+    fn assert_static_arm64_elf(elf: &[u8]) {
         // ELF magic, 64-bit class, little-endian data.
         assert_eq!(elf.get(..6), Some(&b"\x7fELF\x02\x01"[..]));
         let half = |at: usize| u16::from_le_bytes(elf[at..at + 2].try_into().unwrap());

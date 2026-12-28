@@ -7,11 +7,14 @@
 // MODE (after "--" on the kernel command line): ok, fail, mixed, credentials, descriptors, shell,
 // job, overflow or hang (never reports). Any other privilege drop, descriptor close, exec, capture or
 // bound error, in any step, and any overflow outside job mode, fails closed: no frame is sent.
+// Built with -DWSR_UBUNTU, it is the Ubuntu guest's PID 1 instead: job mode only, sharing the frames and
+// the rules above, on a writable / where it first adds the account runner. Its steps run as that account.
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <poll.h>
 #include <signal.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -36,6 +39,7 @@ static void put_length(unsigned char *field, uint32_t length) {
     memcpy(field, &be, sizeof be);
 }
 
+#ifndef WSR_UBUNTU
 // Copies one captured stream to frame + at and its length to the big-endian field at len_at.
 static long take(int fd, unsigned char *frame, int len_at, long at) {
     struct stat st;
@@ -96,6 +100,87 @@ static long run(const char *mode, const char *script, unsigned char *frame, vola
     frame[4] = WEXITSTATUS(status);
     return 13 + n + m;
 }
+#else
+enum { RUNNER = 1001 };  // GitHub's hosted runner UID and GID, repeated in the account entries below.
+static unsigned char logs[2][LOG_MAX + 1];  // The current step's stdout and stderr.
+
+// Reads what fd holds now into log after *got bytes, without blocking. Returns 1 at end of file, 0 when
+// nothing more is available yet, or -1 on error or, setting over, once *got passes LOG_MAX.
+static int drain(int fd, unsigned char *log, long *got) {
+    for (;;) {
+        ssize_t r = read(fd, log + *got, LOG_MAX + 1 - *got);
+        if (r > 0 && (*got += r) > LOG_MAX) return over = 1, -1;
+        if (r == 0) return 1;
+        if (r < 0 && errno != EINTR) return errno == EAGAIN ? 0 : -1;
+    }
+}
+
+// Runs "/bin/sh -e SCRIPT" as uid and gid RUNNER with no supplementary groups and no_new_privs, in
+// /home/runner with a fixed HOME and PATH, stdin /dev/null and one pipe per log stream, after closing every
+// descriptor above 2 with close_range (an error fails closed). PID 1 drains both pipes while the step runs
+// and kills it once either passes LOG_MAX; RLIMIT_FSIZE stays unset, so files a step writes are not capped.
+// After the step exits, PID 1 reads each pipe once more until it is empty or over LOG_MAX, then closes it:
+// a descendant holding one open cannot delay the result, though what it writes meanwhile can still be read,
+// even into an overflow. Mode is unused; returns what the smoke's run does.
+static long run(const char *mode, const char *script, unsigned char *frame, volatile char *attempt) {
+    (void)mode;
+    memcpy(frame, "WSR\1", 4);  // Before any return: run_job keeps these bytes for an overflow record.
+    int out[2], err[2], in = open("/dev/null", O_RDONLY | O_CLOEXEC);  // First, so the pipes are above 3.
+    if (in < 3 || pipe2(out, O_CLOEXEC) != 0 || pipe2(err, O_CLOEXEC) != 0 ||
+        fcntl(out[0], F_SETFL, O_NONBLOCK) != 0 || fcntl(err[0], F_SETFL, O_NONBLOCK) != 0)
+        return -1;  // Only the read ends are nonblocking: the step's own stdout and stderr block.
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        char *argv[] = {"sh", "-e", (char *)script, NULL};
+        char *env[] = {"HOME=/home/runner", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", NULL};
+        if (dup2(in, 0) == 0 && dup2(out[1], 1) == 1 && dup2(err[1], 2) == 2 &&
+            syscall(SYS_close_range, 3U, ~0U, 0U) == 0 && setgroups(0, NULL) == 0 &&
+            setresgid(RUNNER, RUNNER, RUNNER) == 0 && setresuid(RUNNER, RUNNER, RUNNER) == 0 &&
+            prctl(PR_SET_NO_NEW_PRIVS, 1UL, 0UL, 0UL, 0UL) == 0 && chdir("/home/runner") == 0 &&
+            access(script, R_OK) == 0) {  // Else sh itself would exit normally.
+            if (attempt) *attempt = 1;
+            execve("/bin/sh", argv, env);
+            if (attempt) *attempt = 0;  // exec failed; our own SIGKILL is a setup error.
+        }
+        kill(getpid(), SIGKILL);  // Never a normal exit, so PID 1 refuses it instead of reporting.
+    }
+    close(out[1]), close(err[1]);
+    int pidfd = syscall(SYS_pidfd_open, pid, 0U);  // Close-on-exec; readable once the step exits.
+    struct pollfd fds[] = {{out[0], POLLIN, 0}, {err[0], POLLIN, 0}, {pidfd, POLLIN, 0}};
+    long got[2] = {0, 0};
+    int ok = pidfd >= 0, exited = 0;
+    while (ok && !exited) {
+        if (poll(fds, 3, -1) < 0) {
+            ok = errno == EINTR;
+            continue;
+        }
+        exited = fds[2].revents != 0;  // Then each open stream is read once more, up to what is buffered.
+        for (int i = 0; ok && i < 2; i++) {
+            if (fds[i].fd < 0 || !(exited || fds[i].revents)) continue;
+            int r = drain(fds[i].fd, logs[i], &got[i]);
+            ok = r >= 0;
+            if (r > 0) fds[i].fd = -1;  // End of file: poll skips it from now on.
+        }
+    }
+    if (!ok) kill(pid, SIGKILL);  // Overflow or error: stop the step, then reap it.
+    int status;
+    while (waitpid(pid, &status, 0) != pid) {
+        if (errno != EINTR) return -1;
+    }
+    close(out[0]), close(err[0]), close(in);
+    if (pidfd >= 0) close(pidfd);
+    if (!ok) return -1;
+    if (WIFSIGNALED(status) && attempt && *attempt) return 0;
+    if (!WIFEXITED(status)) return -1;
+    frame[4] = WEXITSTATUS(status);
+    put_length(frame + 5, got[0]);
+    put_length(frame + 9, got[1]);
+    memcpy(frame + 13, logs[0], got[0]);
+    memcpy(frame + 13 + got[0], logs[1], got[1]);
+    return 13 + got[0] + got[1];
+}
+#endif
 
 // Runs the job's steps until one fails. Returns the length of all their records, or -1
 // if any step otherwise fails to run or report. Processes a step leaves behind are not stopped before the next.
@@ -128,6 +213,7 @@ static long run_job(const char *count) {
     return len;
 }
 
+#ifndef WSR_UBUNTU
 // No automatic /dev on an initramfs: mounts it, then remounts the root read-only. True only if
 // root PID 1 then fails to create a new file with EROFS.
 static int read_only_root(void) {
@@ -138,11 +224,37 @@ static int read_only_root(void) {
     if (probe >= 0) return close(probe), 0;
     return errno == EROFS;
 }
+#define NOT_READY "wsr guest smoke: root not read-only\n"
+#else
+// Appends line to the existing file at path. True only if all of it was written and the file closed.
+static int append(const char *path, const char *line) {
+    int fd = open(path, O_WRONLY | O_APPEND | O_CLOEXEC);
+    ssize_t n = (ssize_t)strlen(line);
+    int ok = fd >= 0 && write(fd, line, n) == n;
+    return fd >= 0 && close(fd) == 0 && ok;
+}
+
+// Mounts /dev as the smoke does but keeps / writable, requires / to be 0:0 with mode 0755 so the runner
+// cannot add entries there, then adds runner: passwd and group entries, a locked shadow entry and a home.
+static int runner_root(void) {
+    struct stat root;
+    return mount("devtmpfs", "/dev", "devtmpfs", MS_NOSUID | MS_NOEXEC, NULL) == 0 && stat("/", &root) == 0 &&
+           root.st_uid == 0 && root.st_gid == 0 && (root.st_mode & 07777) == 0755 &&
+           append("/etc/passwd", "runner:x:1001:1001::/home/runner:/bin/bash\n") &&
+           append("/etc/group", "runner:x:1001:\n") && append("/etc/shadow", "runner:!:::::::\n") &&
+           mkdir("/home/runner", 0755) == 0 && chown("/home/runner", RUNNER, RUNNER) == 0;
+}
+#define NOT_READY "wsr guest: setup failed\n"
+#endif
 
 int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "ok";
+#ifndef WSR_UBUNTU
     int ready = read_only_root();
-    // Proves /init ran on a read-only root, even in hang mode. Close-on-exec keeps it from the child.
+#else
+    int ready = strcmp(mode, "job") == 0 && runner_root();  // So it never hangs or runs another mode.
+#endif
+    // Proves /init ran (in the smoke, on a read-only root), even in hang mode. Close-on-exec keeps it from the child.
     int con = open("/dev/hvc0", O_WRONLY | O_NOCTTY | O_CLOEXEC);
     if (con >= 0 && ready) write(con, "wsr guest smoke: init started\n", 30);
     if (ready && strcmp(mode, "hang") == 0) {
@@ -152,7 +264,7 @@ int main(int argc, char **argv) {
                : strcmp(mode, "job") == 0 ? run_job(argc > 2 ? argv[2] : "")
                                           : run(mode, strcmp(mode, "shell") == 0 ? "/script" : NULL, frames, NULL);
     // If not ready: no start report, no hang and no frame.
-    const char *why = !ready ? "wsr guest smoke: root not read-only\n"
+    const char *why = !ready ? NOT_READY
                       : over ? "wsr guest smoke: output over bound\n"
                              : "wsr guest smoke: child failed\n";
     if ((len < 0 || over) && con >= 0) write(con, why, strlen(why));

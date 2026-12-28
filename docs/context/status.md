@@ -414,6 +414,18 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   second call with a marker-creating transfer returned the same bytes and created no marker, and the public
   call returned the same bytes; a one-byte change to the cached file was refused with no transfer. `wsr run` does
   not use the image, no PID 1 or boot changed, and nothing was booted. Ubuntu support is not claimed.
+- [ ] `wsr-sandbox::guest_init_ubuntu`, the first part of D-038 delivery item (c), is `init.c` built with
+  `-DWSR_UBUNTU` and pinned by `GUEST_INIT_UBUNTU_SHA256`. Job mode only: it keeps `/` writable, requires it 0:0
+  with mode 0755, appends `runner` (UID and GID 1001, locked shadow entry) and creates `/home/runner`, failing
+  closed with no frame. Steps run as 1001:1001 with no supplementary groups and `no_new_privs`, from
+  `/home/runner`, with only HOME and PATH set. Only stdout and stderr are limited, through pipes PID 1 drains,
+  without `RLIMIT_FSIZE`. The pin and static-ELF tests cover both binaries (pin red with a wrong value, green
+  after); `test.sh` rebuilds both byte-identically in two directories (red for altered bytes, December 28,
+  2026); the BusyBox binary is unchanged. An uncommitted macOS harness, including `init.c` with its Linux-only calls
+  shimmed, accepted 65,536 bytes and got the exact 13-byte record for overflow on either stream, in the first step
+  or after an intact finished one (red until the magic was written first). The (d) boot test must cover overflow
+  after a successful step. Nothing stages or boots it, so its guest behavior is unproven until (d); Ubuntu
+  support is not claimed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and
