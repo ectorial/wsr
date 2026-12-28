@@ -848,8 +848,8 @@ this grammar, matching bytes from beginning to end, including the last line with
 
 - Split on LF. Ignore leading and trailing ASCII spaces and tabs on each line. Skip empty
   lines. Require at least one command per script.
-- A command is exactly `true`, `false`, `exit N` or `echo TEXT` (but see the last December 27
-  refinement below), with one ASCII space between words. N is canonical unsigned decimal from 0 through 255.
+- A command is exactly `true`, `false`, `exit N` or `echo TEXT` (see also the December 27
+  refinements below), with one ASCII space between words. N is canonical unsigned decimal from 0 through 255.
 - TEXT is one or more ASCII letters, digits, spaces, underscores, periods or hyphens,
   starting with a letter or digit and ending with a non-space. Allow one optional literal
   suffix ` >&2` on echo only. No quoting (but see the December 24 refinement below),
@@ -876,6 +876,12 @@ this grammar, matching bytes from beginning to end, including the last line with
   starts no program and needs no parser. Its output differs from GitHub, which sets many more
   variables; this shows what the guest has, not what GitHub's runner has. `echo "$NAME"` was
   rejected: a variable GitHub sets but WSR does not would silently print empty.
+- December 27, 2026 refinement: accept exactly `while :; do :; done` after the usual trim.
+  The `hang` and `timeout` rows need a step that runs until WSR stops it. The loop uses only
+  shell keywords and the `:` builtin. It starts no program and has nothing to expand. The same
+  `sh` syntax loops on GitHub. Keep checking any lines after it. The refusal text omits the
+  loop because it is only useful for testing time limits. Keep `sleep N` refused because the
+  pinned guest has no `sleep` command. Adding it would require an image change.
 
 This deliberately rejects many valid GitHub scripts. Checking only the first word misses
 substitutions and later commands. A general shell parser adds maintenance and still cannot
@@ -892,9 +898,9 @@ the job and one-based step without printing script contents, suggest the support
 and prove zero fetches and launches. A rejected command in an unselected independent job
 must not veto the selection. Verify dry-run still works offline on the same input.
 
-Then connect the helper for admitted pass/fail jobs. Keep the timeout, overflow and host
-marker acceptance cases above open until their additional constructs are qualified (the host
-marker case was qualified by the December 27 `export -p` refinement).
+Then connect the helper for admitted pass/fail jobs. The December 27 refinements supply the
+commands for the host marker and timeout cases. See [implementation status](status.md) for
+the guest evidence and the remaining overflow case.
 A refusal or skipped fixture never counts as a successful guest test.
 
 ### D-037 — Product minimum Rust 1.87

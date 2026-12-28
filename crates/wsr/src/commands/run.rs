@@ -172,7 +172,7 @@ fn admitted_script(script: &str) -> bool {
             return false;
         }
         seen = true;
-        if matches!(line, "true" | "false" | "export -p") {
+        if matches!(line, "true" | "false" | "export -p" | "while :; do :; done") {
             continue;
         }
         if let Some(code) = line.strip_prefix("exit ") {
@@ -1215,6 +1215,9 @@ fn guest_command_boundaries() {
         "exit 255",
         "export -p",
         " \texport -p \t\ntrue",
+        "while :; do :; done",
+        " \twhile :; do :; done \t",
+        "echo ready\nwhile :; do :; done\necho never",
         "\t echo 1_a.-  b >&2 \t\n\ntrue\n",
         "echo 'x'",
         "echo \"=== Build: 50% (a/b) [x], 'ok'! ===\"",
@@ -1251,6 +1254,15 @@ fn guest_command_boundaries() {
         "export -n A",
         "export -p; id",
         "export -p #x",
+        "while",
+        "while :; do :; done >&2",
+        "while :; do :; done; id",
+        "while :; do id; done",
+        "while true; do :; done",
+        "while :;do :;done",
+        "while :; do :; done #x",
+        "while :; do :; done\nid",
+        ":",
         "exit 256",
         "echo",
         "echo  a",

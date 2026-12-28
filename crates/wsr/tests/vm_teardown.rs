@@ -1,22 +1,23 @@
-//! Opt-in check that `wsr run` leaves no helper or VM behind after an overflowing job (D-036's
-//! `overflow` row), ARM64 macOS only. It needs the cached guest files that
-//! `vm_examples::passing_example_runs_every_step` downloads. Run it with
-//! `cargo test -p wsr --test vm_teardown -- --ignored`. It is a separate test binary because Cargo runs
-//! binaries one after another, whereas tests inside `vm_examples` run in parallel. Run it on a Mac
-//! where nothing else starts, stops or runs a Virtualization VM meanwhile: an unrelated VM would
-//! confuse its before-and-after count. A heavily loaded Mac can make it fail by missing the short-lived
-//! helper between samples, but never pass wrongly because of that.
+//! Opt-in checks that `wsr run` leaves no helper or VM behind after overflow or timeout (D-036),
+//! Apple silicon macOS only. They need the cached guest files that
+//! `vm_examples::passing_example_runs_every_step` downloads. Run the suite with
+//! `cargo test -p wsr --test vm_teardown --locked -- --ignored --nocapture`.
+//! The tests run one at a time and take about six and a half minutes. Use a Mac where no other
+//! Virtualization VM starts or stops during the suite, since that changes the before-and-after
+//! count. On a heavily loaded Mac the sampler may miss the short-lived overflow helper and fail.
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
 use std::collections::BTreeSet;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 const SERVICE: &str = "com.apple.Virtualization.VirtualMachine";
 const NOTICE: &str = "warning: wsr run: execution is experimental and isolation is unproven; run only trusted workflows. The guest is BusyBox on a pinned kernel, not GitHub's Ubuntu image.";
+static VM: Mutex<()> = Mutex::new(());
 
 struct Process {
     pid: u32,
@@ -84,8 +85,6 @@ impl Drop for Wsr {
 #[test]
 #[ignore = "boots a real VM"]
 fn an_overflowing_job_leaves_no_helper_or_vm() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("overflow.yml");
     let workflow = format!(
         "on: workflow_dispatch\npermissions: {{}}\njobs:\n  steps:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      \
          - shell: sh\n        run: |\n          echo first step done\n          echo first step stderr >&2\n      \
@@ -93,22 +92,84 @@ fn an_overflowing_job_leaves_no_helper_or_vm() {
          - shell: sh\n        run: echo never\n",
         "x".repeat(65_536)
     );
-    std::fs::write(&file, workflow).unwrap();
+    // The same output as `vm_examples::an_overflow_keeps_the_finished_steps_logs`.
+    run_and_check_teardown(
+        "steps",
+        &workflow,
+        Duration::from_secs(120),
+        "first step done\n",
+        &format!(
+            "{NOTICE}\nfirst step stderr\nerror: wsr run: step 2 exceeded the 65536-byte limit for stdout or stderr\n"
+        ),
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM and waits one minute"]
+fn a_one_minute_timeout_leaves_no_helper_or_vm() {
+    check_loop_timeout("timeout", "    timeout-minutes: 1\n", 60);
+}
+
+#[test]
+#[ignore = "boots a real VM and waits five minutes"]
+fn a_hanging_job_leaves_no_helper_or_vm() {
+    check_loop_timeout("hang", "", 300);
+}
+
+fn check_loop_timeout(job: &str, timeout_setting: &str, seconds: u64) {
+    let workflow = format!(
+        "on: workflow_dispatch\npermissions: {{}}\njobs:\n  {job}:\n    runs-on: ubuntu-24.04-arm\n{timeout_setting}    steps:\n      \
+         - shell: sh\n        run: echo first step done\n      \
+         - shell: sh\n        run: 'while :; do :; done'\n      \
+         - shell: sh\n        run: echo never\n",
+    );
+    let limit = Duration::from_secs(seconds);
+    let cap = limit + Duration::from_secs(10);
+    // WSR-19 tracks keeping logs from finished steps when a job times out.
+    let (elapsed, teardown) = run_and_check_teardown(
+        job,
+        &workflow,
+        cap,
+        "",
+        &format!("{NOTICE}\nerror: wsr run: the job timed out after {seconds}s\n"),
+    );
+    assert!(
+        (limit..cap).contains(&elapsed),
+        "{job}: exited after {elapsed:?}"
+    );
+    assert!(
+        teardown < cap,
+        "{job}: teardown took {teardown:?} from spawn"
+    );
+}
+
+fn run_and_check_teardown(
+    job: &str,
+    workflow: &str,
+    wait_cap: Duration,
+    expected_stdout: &str,
+    expected_stderr: &str,
+) -> (Duration, Duration) {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("workflow.yml");
+    fs::write(&file, workflow).unwrap();
 
     let before = vm_services(&processes());
     let create = |name| Stdio::from(fs::File::create(dir.path().join(name)).unwrap());
-    let mut wsr = Wsr(Command::new(env!("CARGO_BIN_EXE_wsr"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_wsr"));
+    command
         .arg("run")
         .arg(&file)
-        .args(["--job", "steps"])
+        .args(["--job", job])
         .stdout(create("stdout"))
         .stderr(create("stderr"))
-        .process_group(0)
-        .spawn()
-        .unwrap());
+        .process_group(0);
+    let start = Instant::now();
+    let mut wsr = Wsr(command.spawn().unwrap());
 
     // The helper is a direct child of `wsr`; remember its PID and staged directory when seen.
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = start + wait_cap;
     let (mut helper, mut seen, mut samples) = (None::<(u32, PathBuf)>, BTreeSet::<u32>::new(), 0);
     let status = loop {
         let list = processes();
@@ -123,11 +184,26 @@ fn an_overflowing_job_leaves_no_helper_or_vm() {
         if let Some(status) = wsr.0.try_wait().unwrap() {
             break status;
         }
-        assert!(Instant::now() < deadline, "wsr run did not finish in 120 s");
+        assert!(
+            Instant::now() < deadline,
+            "wsr run did not finish in {wait_cap:?}"
+        );
         thread::sleep(Duration::from_millis(20));
     };
-    let end = Instant::now() + Duration::from_secs(5);
+    let exited = Instant::now();
+    let elapsed = exited - start;
+    let end = exited + Duration::from_secs(5);
     let after = processes();
+    eprintln!("{job}: wsr exited after {elapsed:.3?}");
+    let read = |name| fs::read_to_string(dir.path().join(name)).unwrap();
+    assert_eq!(
+        (
+            status.code(),
+            read("stdout").as_str(),
+            read("stderr").as_str()
+        ),
+        (Some(1), expected_stdout, expected_stderr)
+    );
     eprintln!("helper seen in {samples} samples, VM services {seen:?}");
     let (pid, staged) = helper.expect("the helper was never seen as a child of wsr");
     assert!(!seen.is_empty(), "no new VM service was ever seen");
@@ -152,16 +228,7 @@ fn an_overflowing_job_leaves_no_helper_or_vm() {
         thread::sleep(Duration::from_millis(50));
     }
 
-    // The same output as `vm_examples::an_overflow_keeps_the_finished_steps_logs`.
-    let read = |name| fs::read_to_string(dir.path().join(name)).unwrap();
-    assert_eq!(
-        (status.code(), read("stdout"), read("stderr")),
-        (
-            Some(1),
-            "first step done\n".to_owned(),
-            format!(
-                "{NOTICE}\nfirst step stderr\nerror: wsr run: step 2 exceeded the 65536-byte limit for stdout or stderr\n"
-            )
-        )
-    );
+    let teardown = start.elapsed();
+    eprintln!("{job}: teardown confirmed after {teardown:.3?} from spawn");
+    (elapsed, teardown)
 }
