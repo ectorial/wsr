@@ -1206,7 +1206,7 @@ fn missing_helper_refuses_before_guest_preparation() {
 #[cfg(unix)]
 #[test]
 fn failed_guest_preparation_returns_its_error_and_never_runs_the_helper() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
     let ran = dir.path().join("ran");
     let helper = format!("#!/bin/sh\ntouch '{}'\nexit 1\n", ran.display());
     let setup = |prepare: fn() -> anyhow::Result<wsr_sandbox::PreparedGuest>| {
