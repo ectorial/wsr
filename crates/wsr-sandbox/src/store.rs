@@ -1,6 +1,9 @@
 //! Keeping the prepared guest's files in one directory, named by their SHA-256.
 
-use crate::assets::{BASE_IMAGE_SHA256, KERNEL_SHA256, MAX_KERNEL_BYTES};
+use crate::assets::{
+    BASE_IMAGE_SHA256, KERNEL_SHA256, MAX_KERNEL_BYTES, UBUNTU_ARCHIVE_BYTES, UBUNTU_IMAGE_BYTES,
+    UBUNTU_IMAGE_SHA256,
+};
 use crate::pinned_file::{PinnedFileError, read_pinned_file, sha256_hex};
 use anyhow::Context as _;
 use std::path::{Path, PathBuf};
@@ -99,6 +102,7 @@ fn asset_path(dir: &Path, sha256: &str) -> PathBuf {
 }
 
 const KATA_URL: &str = "https://github.com/kata-containers/kata-containers/releases/download/4.4.0/kata-static-substrate-4.4.0-arm64.tar.zst";
+const UBUNTU_URL: &str = "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/ubuntu-base-24.04.5-base-arm64.tar.gz";
 const ALPINE_URL: &str = "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz";
 
 /// Loads the pinned ARM64 guest, downloading only missing assets via system curl.
@@ -126,6 +130,22 @@ fn ensure_base_image(dir: &Path, transfer: Command) -> anyhow::Result<Vec<u8>> {
         Ok(crate::base_image_from_archive(archive.path())?)
     })
     .context("could not prepare the Alpine 3.25.1 base image")
+}
+
+/// The Ubuntu Base 24.04.5 image (D-038), fetched with system curl if it is missing.
+/// The archive and the result are checked before publication, and a damaged cached file is refused.
+/// Nothing calls this yet.
+pub fn ensure_ubuntu_image(dir: &Path) -> anyhow::Result<Vec<u8>> {
+    ensure_ubuntu_image_with(dir, curl(UBUNTU_URL))
+}
+
+/// The Ubuntu image, fetched with `transfer` if it is missing.
+fn ensure_ubuntu_image_with(dir: &Path, transfer: Command) -> anyhow::Result<Vec<u8>> {
+    ensure_asset(dir, UBUNTU_IMAGE_SHA256, UBUNTU_IMAGE_BYTES, || {
+        let archive = download(transfer, UBUNTU_URL, UBUNTU_ARCHIVE_BYTES)?;
+        Ok(crate::ubuntu_image_from_archive(archive.path())?)
+    })
+    .context("could not prepare the Ubuntu Base 24.04.5 image")
 }
 
 fn ensure_asset(
@@ -267,7 +287,7 @@ mod tests {
     #[cfg(unix)]
     fn a_wrong_sized_or_altered_archive_is_refused_and_stores_nothing() {
         type Ensure = fn(&Path, Command) -> anyhow::Result<Vec<u8>>;
-        let assets: [(Ensure, &str, &str, u64); 2] = [
+        let assets: [(Ensure, &str, &str, u64); 3] = [
             (
                 ensure_kernel,
                 "Kata 4.4.0 kernel",
@@ -279,6 +299,12 @@ mod tests {
                 "Alpine 3.25.1 base image",
                 ALPINE_URL,
                 crate::assets::ARCHIVE_BYTES,
+            ),
+            (
+                ensure_ubuntu_image_with,
+                "Ubuntu Base 24.04.5 image",
+                UBUNTU_URL,
+                UBUNTU_ARCHIVE_BYTES,
             ),
         ];
         for (ensure, name, url, size) in assets {
@@ -303,6 +329,67 @@ mod tests {
                 assert!(!guest.exists(), "{name}, {bytes} bytes");
             }
         }
+    }
+
+    /// A stand-in for curl that creates `marker`, so a test can see that it ran.
+    #[cfg(unix)]
+    fn marking(marker: &Path) -> Command {
+        let mut command = Command::new("/usr/bin/touch");
+        command.arg(marker);
+        command
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_damaged_or_oversize_cached_ubuntu_image_is_refused_untouched_and_never_fetched() {
+        let cases = [
+            (7, "the file does not match its pin"),
+            (
+                UBUNTU_IMAGE_BYTES + 1,
+                "the file is larger than the allowed size",
+            ),
+        ];
+        for (len, error) in cases {
+            let (dir, scratch) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+            let marker = scratch.path().join("curl-ran");
+            let path = asset_path(dir.path(), UBUNTU_IMAGE_SHA256);
+            fs::File::create(&path).unwrap().set_len(len).unwrap();
+            let result = ensure_ubuntu_image_with(dir.path(), marking(&marker)).unwrap_err();
+            let message = format!("could not prepare the Ubuntu Base 24.04.5 image: {error}");
+            assert_eq!(format!("{result:#}"), message, "{len} bytes");
+            assert!(!marker.exists(), "{len} bytes: the transfer started");
+            assert_eq!(fs::metadata(&path).unwrap().len(), len);
+            assert_eq!(names(dir.path()), [format!("sha256-{UBUNTU_IMAGE_SHA256}")]);
+        }
+    }
+
+    /// Downloads about 30 MB from cdimage.ubuntu.com through `/usr/bin/curl`, and hashes about
+    /// 100 MB; run it in release mode. Expected values are literals, not the crate's constants.
+    #[test]
+    #[cfg(unix)]
+    #[ignore = "downloads the real 29,936,675-byte Ubuntu Base archive over the network"]
+    fn the_real_ubuntu_image_is_fetched_once_and_then_reused_offline() {
+        let pin = "09434e87590424f98cab8177e69e5ea0e4692507e590a448dff1430831531561";
+        let (dir, scratch) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let marker = scratch.path().join("curl-ran");
+        let image = ensure_ubuntu_image(dir.path()).unwrap();
+        assert_eq!(
+            (image.len(), sha256_hex(&image).as_str()),
+            (101_299_064, pin)
+        );
+        assert_eq!(names(dir.path()), [format!("sha256-{pin}")]);
+        let again = ensure_ubuntu_image_with(dir.path(), marking(&marker)).unwrap();
+        assert!(
+            again == image && !marker.exists(),
+            "the second call used the network"
+        );
+        let path = dir.path().join(format!("sha256-{pin}"));
+        let mut damaged = image;
+        damaged[0] ^= 1;
+        fs::write(&path, &damaged).unwrap();
+        let error = ensure_ubuntu_image_with(dir.path(), marking(&marker)).unwrap_err();
+        assert!(format!("{error:#}").ends_with(": the file does not match its pin"));
+        assert!(!marker.exists() && fs::read(&path).unwrap() == damaged);
     }
 
     #[test]

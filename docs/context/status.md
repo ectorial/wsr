@@ -399,8 +399,17 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   converted, with one inode and link count 3. An opt-in release-build test on one Mac, not run by hosted CI, converted
   the pinned archive in 0.36 s and matched Python's `tarfile` listing for all 3,413 members, 2 hard links and 3,412
   inodes: 101,299,064 bytes, SHA-256 `09434e87…31531561`. That Linux keeps the contents when it links later names
-  comes from reading v6.18 `init/initramfs.c`, not from a boot. Nothing downloads, caches or boots Ubuntu, and no
-  milestone is claimed.
+  comes from reading v6.18 `init/initramfs.c`, not from a boot. Nothing boots Ubuntu, and no milestone is claimed.
+- [x] `wsr-sandbox::ensure_ubuntu_image` and `ubuntu_image_from_archive`, D-038 delivery item (b), download the
+  pinned Ubuntu Base 24.04.5 archive with system curl, convert it and store the image under its derived digest.
+  Offline unit tests show that short, long, altered and much too long archives store nothing; that a synthetic
+  archive converts only for its own digest, and another digest is `ImageMismatch`; and that a damaged or oversize
+  cached file is refused and left unchanged, with a stand-in transfer that would create a marker file never
+  started (December 28, 2026: red against a stub, green after). An opt-in test, which hosted CI skips, downloaded
+  the real archive into an empty directory on one Mac in release mode (3.9 s): 101,299,064 bytes with the pinned
+  digest, and the directory held only that file. A second call with a marker-creating transfer returned the same
+  bytes and created no marker; a one-byte change to the cached file was refused with no transfer. `wsr run` does
+  not use the image, no PID 1 or boot changed, and nothing was booted. Ubuntu support is not claimed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and
