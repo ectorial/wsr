@@ -424,8 +424,14 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   2026); the BusyBox binary is unchanged. An uncommitted macOS harness, including `init.c` with its Linux-only calls
   shimmed, accepted 65,536 bytes and got the exact 13-byte record for overflow on either stream, in the first step
   or after an intact finished one (red until the magic was written first). The (d) boot test must cover overflow
-  after a successful step. Nothing stages or boots it, so its guest behavior is unproven until (d); Ubuntu
-  support is not claimed.
+  after a successful step. `wsr-sandbox::append_ubuntu_job` stages it in memory: one `newc` archive after the
+  base, padded to 4 bytes, holding `init` (root-owned, 0555, one link, the exact `guest_init_ubuntu` bytes) then
+  `script.N` as `append_job_scripts` writes them, sharing its refusals, which leave the buffer untouched. A unit
+  test decodes the staged image independently for an aligned and an unaligned base: the base unchanged as a prefix,
+  then those entries in order, `init` matching `GUEST_INIT_UBUNTU_SHA256` (red against a stub that staged only the
+  scripts, green after; padding before validation fails the refusal test, December 28, 2026). No real cached image
+  was staged in a test. `wsr run` does not call it and nothing boots it, so (c)'s host-side evidence is in place but
+  guest behavior is unproven until (d); Ubuntu support is not claimed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and
