@@ -421,8 +421,11 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   `/home/runner`, with only HOME and PATH set. Only stdout and stderr are limited, through pipes PID 1 drains,
   without `RLIMIT_FSIZE`. The pin and static-ELF tests cover both binaries (pin red with a wrong value, green
   after); `test.sh` rebuilds both byte-identically in two directories (red for altered bytes, December 28,
-  2026); the BusyBox binary is unchanged. A host harness checked only the drain's 65,536/65,537-byte bound.
-  Nothing stages or boots it, so its guest behavior is unproven until (d); Ubuntu support is not claimed.
+  2026); the BusyBox binary is unchanged. An uncommitted macOS harness, including `init.c` with its Linux-only calls
+  shimmed, accepted 65,536 bytes and got the exact 13-byte record for overflow on either stream, in the first step
+  or after an intact finished one (red until the magic was written first). The (d) boot test must cover overflow
+  after a successful step. Nothing stages or boots it, so its guest behavior is unproven until (d); Ubuntu
+  support is not claimed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and

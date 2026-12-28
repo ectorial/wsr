@@ -119,10 +119,12 @@ static int drain(int fd, unsigned char *log, long *got) {
 // /home/runner with a fixed HOME and PATH, stdin /dev/null and one pipe per log stream, after closing every
 // descriptor above 2 with close_range (an error fails closed). PID 1 drains both pipes while the step runs
 // and kills it once either passes LOG_MAX; RLIMIT_FSIZE stays unset, so files a step writes are not capped.
-// After the step exits, PID 1 reads only what is already buffered and closes the pipes, so a descendant
-// holding one open cannot delay the result or grow it. Mode is unused; returns what the smoke's run does.
+// After the step exits, PID 1 reads each pipe once more until it is empty or over LOG_MAX, then closes it:
+// a descendant holding one open cannot delay the result, though what it writes meanwhile can still be read,
+// even into an overflow. Mode is unused; returns what the smoke's run does.
 static long run(const char *mode, const char *script, unsigned char *frame, volatile char *attempt) {
     (void)mode;
+    memcpy(frame, "WSR\1", 4);  // Before any return: run_job keeps these bytes for an overflow record.
     int out[2], err[2], in = open("/dev/null", O_RDONLY | O_CLOEXEC);  // First, so the pipes are above 3.
     if (in < 3 || pipe2(out, O_CLOEXEC) != 0 || pipe2(err, O_CLOEXEC) != 0 ||
         fcntl(out[0], F_SETFL, O_NONBLOCK) != 0 || fcntl(err[0], F_SETFL, O_NONBLOCK) != 0)
@@ -171,7 +173,6 @@ static long run(const char *mode, const char *script, unsigned char *frame, vola
     if (!ok) return -1;
     if (WIFSIGNALED(status) && attempt && *attempt) return 0;
     if (!WIFEXITED(status)) return -1;
-    memcpy(frame, "WSR\1", 4);
     frame[4] = WEXITSTATUS(status);
     put_length(frame + 5, got[0]);
     put_length(frame + 9, got[1]);
