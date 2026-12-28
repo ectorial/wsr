@@ -900,7 +900,7 @@ must not veto the selection. Verify dry-run still works offline on the same inpu
 
 Then connect the helper for admitted pass/fail jobs. The December 27 refinements supply the
 commands for the host marker and timeout cases. See [implementation status](status.md) for
-the guest evidence and the remaining overflow case.
+the guest evidence.
 A refusal or skipped fixture never counts as a successful guest test.
 
 ### D-037 — Product minimum Rust 1.87

@@ -105,6 +105,40 @@ fn an_overflowing_job_leaves_no_helper_or_vm() {
 }
 
 #[test]
+#[ignore = "boots a real VM"]
+fn an_overflow_that_kills_the_shell_on_stdout_leaves_no_helper_or_vm() {
+    check_killed_shell("");
+}
+
+#[test]
+#[ignore = "boots a real VM"]
+fn an_overflow_that_kills_the_shell_on_stderr_leaves_no_helper_or_vm() {
+    check_killed_shell(" >&2");
+}
+
+/// Step 2 fills one stream to the 65,537-byte cap, so the next `echo` to it starts at the limit and
+/// the kernel sends SIGXFSZ. The loop then separates a dead shell from a live one: a shell that
+/// survived would run into the one-minute timeout, not the limit error.
+fn check_killed_shell(redirect: &str) {
+    let workflow = format!(
+        "on: workflow_dispatch\npermissions: {{}}\njobs:\n  killed:\n    runs-on: ubuntu-24.04-arm\n    timeout-minutes: 1\n    steps:\n      \
+         - shell: sh\n        run: |\n          echo first step done\n          echo first step stderr >&2\n      \
+         - shell: sh\n        run: |\n          echo {}{redirect}\n          echo more{redirect}\n          while :; do :; done\n      \
+         - shell: sh\n        run: echo never\n",
+        "x".repeat(65_536)
+    );
+    run_and_check_teardown(
+        "killed",
+        &workflow,
+        Duration::from_secs(120),
+        "first step done\n",
+        &format!(
+            "{NOTICE}\nfirst step stderr\nerror: wsr run: step 2 exceeded the 65536-byte limit for stdout or stderr\n"
+        ),
+    );
+}
+
+#[test]
 #[ignore = "boots a real VM and waits one minute"]
 fn a_one_minute_timeout_leaves_no_helper_or_vm() {
     check_loop_timeout("timeout", "    timeout-minutes: 1\n", 60);
