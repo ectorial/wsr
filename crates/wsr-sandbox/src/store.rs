@@ -160,7 +160,11 @@ fn ensure_asset(
         Err(PinnedFileError::Missing) => {}
         Err(error) => return Err(error.into()),
     }
-    store_guest_asset(dir, &fetch()?)?;
+    let bytes = fetch()?;
+    if sha256_hex(&bytes) != pin {
+        return Err(PinnedFileError::DigestMismatch.into());
+    }
+    store_guest_asset(dir, &bytes)?;
     Ok(read_pinned_file(&path, pin, limit)?)
 }
 
@@ -271,6 +275,18 @@ mod tests {
         );
     }
 
+    #[test]
+    fn fetched_bytes_that_are_not_the_pin_are_refused_and_store_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let guest = dir.path().join("guest");
+        let error = ensure_asset(&guest, IMAGE, 5, || Ok(b"other".to_vec())).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<PinnedFileError>(),
+            Some(&PinnedFileError::DigestMismatch)
+        );
+        assert!(!guest.exists());
+    }
+
     /// A stand-in for curl that writes `bytes` zero bytes.
     #[cfg(unix)]
     fn zeros(bytes: u64) -> Command {
@@ -372,10 +388,30 @@ mod tests {
         let pin = "09434e87590424f98cab8177e69e5ea0e4692507e590a448dff1430831531561";
         let (dir, scratch) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let marker = scratch.path().join("curl-ran");
-        let image = ensure_ubuntu_image(dir.path()).unwrap();
+        let log = scratch.path().join("curl-log");
+        // Logs each start with its arguments, then runs the real curl with its cleared environment.
+        let real = curl(UBUNTU_URL);
+        let mut wrapper = Command::new("/bin/sh");
+        wrapper
+            .env_clear()
+            .args([
+                "-c",
+                "log=$1; shift; printf '%s\\n' \"$*\" >> \"$log\"; exec \"$@\"",
+                "sh",
+            ])
+            .arg(&log)
+            .arg(real.get_program())
+            .args(real.get_args());
+        let image = ensure_ubuntu_image_with(dir.path(), wrapper).unwrap();
         assert_eq!(
             (image.len(), sha256_hex(&image).as_str()),
             (101_299_064, pin)
+        );
+        let log = fs::read_to_string(&log).unwrap();
+        let url = "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/ubuntu-base-24.04.5-base-arm64.tar.gz";
+        assert!(
+            log.lines().count() == 1 && log.trim_end().ends_with(url),
+            "{log}"
         );
         assert_eq!(names(dir.path()), [format!("sha256-{pin}")]);
         let again = ensure_ubuntu_image_with(dir.path(), marking(&marker)).unwrap();
@@ -383,6 +419,7 @@ mod tests {
             again == image && !marker.exists(),
             "the second call used the network"
         );
+        assert!(ensure_ubuntu_image(dir.path()).unwrap() == image);
         let path = dir.path().join(format!("sha256-{pin}"));
         let mut damaged = image;
         damaged[0] ^= 1;
