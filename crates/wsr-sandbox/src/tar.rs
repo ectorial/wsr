@@ -23,12 +23,14 @@ pub enum TarError {
     Truncated,
     /// A header has a bad checksum, no `ustar` magic or an unusable size, names a regular file with
     /// a trailing slash, or a single zero block is followed by other data; or an image conversion's
-    /// pax records are malformed or not directly followed by a member.
+    /// pax records are missing, malformed, followed by nonzero padding or not directly followed by a
+    /// member.
     InvalidHeader,
     /// The archive uses a member type, a name prefix or pax records that this reader does not
     /// interpret.
     Unsupported,
-    /// A wanted name, or a hard link's target in an image conversion, is a link, directory or device.
+    /// A wanted name is a link, directory or device, or a hard link's target in an image conversion
+    /// is a symbolic link or directory.
     NotRegularFile,
     /// A wanted name is not in the archive, or a hard link's target in an image conversion is not
     /// an earlier member.
