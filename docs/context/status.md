@@ -391,12 +391,16 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   and cover unsafe, reserved and repeated names, `TRAILER!!!`, parents that are not earlier directories (such as
   symbolic links), empty link targets, devices, FIFOs, extensions, truncation, gzip corruption and limits
   (December 28, 2026: red against a stub and, for the review's cases, the first version; green after). Part 2
-  accepts pax headers setting only `atime`, `ctime` or `mtime`, and hard links to earlier regular files, which take
-  the target's inode, mode, owner and group, with the group's link count and the contents once, on the first name.
-  Its tests were red against part 1 and, for 100 links to one 64 KiB file (a 6,631,084-byte image) and a `+12`
-  record length, against the prototype; green after (December 28, 2026). That Linux keeps the contents when it links
-  later names comes from reading v6.18 `init/initramfs.c`, not from a boot. Nothing downloads, caches or boots
-  Ubuntu, and no milestone is claimed.
+  accepts pax headers setting only `atime`, `ctime` or `mtime` (not empty, with zero padding), and hard links to
+  earlier regular files, which take the target's inode, mode, owner and group, with the group's link count and the
+  contents once, on the first name. Its tests were red against part 1 and, for 100 links to one 64 KiB file (a
+  6,631,084-byte image) and a `+12` record length, against the prototype; green after (December 28, 2026). Refusing an
+  empty pax header and nonzero pax padding was red first: both converted. A hard link to a hard link already
+  converted, with one inode and link count 3. An opt-in release-build test on one Mac, not run by hosted CI, converted
+  the pinned archive in 0.36 s and matched Python's `tarfile` listing for all 3,413 members, 2 hard links and 3,412
+  inodes: 101,299,064 bytes, SHA-256 `09434e87…31531561`. That Linux keeps the contents when it links later names
+  comes from reading v6.18 `init/initramfs.c`, not from a boot. Nothing downloads, caches or boots Ubuntu, and no
+  milestone is claimed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and

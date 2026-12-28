@@ -20,13 +20,15 @@ use std::io::Read;
 ///
 /// `max_total` limits the uncompressed bytes, as for [`crate::read_tar_gz_members`], whose gzip and
 /// header checks apply too; memory grows linearly with `max_total`. A pax extended header (`x`) is
-/// accepted directly before a member if its records are well formed, total at most 512 bytes and
-/// set only `atime`, `ctime` or `mtime`; their values are ignored. The other extensions listed in
-/// [`TarError`] are refused. Also refused: names that are empty, absolute, `TRAILER!!!`, have an
-/// empty, `.` or `..` component, or start with the component `init` or `script.` and digits, which
-/// staging adds; names whose parent is not an earlier directory member, such as a symbolic link;
-/// repeated names; empty link targets; devices and FIFOs; and hard links whose target is such a
-/// name, is not an earlier member or is not a regular file. Any failure returns no bytes.
+/// accepted directly before a member if its records are well formed, total at most 512 bytes and set
+/// only `atime`, `ctime` or `mtime`; their values are ignored. A pax header with no records or with
+/// nonzero padding after its records is refused, as readers could disagree about what the padding
+/// holds. The other extensions listed in [`TarError`] are refused. Also refused: names that are
+/// empty, absolute, `TRAILER!!!`, have an empty, `.` or `..` component, or start with the component
+/// `init` or `script.` and digits, which staging adds; names whose parent is not an earlier
+/// directory member, such as a symbolic link; repeated names; empty link targets; devices and FIFOs;
+/// and hard links whose target is such a name, is not an earlier member or is not a regular file.
+/// Any failure returns no bytes.
 ///
 /// It downloads, extracts to disk and executes nothing, and proves no isolation.
 pub fn ubuntu_image_from_tar_gz(gzip: &[u8], max_total: u64) -> Result<Vec<u8>, TarError> {
@@ -57,9 +59,10 @@ pub fn ubuntu_image_from_tar_gz(gzip: &[u8], max_total: u64) -> Result<Vec<u8>, 
             break;
         }
         let header = parse_header(block, true)?;
-        let data = &next(header.size.next_multiple_of(512))?[..header.size as usize];
+        let (data, padding) =
+            next(header.size.next_multiple_of(512))?.split_at(header.size as usize);
         if block[156] == b'x' {
-            if pax {
+            if pax || padding.iter().any(|&b| b != 0) {
                 return Err(InvalidHeader);
             }
             check_pax(data)?;
@@ -136,11 +139,14 @@ fn safe_name(name: &[u8], directory: bool) -> Result<&[u8], TarError> {
 }
 
 /// Checks pax records, each `LENGTH KEY=VALUE` and a newline, where `LENGTH` counts the record's
-/// bytes in decimal.
+/// bytes in decimal. There must be at least one, as POSIX requires.
 fn check_pax(records: &[u8]) -> Result<(), TarError> {
     use TarError::*;
     if records.len() > 512 {
         return Err(Unsupported);
+    }
+    if records.is_empty() {
+        return Err(InvalidHeader);
     }
     let mut text = std::str::from_utf8(records).map_err(|_| InvalidHeader)?;
     while !text.is_empty() {
@@ -265,6 +271,22 @@ mod tests {
         assert_eq!(inos.len(), want.len() - 2);
         let fit = format!("512 mtime={}\n", "1".repeat(501));
         assert_eq!(convert(&[pax(&fit), file("a")]), convert(&[file("a")]));
+        // Only a pax header's padding is checked, not an ordinary member's.
+        let padded = patched(file("a"), 513, b"z");
+        assert_eq!(convert(&[padded]), convert(&[file("a")]));
+    }
+
+    #[test]
+    fn a_hard_link_to_a_hard_link_joins_the_same_inode() {
+        let entries =
+            decode(&convert(&[file("a"), hard_link("b", "a"), hard_link("c", "b")]).unwrap());
+        let ino = entries[1].1[0];
+        let want = [("a", &b"x"[..]), ("b", b""), ("c", b"")];
+        for ((name, ids, data), (want_name, want_data)) in entries[1..].iter().zip(want) {
+            assert_eq!((&name[..], &data[..]), (want_name, want_data));
+            assert_eq!(*ids, [ino, 0o100_644, 0, 0, 3], "{name}");
+        }
+        assert_eq!(entries.len(), 4);
     }
 
     #[test]
@@ -355,13 +377,21 @@ mod tests {
             "8 mtime\n",
             "0 \n",
             "x mtime=1\n",
+            "",
         ];
         let records = unsupported.map(|r| (r, Unsupported)).into_iter();
         for (records, error) in records.chain(malformed.map(|r| (r, InvalidHeader))) {
             cases.push((vec![pax(records), file("a")], error));
         }
         let time = || pax("11 mtime=1\n");
+        // Python's `tarfile` reads a record hidden in the padding after the declared data.
+        let hidden = |at, bytes: &[u8]| patched(time(), at, bytes);
         cases.extend([
+            (
+                vec![hidden(512 + 11, b"14 linkpath=b\n"), file("a")],
+                InvalidHeader,
+            ),
+            (vec![hidden(1023, b"\x01"), file("a")], InvalidHeader),
             (vec![pax("+12 mtime=1\n"), file("a")], InvalidHeader),
             (vec![file("a"), time()], InvalidHeader),
             (vec![time(), time(), file("a")], InvalidHeader),
@@ -391,5 +421,86 @@ mod tests {
         assert_eq!(ubuntu_image_from_tar_gz(&gz, total - 1), Err(TotalTooLarge));
         let bomb = gzip(&vec![0; 8 << 20]);
         assert_eq!(ubuntu_image_from_tar_gz(&bomb, 1 << 20), Err(TotalTooLarge));
+    }
+
+    /// Python's `tarfile` listing of an archive, read in memory without extracting: per member its
+    /// type, mode, owner, group, name, and its contents' SHA-256 or its link target.
+    const LIST_TAR: &str = "import hashlib, sys, tarfile
+t = tarfile.open(sys.argv[1])
+for m in t:
+    v = m.linkname
+    if m.isfile():
+        v = hashlib.sha256(t.extractfile(m).read()).hexdigest()
+    print(m.type.decode(), m.mode, m.uid, m.gid, m.name, v, sep='\\t')
+";
+
+    #[test]
+    #[ignore = "needs WSR_UBUNTU_BASE_ARCHIVE naming the pinned archive, and python3"]
+    fn real_ubuntu_base_archive_converts_member_for_member() {
+        let sha = crate::pinned_file::sha256_hex;
+        let path = std::env::var("WSR_UBUNTU_BASE_ARCHIVE").unwrap();
+        let gz = std::fs::read(&path).unwrap();
+        assert_eq!(gz.len(), 29_936_675);
+        let pin = "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2";
+        assert_eq!(sha(&gz), pin);
+        let started = std::time::Instant::now();
+        let image = ubuntu_image_from_tar_gz(&gz, 106_741_760).unwrap();
+        let elapsed = started.elapsed();
+        let digest = "09434e87590424f98cab8177e69e5ea0e4692507e590a448dff1430831531561";
+        assert_eq!((image.len(), sha(&image).as_str()), (101_299_064, digest));
+        let python = std::process::Command::new("python3")
+            .args(["-I", "-c", LIST_TAR, &path])
+            .output()
+            .unwrap();
+        assert!(python.status.success(), "{python:?}");
+        let listing = String::from_utf8(python.stdout).unwrap();
+        let lines: Vec<Vec<&str>> = listing.lines().map(|l| l.split('\t').collect()).collect();
+        let entries = decode(&image);
+        let decoded: HashMap<&str, _> = entries
+            .iter()
+            .map(|(n, i, d)| (n.as_str(), (i, d)))
+            .collect();
+        assert_eq!(decoded.len(), entries.len(), "repeated names");
+        assert_eq!((lines.len(), decoded.len()), (3_413, 3_414), "member count");
+        let (root, _) = decoded["."];
+        assert_eq!(root[1..], [0o040_755, 0, 0, 1]);
+        // A hard link's group is named by its target; any other member's by its own name.
+        fn group<'a>(l: &[&'a str]) -> &'a str {
+            if l[0] == "1" { l[5] } else { l[4] }
+        }
+        let mut sizes = HashMap::new();
+        for l in &lines {
+            *sizes.entry(group(l)).or_insert(0) += 1;
+        }
+        let (mut inos, mut groups) = (HashMap::new(), HashMap::from([(root[0], ".")]));
+        for l in &lines {
+            let (name, number) = (l[4], |i: usize| l[i].parse::<u32>().unwrap());
+            let (ids, data) = decoded[name];
+            // A group's contents come once, with its first name.
+            let kind = match l[0] {
+                "0" if sha(data) == l[5] => 0o100_000,
+                "1" if data.is_empty() => 0o100_000,
+                "2" if data == l[5].as_bytes() => 0o120_000,
+                "5" if data.is_empty() => 0o040_000,
+                other => panic!("{name} has type {other} or wrong data"),
+            };
+            assert_eq!(
+                ids[1..],
+                [kind | number(1), number(2), number(3), sizes[group(l)]]
+            );
+            assert_eq!(*inos.entry(group(l)).or_insert(ids[0]), ids[0], "{name}");
+            assert_eq!(
+                *groups.entry(ids[0]).or_insert(group(l)),
+                group(l),
+                "{name}"
+            );
+        }
+        let links = lines.iter().filter(|l| l[0] == "1").count();
+        let inodes = groups.len();
+        eprintln!(
+            "{} members, {links} hard links, {inodes} inodes",
+            lines.len()
+        );
+        eprintln!("{} bytes, SHA-256 {digest}, in {elapsed:?}", image.len());
     }
 }
