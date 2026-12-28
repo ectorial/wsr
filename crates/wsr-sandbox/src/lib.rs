@@ -176,6 +176,29 @@ pub fn append_job_scripts(
     initramfs: &mut Vec<u8>,
     scripts: &[impl AsRef<str>],
 ) -> Result<(), JobScriptsError> {
+    append_job(initramfs, None, scripts)
+}
+
+/// Appends an Ubuntu job to a prepared initramfs: [`append_job_scripts`]'s archive, but with
+/// [`guest_init_ubuntu`] first as `init`, a root-owned regular file with mode 0555 and one link.
+/// The scripts and refusals are the same, and nothing is written for a refused job.
+///
+/// The base must be an Ubuntu image from [`ensure_ubuntu_image`], which has no `init`; this does not
+/// check that. It only builds bytes: nothing calls it from `wsr run` yet, nothing is booted, and the
+/// guest's behavior is untested.
+pub fn append_ubuntu_job(
+    initramfs: &mut Vec<u8>,
+    scripts: &[impl AsRef<str>],
+) -> Result<(), JobScriptsError> {
+    append_job(initramfs, Some(guest_init_ubuntu()), scripts)
+}
+
+/// Validates the job, then appends one archive of `init` (if any), the scripts and the trailer.
+fn append_job(
+    initramfs: &mut Vec<u8>,
+    init: Option<&[u8]>,
+    scripts: &[impl AsRef<str>],
+) -> Result<(), JobScriptsError> {
     if scripts.is_empty() {
         return Err(JobScriptsError::NoScripts);
     }
@@ -186,6 +209,9 @@ pub fn append_job_scripts(
         return Err(JobScriptsError::TooLarge);
     }
     pad(initramfs);
+    if let Some(init) = init {
+        append_entry(initramfs, "init", 0o100_555, 1, init);
+    }
     for (i, script) in scripts.iter().enumerate() {
         let name = format!("script.{}", i + 1);
         append_entry(initramfs, &name, 0o100_444, 1, script.as_ref().as_bytes());
@@ -418,6 +444,32 @@ mod tests {
     }
 
     #[test]
+    fn an_ubuntu_job_stages_its_pid_1_then_the_scripts_after_an_unchanged_base() {
+        let scripts = ["echo one\n", "exit 2\n"];
+        // One base is already a multiple of 4 bytes long, the other is not.
+        for base in [vec![7; 8], vec![7; 6]] {
+            let mut image = base.clone();
+            append_ubuntu_job(&mut image, &scripts).unwrap();
+            assert!(image.starts_with(&base), "base bytes changed");
+            let entries = read_archive(&image, base.len());
+            let names: Vec<&str> = entries.iter().map(|e| e.0.as_str()).collect();
+            assert_eq!(names, ["init", "script.1", "script.2"]);
+            let (name, mode, nlink, data) = &entries[0];
+            assert_eq!((name.as_str(), *mode, *nlink), ("init", 0o100_555, 1));
+            assert!(data == guest_init_ubuntu(), "init is not guest_init_ubuntu");
+            let digest = Sha256::digest(data);
+            let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(hex, GUEST_INIT_UBUNTU_SHA256);
+            for ((_, mode, nlink, data), script) in entries[1..].iter().zip(scripts) {
+                assert_eq!(
+                    (*mode, *nlink, data.as_slice()),
+                    (0o100_444, 1, script.as_bytes())
+                );
+            }
+        }
+    }
+
+    #[test]
     fn invalid_jobs_are_refused_with_the_base_unchanged() {
         let base = vec![1, 2, 3, 4, 5];
         let cases: [(Vec<String>, JobScriptsError); 4] = [
@@ -435,6 +487,8 @@ mod tests {
         for (scripts, error) in cases {
             let mut image = base.clone();
             assert_eq!(append_job_scripts(&mut image, &scripts), Err(error));
+            assert_eq!(image, base);
+            assert_eq!(append_ubuntu_job(&mut image, &scripts), Err(error));
             assert_eq!(image, base);
         }
     }
