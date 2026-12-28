@@ -953,7 +953,110 @@ Treat `ubuntu-latest`, `ubuntu-22.04` and `ubuntu-24.04` as x64 targets. Prefer 
 native hardware. On Apple silicon, require qualified x64 emulation for faithful x64 execution.
 Allow an ARM64 substitution only with explicit user opt-in and report the mismatch in results.
 A workflow cannot authorize its own substitution. Reject unsupported combinations before fetching
-assets. The emulator, disk format and opt-in interface remain open.
+assets. The emulator and opt-in interface remain open. The December 28 amendment below settles
+the ARM64 source and root format.
+
+**December 28, 2026 amendment — Ubuntu Base 24.04.5 as a RAM root**
+
+**Choice:** fetch the official Ubuntu Base 24.04.5 ARM64 tarball. On first use, convert it to an
+uncompressed cpio `newc` image of the tar's entries plus a synthetic root-owned 0755 `.`, then pin and
+cache it. Each run's staged copy appends WSR's separately pinned Ubuntu PID 1 as `init` with the job's
+scripts, so the cached digest does not depend on WSR's code; today's BusyBox image contains its `init`
+(`crates/wsr-sandbox/src/assets.rs:11`). The kernel unpacks the result into the guest's RAM root. That copy
+is the job's private writable layer, shared by its steps and gone when the VM stops. The cached file is the
+immutable base; the guest gets no disk or shared-directory device. The pinned kernel has the required
+built-ins; boot qualification is pending.
+
+| Item | Value (observed December 28, 2026 on one Mac; listed and hashed, nothing run or booted) |
+| --- | --- |
+| URL | `https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/ubuntu-base-24.04.5-base-arm64.tar.gz` |
+| SHA-256, size | `a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2`, 29,936,675 bytes (Last-Modified September 8, 2026) |
+| Authenticity | The same digest is in the release's `SHA256SUMS`. `gpg --verify SHA256SUMS.gpg SHA256SUMS` gave a good signature by the Ubuntu CD Image Automatic Signing Key (2012), `8439 38DF 228D 22F7 B374 2BC0 D94A A3F0 EFE2 1092`, fetched from keyserver.ubuntu.com; that fingerprint matches [Ubuntu's verification guide](https://ubuntu.com/tutorials/how-to-verify-ubuntu). WSR pins the digest and checks no signature at run time, as for Alpine. |
+| Contents | 106,741,760-byte tar, 3,413 members, 100,784,109 bytes of file data (107,601,920 rounded to 4 KiB pages). glibc, Bash, dash as `sh`, GNU coreutils including `sleep`, grep, sed, tar, Perl, APT, dpkg, `useradd`. No systemd binary, sudo, Python, kernel, runner account, device nodes, xattrs or `.` entry. 12 setuid or setgid regular files, 2 setgid directories, 2 hard links. 20 symlink targets are absolute and 66 contain `..`. 2,643 pax headers hold only `atime` and `ctime`; the other 770 add `mtime`. `/usr/lib/os-release` says `Ubuntu 24.04.5 LTS`. |
+| Kernel | `config-6.18.62-211` from the pinned Kata archive (the config file's SHA-256 is `5a38f40e5bd7003ebfdab61cbf473974364ca6e2bc07611b40b84aa07eb38efe`, not the archive's). `CONFIG_MODULES` is unset, so only built-ins count. Built in: initramfs with gzip (not zstd or xz), tmpfs with xattrs, devtmpfs, virtio-blk, ext4, overlayfs, EROFS (LZ4 only), virtiofs. Not built: squashfs, ISO9660. 4 KiB pages. |
+
+**Why:** it is the smallest evaluated candidate with the contents D-038 requires, once a runner account
+is added: a 30 MB download and about 108 MB in guest RAM. It reuses the curl fetch with pinned size, the
+gzip tar reader, `append_job_scripts`, the store and the helper's initramfs boot, and extends the `newc`
+writer. The helper attaches no new device, so D-036's boundary check holds. macOS needs no additional host
+tools (system curl is used), root or manual step. Each VM owns its copy, so no writable state is shared
+between jobs, including concurrent ones.
+
+Rejected:
+
+- Standard cloud images (`release-20261213`: root `tar.xz` 201 MiB, squashfs 245 MiB, `.img` 577 MiB): a full
+  server image, far larger.
+- Minimal cloud root `tar.xz` (`release-20261211`, 71,175,736 bytes; `SHA256SUMS` verified with the UEC Image
+  Automatic Signing Key `D2EB 4462 6FDD C30B 513D 5BB7 1A5D 6C4C 7DB8 7C81`): 349,813,447 bytes of file data,
+  3.5 times the RAM, an xz decoder, and systemd, cloud-init and sudo that a WSR PID 1 does not use.
+- Any cloud squashfs: the pinned kernel cannot mount it; this needs a new kernel pin.
+- Cloud `.img`: qcow2 with GPT and UEFI. Virtualization.framework documents raw images, not qcow2 (not
+  tested here), so this would need `qemu-img`.
+- Read-only ext4 or EROFS on virtio-blk with a tmpfs overlay: the kernel supports it, and it shares the host page
+  cache. macOS has no `mkfs.ext4` or `mkfs.erofs`, so a reproducible image needs a Rust writer or a
+  bootstrap guest. This is the migration target if measurements show RAM roots cost too much.
+- virtiofs share of an unpacked tree: an unprivileged macOS user cannot reproduce the archive's root
+  ownership and setuid-root semantics, default APFS ignores case, and it adds the host share D-036 excludes.
+
+**Memory (estimates, not measured):** each job holds about 108 MB of base in RAM plus its writes; N
+concurrent jobs hold N copies. The uncompressed image, about 102 MB, coexists with the unpacked pages until
+the kernel frees it. The RAM root is tmpfs, whose default limit is half of RAM, computed while the image is
+still reserved, so a 1 GiB guest has well under 1 GiB for files. Today's 256 MiB guest
+(`crates/wsr-sandbox/helper/vm.swift:95`) is too small; 1 GiB is provisional. The boot PR records usable
+root capacity, free space after boot and host staging memory. Measure concurrent peaks before D-032
+admission relies on them; gate package installs and Java/Maven on measured capacity. Warm start adds
+hashing about 102 MB, staging it under `/tmp` and unpacking it. Nothing has been timed.
+
+**Migration cost:** a second pinned asset in `store.rs`, which caps base images at 2 MiB today; tar reading
+that accepts pax headers with only the three time keys and hard links, refusing every other key; a
+converter keeping numeric owners, modes, setuid bits, symlink targets and hard links, which needs the inode,
+UID and GID fields that `append_entry` (`crates/wsr-sandbox/src/lib.rs:177`) sets to zero; a new derived
+digest; a memory setting in the helper; and staging that appends PID 1 with the scripts. `newc` cannot
+carry xattrs or file capabilities. PID 1 (`tools/guest-smoke/init.c`) needs a separately pinned variant
+that keeps `/` writable (it remounts it read-only today), creates the runner account before dropping
+privileges and limits each log stream separately: its `RLIMIT_FSIZE` of 65,537 bytes (line 68) applies to
+every file a step writes, blocking package and build output. Steps keep dropping privileges and
+`no_new_privs`, which stops setuid and file-capability elevation, so how sudo and APT work later is open.
+The BusyBox guest stays unchanged. A later block-device root also needs guest mount and overlay setup, a
+revised device allowlist and a new derived digest; only the upstream archive pin carries over.
+
+**Update policy:** pin the point-release directory `releases/24.04.5/release/`; never follow moving
+aliases. Availability is not guaranteed: on December 28 the 24.04.1 and 24.04.2 ARM64 tarballs returned
+404, while 22.04.1 to 22.04.5 returned 200. A verified cached copy keeps working offline. After removal,
+a cache miss fails before boot. Move the pin in its own PR, with a fresh signature check and milestone 2's
+comparison, for each new point release or security need, and before removal when possible. If Ubuntu
+Base pins keep disappearing, reconsider dated minimal cloud serials, whose listing still keeps
+`release-20240423`.
+
+**Delivery:** PRs of about 250 changed lines each, with tests; existing BusyBox `wsr run` tests pass
+unchanged in each. (a) to (c) claim no milestone; any Ubuntu boot needs (c). (d) is milestone 2
+evidence and follows milestone 1, whose D-036 Refusals row in [status](status.md) is still partial.
+
+- **(a) Conversion.** Synthetic tests refuse absolute or `..` member names, other pax keys, device nodes
+  and hard links to unsafe or absent names; symlink targets stay verbatim and are never followed on the
+  host. An opt-in test on the real archive decodes the `newc` independently and matches the tar by path,
+  numeric owner, mode, file SHA-256, symlink target and hard-link group, each group with one distinct
+  inode and the correct link count. The only addition is a synthetic `.` (root-owned, 0755); no member is
+  named `init` or `script.N`, so staged members replace nothing.
+- **(b) Verified download and offline reuse.** With an empty cache, preparation fetches the pinned URL
+  once, refuses any size other than 29,936,675 bytes or another digest, and stores the converted image
+  under its derived digest. Short, long or altered archives and a derived-digest mismatch store nothing.
+  A second preparation with the network denied returns the same bytes without starting curl; a corrupted
+  cached file is refused.
+- **(c) PID 1.** A separately pinned static ARM64 variant keeps `/` writable, creates `runner` with a fixed
+  nonzero UID and GID before dropping privileges, and limits only the log streams. Host tests check its pin
+  and reproducible build, and decode a staged image: the cached base bytes unchanged, then `init` and the
+  scripts. BusyBox fixtures pass. Its guest behavior is shown only in a VM, by (d).
+- **(d) Boot.** An opt-in test on Apple silicon runs a two-step `ubuntu-24.04-arm` job through
+  `BootFiles::run_helper`. Step one prints `/etc/os-release`, matching the archive's `/usr/lib/os-release`,
+  and writes a 128 KiB marker in a runner-writable directory on the root filesystem. Step two checks the
+  marker's size and contents; that `id -un` prints `runner` and `id -u` and `id -g` print (c)'s UID and GID,
+  matching the account's `/etc/passwd` entry; that `/` is tmpfs, 0:0 with mode 0755; and that creating
+  `/probe` is refused. Both result frames are decoded and asserted. Separate jobs show that 65,536 bytes
+  are accepted and 65,537 refused, on stdout and on stderr. The VM configuration test still finds no
+  network, disk or shared-directory device; the cached image digest is unchanged. Record memory as above
+  and boot time. A failed boot leaves this amendment unproven: Ubuntu support is not claimed until
+  milestone 2 passes.
 
 Track delivery in the [Ubuntu roadmap](roadmap.md#ubuntu-runner-milestones).
 
