@@ -760,8 +760,8 @@ memory, parallel jobs, Linux hosts and other runners were not measured, so this 
   above 5 is refused before boot; a lower one replaces the deadline. `wsr` enforces it by killing the helper;
   the helper's own watchdog, the deadline rounded up to whole seconds plus 5 s, is only a backstop if `wsr` dies.
 - Each step may write up to 64 KiB to stdout and another 64 KiB to stderr. More fails the job. Finished steps' logs are
-  still printed, the error names the step, and none of that step's output is shown. A step that ends another way,
-  such as its shell killed by a signal, still loses them all; the accepted commands are not known to cause this.
+  still printed, the error names the step, and none of that step's output is shown. The same holds
+  when a signal kills a later step's shell; the accepted commands are not known to cause this. Setup failures still lose all logs.
 - Each job gets a new VM. Add warm VMs or snapshots only if the measurements D-035 requires show a need.
 - The guest architecture must match the host. Apple silicon therefore runs `ubuntu-24.04-arm` jobs and refuses
   `ubuntu-24.04`. The guest is BusyBox on a pinned kernel, not GitHub's Ubuntu image; the output says so.
@@ -823,7 +823,7 @@ compared with GitHub's merged log.
 
 **Gaps after that, in order:**
 
-1. Keep the logs of finished steps when a later step ends by a signal (WSR-19, open). The raised 64 KiB
+1. Done: keep the logs of finished steps when a later step ends by a signal (WSR-19). The raised 64 KiB
    per-stream limit lets all eight steps fill both streams within 1 MiB of logs plus eight frame headers.
 2. A writable workspace shared by the job's steps.
 3. `env`, `GITHUB_ENV` and outputs.

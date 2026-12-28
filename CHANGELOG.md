@@ -32,6 +32,9 @@
 - `wsr run FILE --job ID` now accepts the exact line `export -p`, which prints the guest's environment. It lists far
   fewer variables than GitHub sets. Any other line starting with `export` is still refused.
 - `wsr run FILE --job ID` now accepts the exact line `while :; do :; done` for testing job time limits.
+- `wsr run FILE --job ID` now keeps the logs of finished steps when a signal kills a later step's shell, names that
+  step and exits 1. No accepted command is known to cause this. The guest image changed again, so the next run needs
+  network access to download Alpine (about 4 MB).
 
 ### Bound repeated environment, input and secret values
 

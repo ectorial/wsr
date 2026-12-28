@@ -169,6 +169,31 @@ fn helper_boots_the_guest_and_returns_its_frames() {
 
 #[test]
 #[ignore = "boots the pinned guest; needs tools/guest-smoke/run.sh prepare"]
+fn signal_keeps_only_finished_steps_and_stops_the_job() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    // Synthetic guest scripts only. Starting the third step would time out the job.
+    let files = stage(&[
+        "echo one\necho two >&2\n",
+        "echo hidden\necho hidden >&2\nkill -9 $$\n",
+        "while :; do :; done\n",
+    ]);
+    let run = run(&files, 3, Duration::from_secs(15));
+    sole_service_exits(&run);
+    let bytes = b"WSR\x01\x00\x00\x00\x00\x04\x00\x00\x00\x04one\ntwo\nWSR-SIGNAL-v1";
+    assert_eq!(run.outcome, HelperOutcome::Stopped(bytes.to_vec()));
+}
+
+#[test]
+#[ignore = "boots the pinned guest; needs tools/guest-smoke/run.sh prepare"]
+fn missing_second_script_is_a_setup_failure_even_though_init_kills_the_child() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    let run = run(&stage(&["echo one\n"]), 2, Duration::from_secs(15));
+    sole_service_exits(&run);
+    assert_eq!(run.outcome, HelperOutcome::Stopped(Vec::new()));
+}
+
+#[test]
+#[ignore = "boots the pinned guest; needs tools/guest-smoke/run.sh prepare"]
 fn eight_steps_fill_both_streams() {
     let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
     // Literal echo scripts for 1 MiB of logs would exceed the 1 MiB script budget.

@@ -439,7 +439,12 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   went red then green. `vm_examples` checked 65,536 bytes each on stdout and stderr and only earlier logs
   at 65,537 bytes on either stream. `vm_boot` used a loop in the guest to fill both streams in all eight
   steps and checked all 1,048,680 bytes. Literal commands would exceed the 1 MiB script budget.
-  Preserving earlier logs after a signal unrelated to overflow remains open (WSR-19).
+  Preserving earlier logs after a signal unrelated to overflow was fixed later (WSR-19, below).
+- [x] A later step killed by a signal keeps earlier steps' logs (WSR-19): PID 1 sends their frames, then the 13-byte
+  marker `WSR-SIGNAL-v1`; `wsr run` prints them, names the step and exits 1. The killed step's own output is not shown.
+  December 27, 2026, one Apple M4 Max: decoder, stand-in and real-VM tests. The VM test runs a synthetic script below
+  the CLI, because no accepted command is known to kill its shell. A signal in the first step, or a setup failure,
+  still returns no results. Not isolation evidence.
 - [x] `wsr run` names which job limit it refused (WSR-17): `job 'ID' has N steps; at most 8 steps are allowed` or
   `job 'ID' decoded scripts total N bytes; at most 1048576 bytes are allowed`, never echoing script text. A CLI test
   refuses 1,048,577 decoded bytes and, at exactly 1,048,576, reaches admission without touching the guest cache. Red against the

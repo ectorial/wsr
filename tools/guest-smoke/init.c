@@ -1,8 +1,9 @@
 // Fixed synthetic PID 1 for the guest smoke: runs the fixed /child (or, in shell mode,
 // "/bin/sh -e /script") once, reports its result as one WSR v1 frame on /dev/hvc1, powers off.
 // "job COUNT" instead runs /script.1 to /script.COUNT in order, each as a fresh child, until one
-// exits nonzero, and reports one frame per started step, back to back; a step over LOG_MAX sends
+// fails, and reports one frame per normal exit, back to back; a step over LOG_MAX sends
 // only a 13-byte header declaring LOG_MAX + 1 stdout bytes, which the host refuses before any payload.
+// A later child killed by a signal within the limit sends only the 13-byte marker WSR-SIGNAL-v1.
 // MODE (after "--" on the kernel command line): ok, fail, mixed, credentials, descriptors, shell,
 // job, overflow or hang (never reports). Any other privilege drop, descriptor close, exec, capture or
 // bound error, in any step, and any overflow outside job mode, fails closed: no frame is sent.
@@ -52,8 +53,8 @@ enum { NOBODY = 65534 };  // The child's uid and gid; PID 1 itself stays root to
 // stdout and stderr, as uid and gid NOBODY
 // with no supplementary groups and no_new_privs, after closing every descriptor above 2 with Linux
 // close_range (no fallback: an error fails closed). Returns the length of the frame written at frame,
-// or -1 on any error.
-static long run(const char *mode, const char *script, unsigned char *frame) {
+// zero for a signaled job child at or after the exec attempt, or -1 on error.
+static long run(const char *mode, const char *script, unsigned char *frame, volatile char *attempt) {
     int out = memfd_create("stdout", MFD_CLOEXEC), err = memfd_create("stderr", MFD_CLOEXEC);
     int in = open("/dev/null", O_RDONLY | O_CLOEXEC);
     if (out < 3 || err < 3 || in < 3) return -1;  // Below 3 would collide with the dup2 targets.
@@ -73,8 +74,11 @@ static long run(const char *mode, const char *script, unsigned char *frame) {
             setresuid(NOBODY, NOBODY, NOBODY) == 0 && prctl(PR_SET_NO_NEW_PRIVS, 1UL, 0UL, 0UL, 0UL) == 0) {
             if (!script)
                 execv("/child", argv);
-            else if (access(script, R_OK) == 0)  // Else sh itself would exit normally.
+            else if (access(script, R_OK) == 0) {  // Else sh itself would exit normally.
+                if (attempt) *attempt = 1;
                 execve("/bin/sh", sh_argv, sh_env);
+                if (attempt) *attempt = 0;  // exec failed; our own SIGKILL is a setup error.
+            }
         }
         kill(getpid(), SIGKILL);  // Never a normal exit, so PID 1 refuses it instead of reporting.
     }
@@ -83,29 +87,41 @@ static long run(const char *mode, const char *script, unsigned char *frame) {
         if (errno != EINTR) return -1;
     }
     memcpy(frame, "WSR\1", 4);
-    frame[4] = WEXITSTATUS(status);
     // Capture first: a child killed by the size limit must still set over.
     long n = take(out, frame, 5, 13), m = n < 0 ? -1 : take(err, frame, 9, 13 + n);
     close(out), close(err), close(in);
-    return m < 0 || !WIFEXITED(status) ? -1 : 13 + n + m;
+    if (m < 0) return -1;
+    if (WIFSIGNALED(status) && attempt && *attempt) return 0;
+    if (!WIFEXITED(status)) return -1;
+    frame[4] = WEXITSTATUS(status);
+    return 13 + n + m;
 }
 
-// Runs the job's steps until one exits nonzero or overflows. Returns the length of all their frames, or -1
+// Runs the job's steps until one fails. Returns the length of all their records, or -1
 // if any step otherwise fails to run or report. Processes a step leaves behind are not stopped before the next.
 static long run_job(const char *count) {
     if (count[0] < '1' || count[0] > '0' + STEPS_MAX || count[1]) return -1;
+    // One byte shared across fork, unmapped in the shell by exec. PID 1 runs just one job.
+    volatile char *attempt = mmap(NULL, 1, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (attempt == MAP_FAILED) return -1;
     char script[] = "/script.0";
     long len = 0;
     for (char step = '1'; step <= count[0]; step++) {
         script[8] = step;
         unsigned char *frame = frames + len;
-        long n = run("job", script, frame);
+        *attempt = 0;
+        long n = run("job", script, frame, attempt);
         if (n < 0 && over) {  // Also when the limit killed the child: run captures before checking it.
             memset(frame + 4, 0, 9);  // Keep the magic and version, discard any captured stdout length.
             put_length(frame + 5, LOG_MAX + 1);
             return len + 13;
         }
         if (n < 0) return -1;
+        if (n == 0) {
+            if (!len) return -1;  // No earlier logs to preserve.
+            memcpy(frame, "WSR-SIGNAL-v1", 13);
+            return len + 13;
+        }
         len += n;
         if (frame[4] != 0) break;
     }
@@ -134,7 +150,7 @@ int main(int argc, char **argv) {
     }
     long len = !ready                     ? -1
                : strcmp(mode, "job") == 0 ? run_job(argc > 2 ? argv[2] : "")
-                                          : run(mode, strcmp(mode, "shell") == 0 ? "/script" : NULL, frames);
+                                          : run(mode, strcmp(mode, "shell") == 0 ? "/script" : NULL, frames, NULL);
     // If not ready: no start report, no hang and no frame.
     const char *why = !ready ? "wsr guest smoke: root not read-only\n"
                       : over ? "wsr guest smoke: output over bound\n"

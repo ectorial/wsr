@@ -295,7 +295,7 @@ fn stage_job(
             return Err(anyhow::Error::new(error).context(reason));
         }
     };
-    // A step stream overflow still sends a header; other guest failures send nothing.
+    // Setup failures and a first child killed within the log limit send nothing.
     anyhow::ensure!(
         !bytes.is_empty(),
         "wsr run: the guest returned no results: guest setup failed or a step could not run or report"
@@ -311,12 +311,17 @@ fn stage_job(
         let code = result.exit_code();
         anyhow::ensure!(code == 0, "wsr run: step {step} exited with code {code}");
     }
-    anyhow::ensure!(
-        !job.overflowed,
-        "wsr run: step {} exceeded the {}-byte limit for stdout or stderr",
-        job.results.len() + 1,
-        wsr_shell::MAX_STEP_STREAM_BYTES
-    );
+    let step = job.results.len() + 1;
+    match job.interruption {
+        Some(wsr_shell::GuestStepInterruption::Overflow) => anyhow::bail!(
+            "wsr run: step {step} exceeded the {}-byte limit for stdout or stderr",
+            wsr_shell::MAX_STEP_STREAM_BYTES
+        ),
+        Some(wsr_shell::GuestStepInterruption::Signal) => {
+            anyhow::bail!("wsr run: step {step} child was killed by a signal")
+        }
+        None => {}
+    }
     match lost {
         Some(error) => anyhow::bail!("wsr run: writing step output failed: {error}"),
         None => Ok(String::new()),
@@ -1098,6 +1103,19 @@ fn unusable_runs_fail_without_step_output() {
         error.starts_with("wsr run: running the VM helper failed: "),
         "{error}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn finished_step_logs_survive_a_later_signal() {
+    let res = [&frame(0, b"one\n", b"warn\n")[..], b"WSR-SIGNAL-v1"].concat();
+    let err = [NOTICE.as_bytes(), b"warn\n"].concat();
+    let step = Err("wsr run: step 2 child was killed by a signal".to_owned());
+    assert_eq!(
+        fake_job(&res, "", 10_000),
+        (b"one\n".to_vec(), err, step.clone())
+    );
+    assert_eq!(fake_job::<Fails<true>, Vec<u8>>(&res, "", 10_000).2, step);
 }
 
 #[cfg(unix)]

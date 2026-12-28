@@ -132,7 +132,8 @@ already have been sent on any error. Neither proves a guest or VM.
 `read_guest_job_results` decodes one job's back-to-back frames: `steps` frames, or fewer ending at the
 first nonzero exit, then end of stream. Each stream is limited to 65,536 bytes (mirroring `init.c`). An
 oversized header followed by end of stream marks an overflow in that step and returns the earlier results
-with it; any other error, including bytes after that header, returns no results. Frames carry no index, so order and authenticity are unproven; a step
+with it; after a finished step, so does the 13-byte marker `WSR-SIGNAL-v1` for a step killed by a signal.
+Any other error, including bytes after either record, returns no results. Frames carry no index, so order and authenticity are unproven; a step
 controls its own logs and exit code; the caller must separately require the VM helper to have exited
 successfully; there is no deadline. `wsr run` calls it only after the helper exits 0. It is not isolation evidence.
 
@@ -197,9 +198,9 @@ This mode runs exactly that one step, not the rest of its job.
 until a step exits nonzero. The host extracts steps the same way until WSR reports no further step; any other
 failure, an empty script or over 8 steps is refused before boot. PID 1 runs each script as a fresh `/bin/sh
 -e` child with the same privilege drop, limits and fresh capture files, then sends one frame per started step.
-If any step cannot be started or captured or exits abnormally, it sends nothing at all. If a step overflows, even
-when `SIGXFSZ` kills it, PID 1 sends the finished steps' frames, then a 13-byte header declaring 65,537 stdout bytes
-and no payload. The host
+If any step cannot be started or captured, or the first is killed by a signal, it sends nothing at all. If a step
+overflows, even when `SIGXFSZ` kills it, PID 1 sends the finished steps' frames, then a 13-byte header declaring 65,537
+stdout bytes and no payload. If any other signal kills a later step, the 13-byte marker `WSR-SIGNAL-v1` replaces that header. The host
 splits the stream by length fields, checks each frame's exit code and compares every byte. `job` stops at the
 second step's exit 29, so the third sends nothing; `job-pass` runs to its last step; `job-overflow` keeps its
 first step's frame, then that header. `job-builtins`, `job-builtin-false` and `job-unresolved` run only D-036 guest
