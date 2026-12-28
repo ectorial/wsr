@@ -4,7 +4,8 @@
 //! `cargo test -p wsr --test vm_teardown -- --ignored`. It is a separate test binary because Cargo runs
 //! binaries one after another, whereas tests inside `vm_examples` run in parallel. Run it on a Mac
 //! where nothing else starts, stops or runs a Virtualization VM meanwhile: an unrelated VM would
-//! confuse its before-and-after count.
+//! confuse its before-and-after count. A heavily loaded Mac can make it fail by missing the short-lived
+//! helper between samples, but never pass wrongly because of that.
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
 use std::collections::BTreeSet;
@@ -63,8 +64,9 @@ fn vm_services(list: &[Process]) -> BTreeSet<u32> {
     list.iter().filter(named).map(|p| p.pid).collect()
 }
 
-/// Kills `wsr`'s whole process group, which the helper joins, when dropped, so a failed test cannot
-/// leave a helper or VM running. Errors, such as "no such process", are ignored.
+/// Kills the process group holding `wsr` and the helper when dropped, so a failed test cannot leave
+/// them running; the VM service, started by launchd, stops because its helper is gone. If `/bin/kill`
+/// cannot start, only `wsr` is killed (so the wait ends) and the helper's own watchdog ends it.
 struct Wsr(Child);
 
 impl Drop for Wsr {
@@ -74,6 +76,7 @@ impl Drop for Wsr {
             .args(["-KILL", "--", &group])
             .stderr(Stdio::null())
             .status();
+        let _ = self.0.kill();
         let _ = self.0.wait();
     }
 }
