@@ -252,6 +252,7 @@ mod tests {
     }
 
     /// A stand-in for curl that writes `bytes` zero bytes.
+    #[cfg(unix)]
     fn zeros(bytes: u64) -> Command {
         let mut command = Command::new("/usr/bin/head");
         command.args(["-c", &bytes.to_string(), "/dev/zero"]);
@@ -260,8 +261,10 @@ mod tests {
 
     /// Replies of the wrong size, or of the right size with the wrong bytes, store nothing. One
     /// byte too long is the most `download` reads. A longer reply closes the pipe on the writer,
-    /// which dies of `SIGPIPE`, so curl would report a failed transfer.
+    /// which dies of `SIGPIPE`, so curl would report a failed transfer. The longest reply is 16 MiB
+    /// over, far past any pipe buffer, and finite so a regression cannot fill a disk.
     #[test]
+    #[cfg(unix)]
     fn a_wrong_sized_or_altered_archive_is_refused_and_stores_nothing() {
         type Ensure = fn(&Path, Command) -> anyhow::Result<Vec<u8>>;
         let assets: [(Ensure, &str, &str, u64); 2] = [
@@ -285,7 +288,7 @@ mod tests {
                 (size + 1, size_error),
                 (size, "the file does not match its pin".to_owned()),
                 (
-                    u64::MAX >> 1,
+                    size + (16 << 20),
                     format!("download failed (signal: 13 (SIGPIPE)) from {url}"),
                 ),
             ];
