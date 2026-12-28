@@ -2,10 +2,12 @@
 
 ### Fix failure exit and size warning for `wsr run`
 
+- `wsr run FILE --job ID` now accepts a step line `sleep N`, with N from 0 through 300 seconds, and runs
+  BusyBox's `sleep` in the guest. The guest image changed, so the next run downloads Alpine again (about 4 MB).
 - `wsr run FILE --job ID` now names the job and the step number when a step uses an unsupported command,
   without echoing the script. It also names the job and step of a `run` script that contains
   `${{` or a NUL byte, in any job of the file, and says which; it used to get the whole-file message. For the selected
-  job it adds `; expected true, false, exit N, export -p or echo TEXT`; for another job, `in any job of the file`.
+  job it adds `; expected true, false, exit N, export -p, sleep N or echo TEXT`; for another job, `in any job of the file`.
   When the workflow file is otherwise outside the supported shape, it now
   describes that shape and says the rule covers the whole file and refuses permissions other than `{}`, instead of
   blaming the steps and runner. Nothing else changes.

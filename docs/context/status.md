@@ -421,6 +421,13 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   cached assets. Both saw a helper and a new VM service. After exit, the helper and staged directory were gone and
   no new VM service remained. Stdout was empty (WSR-19). Times below are from CLI spawn.
   Hosted CI skips these tests. No GitHub comparison or isolation evidence.
+- [x] December 28, 2026: the grammar also admits `sleep N` with N from 0 through 300 (D-036), and the base image
+  gains `bin/sleep`, a link to `/bin/busybox`. Unit tests cover admission, 15 refusals and the image layout; both
+  image digests were recomputed by a separate Python script that first reproduced the old ones. The opt-in real-VM
+  test `sleep_waits_in_the_guest` was refused at admission before the change; with admission alone it failed with
+  `sleep: not found` and exit 127; after the image change it passed on one Apple silicon Mac: exact stdout
+  `before`/`after`, empty stderr, and the `sleep 2` run took at least 1.5 s longer than the faster `sleep 0` run
+  (about 0.3 s against 2.3 s). Hosted CI skips it. Not compared on GitHub; not isolation evidence.
 - [x] The guest smoke's `job-builtins`, `job-builtin-false` and `job-unresolved` modes run `true`, `false`,
   `exit N` and `echo TEXT` (with ` >&2`) on the pinned BusyBox `sh -e` with `PATH=/bin`, whose only entries
   are `busybox` and `sh`. Exact frames: exit 0 with `ready` and `failed` on separate streams, then `exit 29`
@@ -455,7 +462,7 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   covers NUL, a single-quoted expression that admission alone accepts, an unselected job and the mixed case, each with an
   admission-refused step so no fixture reaches the guest. Only the NUL case was observed red (the test stops at its
   first failure); all pass green. Not isolation evidence. The selected job's message ends `; expected true, false,
-  exit N, export -p or echo TEXT`; another job's ends `, which is not supported in any job of the file`, since it may use other
+  exit N, export -p, sleep N or echo TEXT`; another job's ends `, which is not supported in any job of the file`, since it may use other
   literal commands. The test pins each ending with the trailing newline. Observed red for each ending, then green.
 - [x] The VM helper no longer stops every job after 20 s (WSR-16, D-036). `run_helper` passes it a watchdog of the deadline
   rounded up to whole seconds plus 5 s, a backstop if `wsr` dies, and refuses deadlines over 300 s; the helper refuses a

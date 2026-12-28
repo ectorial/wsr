@@ -181,6 +181,16 @@ fn admitted_script(script: &str) -> bool {
             }
             return false;
         }
+        // `sleep` is BusyBox's applet through `/bin/sleep`; 300 s is the longest job deadline.
+        if let Some(seconds) = line.strip_prefix("sleep ") {
+            if seconds
+                .parse::<u16>()
+                .is_ok_and(|n| n <= 300 && n.to_string() == seconds)
+            {
+                continue;
+            }
+            return false;
+        }
         let Some(text) = line.strip_prefix("echo ") else {
             return false;
         };
@@ -220,7 +230,7 @@ fn quoted_text(text: &str) -> bool {
         && !inner.windows(3).any(|w| w == b"##[")
 }
 
-const GUEST_COMMANDS: &str = "true, false, exit N, export -p or echo TEXT";
+const GUEST_COMMANDS: &str = "true, false, exit N, export -p, sleep N or echo TEXT";
 
 fn admitted_scripts(mut plan: wsr_gha::LiteralPlan, id: &str) -> anyhow::Result<Vec<String>> {
     let scripts = plan
@@ -1268,7 +1278,7 @@ fn guest_command_refusal_names_the_first_bad_step_without_its_text() {
         .to_string();
     assert_eq!(
         error,
-        "wsr run: job 'passing' step 1 uses an unsupported guest command; expected true, false, exit N, export -p or echo TEXT"
+        "wsr run: job 'passing' step 1 uses an unsupported guest command; expected true, false, exit N, export -p, sleep N or echo TEXT"
     );
 }
 
@@ -1284,6 +1294,9 @@ fn guest_command_boundaries() {
         "while :; do :; done",
         " \twhile :; do :; done \t",
         "echo ready\nwhile :; do :; done\necho never",
+        "sleep 0",
+        "sleep 300",
+        " \tsleep 1 \t\necho after",
         "\t echo 1_a.-  b >&2 \t\n\ntrue\n",
         "echo 'x'",
         "echo \"=== Build: 50% (a/b) [x], 'ok'! ===\"",
@@ -1328,6 +1341,21 @@ fn guest_command_boundaries() {
         "while :;do :;done",
         "while :; do :; done #x",
         "while :; do :; done\nid",
+        "sleep",
+        "sleep 301",
+        "sleep 65536",
+        "sleep 1s",
+        "sleep 0.5",
+        "sleep infinity",
+        "sleep 01",
+        "sleep +1",
+        "sleep -1",
+        "sleep 1 2",
+        "sleep  1",
+        "sleep\t1",
+        "sleep 1 >&2",
+        "sleep 1 #x",
+        "sleep 1; id",
         ":",
         "exit 256",
         "echo",

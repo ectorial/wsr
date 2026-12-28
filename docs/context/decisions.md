@@ -849,7 +849,7 @@ this grammar, matching bytes from beginning to end, including the last line with
 - Split on LF. Ignore leading and trailing ASCII spaces and tabs on each line. Skip empty
   lines. Require at least one command per script.
 - A command is exactly `true`, `false`, `exit N` or `echo TEXT` (see also the December 27
-  refinements below), with one ASCII space between words. N is canonical unsigned decimal from 0 through 255.
+  and 28 refinements below), with one ASCII space between words. N is canonical unsigned decimal from 0 through 255.
 - TEXT is one or more ASCII letters, digits, spaces, underscores, periods or hyphens,
   starting with a letter or digit and ending with a non-space. Allow one optional literal
   suffix ` >&2` on echo only. No quoting (but see the December 24 refinement below),
@@ -881,7 +881,15 @@ this grammar, matching bytes from beginning to end, including the last line with
   shell keywords and the `:` builtin. It starts no program and has nothing to expand. The same
   `sh` syntax loops on GitHub. Keep checking any lines after it. The refusal text omits the
   loop because it is only useful for testing time limits. Keep `sleep N` refused because the
-  pinned guest has no `sleep` command. Adding it would require an image change.
+  pinned guest has no `sleep` command. Adding it would require an image change. (Replaced by the
+  December 28 refinement below.)
+- December 28, 2026 refinement: accept exactly `sleep N` after the usual trim, with one ASCII space
+  and N canonical unsigned decimal from 0 through 300, the longest job deadline. Suffixes such as
+  `1s`, fractions, `infinity`, leading zeros, signs, more operands, redirection, comments and
+  `; cmd` stay refused. The base image gains one link, `bin/sleep` to `/bin/busybox`, as in
+  Alpine; nothing else is added. Tradeoff: `sleep` is the first admitted command that is not a
+  shell builtin or keyword. It resolves to the pinned BusyBox only through the fixed `PATH=/bin`.
+  The image digest changes, so each machine downloads the Alpine archive (about 4 MB) once more.
 
 This deliberately rejects many valid GitHub scripts. Checking only the first word misses
 substitutions and later commands. A general shell parser adds maintenance and still cannot

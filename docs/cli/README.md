@@ -196,7 +196,8 @@ jobs with wsr inspect FILE`.
 Select one independent job with up to eight literal `sh` steps. Before cache access, every selected
 script must contain at least one command. Use one command per line, separated by LF. Blank lines and
 outer spaces and tabs are allowed. Use `true`, `false`, `exit N` (0–255 without leading zeros),
-`export -p` (exactly that line, which lists the guest's environment) or
+`export -p` (exactly that line, which lists the guest's environment), `sleep N` (0–300 seconds,
+without leading zeros or a suffix) or
 `echo TEXT` with optional ` >&2`. TEXT starts with an ASCII letter or digit and may contain ASCII
 letters, digits, spaces, underscores, periods and hyphens. TEXT may instead be one quoted word on
 one line, such as `echo "Build done!"` or `echo 'Cost: $5'`. It may use printable ASCII except
@@ -212,7 +213,7 @@ Richer scripts such as the smoke harness examples remain previewable.
 A refusal names the job and the 1-based number of the first step that breaks these rules, never the script text.
 A run script with `${{` or a NUL byte anywhere in the file, even in an unselected job, is refused the same way, naming
 the first such job in ID order and its lowest such step, and saying which of the two it contains. For the selected job
-it ends `; expected true, false, exit N, export -p or echo TEXT`; for any other job it ends `, which is not supported in any job of
+it ends `; expected true, false, exit N, export -p, sleep N or echo TEXT`; for any other job it ends `, which is not supported in any job of
 the file`, because that job may use other literal commands. If any other part of
 the workflow file is outside the supported shape, the whole file is refused, not only the selected job.
 Inspection runs first and reports its own error, which may name the field, such as a blank `run`. If the file

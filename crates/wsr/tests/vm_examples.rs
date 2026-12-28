@@ -7,6 +7,7 @@
 
 use std::path::Path;
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 /// Runs one example; returns its exit code, stdout, and stderr after WSR's experimental warning.
 fn run(name: &str) -> (Option<i32>, String, String) {
@@ -155,6 +156,49 @@ jobs:
             "export PATH='/bin'\nexport PWD='/'\nexport SHLVL='1'\n".to_owned(),
             String::new()
         )
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM"]
+fn sleep_waits_in_the_guest() {
+    let dir = tempfile::tempdir().unwrap();
+    let timed = |seconds: u32| {
+        let file = dir.path().join(format!("sleep-{seconds}.yml"));
+        std::fs::write(
+            &file,
+            format!(
+                r#"on: workflow_dispatch
+permissions: {{}}
+jobs:
+  steps:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - shell: sh
+        run: |
+          echo before
+          sleep {seconds}
+          echo after
+"#
+            ),
+        )
+        .unwrap();
+        let start = Instant::now();
+        (run_file(&file), start.elapsed())
+    };
+    let want = (Some(0), "before\nafter\n".to_owned(), String::new());
+    let (quick, before) = timed(0);
+    assert_eq!(quick, want);
+    let (slow, slept) = timed(2);
+    assert_eq!(slow, want);
+    let (quick, after) = timed(0);
+    assert_eq!(quick, want);
+    // Boot time varies, and the first run may also build the cached image, so the faster `sleep 0`
+    // run is the baseline. A sleep that returned at once would take about as long.
+    let base = before.min(after);
+    assert!(
+        slept >= base + Duration::from_millis(1500),
+        "sleep 0 took {base:?}, sleep 2 took {slept:?}"
     );
 }
 
