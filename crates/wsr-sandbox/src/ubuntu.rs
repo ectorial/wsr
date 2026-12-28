@@ -3,7 +3,7 @@
 use crate::append_newc;
 use crate::tar::{TarError, octal, parse_header};
 use flate2::bufread::GzDecoder;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::io::Read;
 
 /// Converts a gzip-compressed tar archive into one uncompressed cpio `newc` archive, to which
@@ -18,9 +18,10 @@ use std::io::Read;
 /// verbatim, never resolved. The same input always gives the same bytes.
 ///
 /// `max_total` limits the uncompressed bytes, as for [`crate::read_tar_gz_members`], whose gzip and
-/// header checks apply too; memory stays within about three times `max_total`. Also refused: names
-/// that are empty, absolute, have an empty, `.` or `..` component, or start with the component
-/// `init` or `script.` and digits, which staging adds; repeated names; and devices and FIFOs. Any
+/// header checks apply too; memory grows linearly with `max_total`. Also refused: names that are
+/// empty, absolute, `TRAILER!!!`, have an empty, `.` or `..` component, or start with the component
+/// `init` or `script.` and digits, which staging adds; names whose parent is not an earlier directory
+/// member, such as a symbolic link; repeated names; empty link targets; and devices and FIFOs. Any
 /// failure returns no bytes.
 ///
 /// It downloads, extracts to disk and executes nothing, and proves no isolation.
@@ -41,7 +42,7 @@ pub fn ubuntu_image_from_tar_gz(gzip: &[u8], max_total: u64) -> Result<Vec<u8>, 
     };
     let mut image = Vec::new();
     append_newc(&mut image, b".", [1, 0o040_755, 0, 0, 1], b"");
-    let mut names = HashSet::new();
+    let mut names = HashMap::new(); // Whether each name is a directory.
     loop {
         let block = next(512)?.first_chunk().ok_or(Truncated)?;
         if *block == [0; 512] {
@@ -65,14 +66,19 @@ pub fn ubuntu_image_from_tar_gz(gzip: &[u8], max_total: u64) -> Result<Vec<u8>, 
         let (kind, data) = match block[156] {
             0 | b'0' if data.len() > u32::MAX as usize => return Err(MemberTooLarge),
             0 | b'0' => (0o100_000, data),
+            b'2' if link.is_empty() => return Err(InvalidHeader),
             b'2' => (0o120_000, link),
             b'5' => (0o040_000, &[][..]),
             _ => return Err(Unsupported),
         };
-        if !names.insert(name) {
+        let parent = name.iter().rposition(|&b| b == b'/').map(|at| &name[..at]);
+        if name == b"TRAILER!!!" || parent.is_some_and(|p| names.get(p) != Some(&true)) {
+            return Err(UnsafeName);
+        }
+        if names.insert(name, kind == 0o040_000).is_some() {
             return Err(Duplicate);
         }
-        let ino = names.len() as u32 + 1;
+        let ino = u32::try_from(names.len() + 1).map_err(|_| TotalTooLarge)?;
         append_newc(&mut image, name, [ino, kind | mode, uid, gid, 1], data);
     }
     append_newc(&mut image, b"TRAILER!!!", [0; 5], b"");
@@ -155,7 +161,7 @@ mod tests {
             member("./usr/up", b'2', [0o777, 5, 6], b"", "../../x"),
             member("./tmp/", b'5', [0o1777, 0, 0], b"", ""),
             file("script.x"),
-            file("lib/init"),
+            file("usr/init"),
         ];
         let image = convert(&tar).unwrap();
         assert!(image == convert(&tar).unwrap(), "not repeatable");
@@ -169,7 +175,7 @@ mod tests {
             ("usr/up", [sym | 0o777, 5, 6, 1], b"../../x"),
             ("tmp", [dir | 0o1777, 0, 0, 1], b""),
             ("script.x", [reg | 0o644, 0, 0, 1], b"x"),
-            ("lib/init", [reg | 0o644, 0, 0, 1], b"x"),
+            ("usr/init", [reg | 0o644, 0, 0, 1], b"x"),
         ];
         let entries = decode(&image);
         let got: Vec<_> = entries
@@ -178,10 +184,8 @@ mod tests {
             .collect();
         assert_eq!(got, want);
         // One distinct nonzero inode number per member.
-        let mut inos: Vec<u32> = entries.iter().map(|e| e.1[0]).collect();
+        let inos: std::collections::HashSet<_> = entries.iter().map(|e| e.1[0]).collect();
         assert!(!inos.contains(&0));
-        inos.sort();
-        inos.dedup();
         assert_eq!(inos.len(), want.len());
     }
 
@@ -192,12 +196,17 @@ mod tests {
         ];
         let mut cases: Vec<_> = names.map(|n| (vec![file(n)], UnsafeName)).into();
         let dir = |name| member(name, b'5', [0o755, 0, 0], b"", "");
+        let link = |name, target| member(name, b'2', [0o777, 0, 0], b"", target);
         cases.extend([
             (vec![dir("./")], UnsafeName),
-            (
-                vec![member("a/", b'2', [0o777, 0, 0], b"", "b")],
-                UnsafeName,
-            ),
+            (vec![link("a/", "b")], UnsafeName),
+            (vec![file("TRAILER!!!")], UnsafeName),
+            (vec![dir("./TRAILER!!!/")], UnsafeName),
+            (vec![link("a", "."), dir("a/init/")], UnsafeName),
+            (vec![file("x"), link("a", "."), file("a/x")], UnsafeName),
+            (vec![file("a/x"), dir("a/")], UnsafeName),
+            (vec![file("a"), file("a/x")], UnsafeName),
+            (vec![link("a", "")], InvalidHeader),
             (vec![file("a"), file("./a")], Duplicate),
             (vec![dir("a/"), dir("a")], Duplicate),
             (
