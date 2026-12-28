@@ -2,18 +2,20 @@
 //! `overflow` row), ARM64 macOS only. It needs the cached guest files that
 //! `vm_examples::passing_example_runs_every_step` downloads. Run it with
 //! `cargo test -p wsr --test vm_teardown -- --ignored`. It is a separate test binary because Cargo runs
-//! binaries one after another, whereas tests inside `vm_examples` run in parallel, and it assumes no
-//! other VM starts meanwhile.
+//! binaries one after another, whereas tests inside `vm_examples` run in parallel. Run it on a Mac
+//! where nothing else starts, stops or runs a Virtualization VM meanwhile: an unrelated VM would
+//! confuse its before-and-after count.
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
 use std::collections::BTreeSet;
-use std::io::Read;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{fs, thread};
 
 const SERVICE: &str = "com.apple.Virtualization.VirtualMachine";
+const NOTICE: &str = "warning: wsr run: execution is experimental and isolation is unproven; run only trusted workflows. The guest is BusyBox on a pinned kernel, not GitHub's Ubuntu image.";
 
 struct Process {
     pid: u32,
@@ -27,13 +29,12 @@ impl Process {
         self.command.split(' ').next().unwrap()
     }
 
-    /// The staged directory, if this is the helper `BootFiles::stage` put at `/tmp/wsr-boot-*/vm`.
+    /// The staged directory, if this is the helper `BootFiles::stage` put at `wsr-boot-*/vm`.
     fn staged_dir(&self) -> Option<&Path> {
         let path = Path::new(self.exe());
         let dir = path.parent()?;
-        let in_tmp = dir.parent()? == Path::new("/tmp");
-        let named = dir.file_name()?.to_str()?.starts_with("wsr-boot-");
-        (path.file_name()? == "vm" && in_tmp && named).then_some(dir)
+        let boot = dir.file_name()?.to_str()?.starts_with("wsr-boot-");
+        (boot && path.file_name()? == "vm").then_some(dir)
     }
 }
 
@@ -62,22 +63,19 @@ fn vm_services(list: &[Process]) -> BTreeSet<u32> {
     list.iter().filter(named).map(|p| p.pid).collect()
 }
 
-/// Kills and reaps `wsr` when dropped, so a failed test cannot leave it running.
+/// Kills `wsr`'s whole process group, which the helper joins, when dropped, so a failed test cannot
+/// leave a helper or VM running. Errors, such as "no such process", are ignored.
 struct Wsr(Child);
 
 impl Drop for Wsr {
     fn drop(&mut self) {
-        let _ = self.0.kill();
+        let group = format!("-{}", self.0.id());
+        let _ = Command::new("/bin/kill")
+            .args(["-KILL", "--", &group])
+            .stderr(Stdio::null())
+            .status();
         let _ = self.0.wait();
     }
-}
-
-fn read_all(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<String> {
-    thread::spawn(move || {
-        let mut text = String::new();
-        pipe.read_to_string(&mut text).unwrap();
-        text
-    })
 }
 
 #[test]
@@ -95,20 +93,20 @@ fn an_overflowing_job_leaves_no_helper_or_vm() {
     std::fs::write(&file, workflow).unwrap();
 
     let before = vm_services(&processes());
+    let create = |name| Stdio::from(fs::File::create(dir.path().join(name)).unwrap());
     let mut wsr = Wsr(Command::new(env!("CARGO_BIN_EXE_wsr"))
         .arg("run")
         .arg(&file)
         .args(["--job", "steps"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stdout(create("stdout"))
+        .stderr(create("stderr"))
+        .process_group(0)
         .spawn()
         .unwrap());
-    let stdout = read_all(wsr.0.stdout.take().unwrap());
-    let stderr = read_all(wsr.0.stderr.take().unwrap());
 
     // The helper is a direct child of `wsr`; remember its PID and staged directory when seen.
     let deadline = Instant::now() + Duration::from_secs(120);
-    let (mut helper, mut seen, mut samples) = (None::<(u32, PathBuf)>, BTreeSet::new(), 0);
+    let (mut helper, mut seen, mut samples) = (None::<(u32, PathBuf)>, BTreeSet::<u32>::new(), 0);
     let status = loop {
         let list = processes();
         let child = list
@@ -125,48 +123,42 @@ fn an_overflowing_job_leaves_no_helper_or_vm() {
         assert!(Instant::now() < deadline, "wsr run did not finish in 120 s");
         thread::sleep(Duration::from_millis(20));
     };
-    // Look at the system before joining the readers: a leaked helper inherits `wsr`'s stderr, so the
-    // join would block until it exits and the leak checks would then pass wrongly.
-    let after = processes();
     let end = Instant::now() + Duration::from_secs(5);
+    let after = processes();
     eprintln!("helper seen in {samples} samples, VM services {seen:?}");
     let (pid, staged) = helper.expect("the helper was never seen as a child of wsr");
     assert!(!seen.is_empty(), "no new VM service was ever seen");
-    let staged_text = staged.to_str().unwrap();
+    let name = staged.file_name().unwrap().to_str().unwrap();
     assert!(
         after.iter().all(|p| p.pid != pid),
         "helper {pid} still runs"
     );
     assert!(
-        after.iter().all(|p| !p.command.contains(staged_text)),
-        "a process still uses {staged_text}"
+        after.iter().all(|p| !p.command.contains(name)),
+        "a process still uses {name}"
     );
-    assert!(!staged.exists(), "{staged_text} was left behind");
+    assert!(!staged.try_exists().unwrap(), "{staged:?} was left behind");
+    // Any VM service that was not there before, even one first seen after `wsr` exited.
     loop {
-        let left: Vec<_> = vm_services(&processes())
-            .intersection(&seen)
-            .copied()
-            .collect();
-        if left.is_empty() {
+        let left = vm_services(&processes()).difference(&before).count();
+        let late = Instant::now() > end;
+        if left == 0 && !late {
             break;
         }
-        assert!(Instant::now() < end, "VM services {left:?} still run");
+        assert!(!late, "{left} new VM services were still there after 5 s");
         thread::sleep(Duration::from_millis(50));
     }
 
     // The same output as `vm_examples::an_overflow_keeps_the_finished_steps_logs`.
-    let stderr = stderr.join().unwrap();
-    let (notice, rest) = stderr.split_once('\n').unwrap();
-    assert!(
-        notice.starts_with("warning: wsr run: execution is experimental"),
-        "{notice}"
-    );
+    let read = |name| fs::read_to_string(dir.path().join(name)).unwrap();
     assert_eq!(
-        (status.code(), stdout.join().unwrap(), rest),
+        (status.code(), read("stdout"), read("stderr")),
         (
             Some(1),
             "first step done\n".to_owned(),
-            "first step stderr\nerror: wsr run: step 2 exceeded the 65536-byte limit for stdout or stderr\n"
+            format!(
+                "{NOTICE}\nfirst step stderr\nerror: wsr run: step 2 exceeded the 65536-byte limit for stdout or stderr\n"
+            )
         )
     );
 }
