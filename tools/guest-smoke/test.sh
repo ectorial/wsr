@@ -215,20 +215,25 @@ else
     printf 'FAIL: missing userland exit %s\n%s\n' "$code" "$out"
     status=1
 fi
-# The committed PID 1 must be exactly what init.c builds, in either directory and from an empty cache.
+# Each committed PID 1 must be exactly what init.c builds, in either directory and from an empty cache;
+# the Ubuntu variant adds -DWSR_UBUNTU.
 committed=crates/wsr-sandbox/guest/init-aarch64
 for dir in one second; do
-    build=$scratch/$dir
-    setup mkdir "$build"
-    setup cp "$here/init.c" "$build/init.c"
-    if ZIG_GLOBAL_CACHE_DIR=$build/cache ZIG_LOCAL_CACHE_DIR=$build/cache \
-        zig cc -target aarch64-linux-musl -static -Os -s -o "$build/init" "$build/init.c" &&
-        cmp "$build/init" "$here/../../$committed"; then
-        echo "ok: committed init rebuilds in directory $dir"
-    else
-        echo "FAIL: committed init differs from init.c built by zig $(zig version); it needs 0.17.1"
-        status=1
-    fi
+    for init in init-aarch64 init-ubuntu-aarch64; do
+        build=$scratch/$dir-$init
+        define=
+        [ "$init" = init-aarch64 ] || define=-DWSR_UBUNTU
+        setup mkdir "$build"
+        setup cp "$here/init.c" "$build/init.c"
+        if ZIG_GLOBAL_CACHE_DIR=$build/cache ZIG_LOCAL_CACHE_DIR=$build/cache zig cc -target aarch64-linux-musl \
+            -static -Os -s ${define:+"$define"} -o "$build/init" "$build/init.c" &&
+            cmp "$build/init" "$here/../../${committed%/*}/$init"; then
+            echo "ok: committed $init rebuilds in directory $dir"
+        else
+            echo "FAIL: committed $init differs from init.c built by zig $(zig version); it needs 0.17.1"
+            status=1
+        fi
+    done
 done
 # Workflow and job modes must refuse a failed or empty extraction before anything is built or booted. The
 # workflow has no override, so these run a scratch copy of the harness; zig and swiftc only record.
