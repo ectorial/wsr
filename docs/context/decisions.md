@@ -959,10 +959,13 @@ the ARM64 source and root format.
 **December 28, 2026 amendment — Ubuntu Base 24.04.5 as a RAM root**
 
 **Choice:** fetch the official Ubuntu Base 24.04.5 ARM64 tarball. On first use, convert it to an
-uncompressed cpio `newc` image, pin and cache it like today's BusyBox image, and append WSR's PID 1 and
-the job's scripts. The kernel unpacks it into the guest's RAM root. That copy is the job's private writable
-layer, shared by its steps and gone when the VM stops. The cached file is the immutable base; the guest
-gets no disk or shared-directory device. The pinned Kata 4.4.0 kernel needs no change.
+uncompressed cpio `newc` image of the tar's entries plus a synthetic root-owned 0755 `.`, then pin and
+cache it. Each run's staged copy appends WSR's separately pinned Ubuntu PID 1 as `init` with the job's
+scripts, so the cached digest does not depend on WSR's code; today's BusyBox image contains its `init`
+(`crates/wsr-sandbox/src/assets.rs:11`). The kernel unpacks the result into the guest's RAM root. That copy
+is the job's private writable layer, shared by its steps and gone when the VM stops. The cached file is the
+immutable base; the guest gets no disk or shared-directory device. The pinned kernel has the required
+built-ins; boot qualification is pending.
 
 | Item | Value (observed December 28, 2026 on one Mac; listed and hashed, nothing run or booted) |
 | --- | --- |
@@ -992,8 +995,8 @@ Rejected:
 - Read-only ext4 or EROFS on virtio-blk with a tmpfs overlay: the kernel supports it, and it shares the host page
   cache. macOS has no `mkfs.ext4` or `mkfs.erofs`, so a reproducible image needs a Rust writer or a
   bootstrap guest. This is the migration target if measurements show RAM roots cost too much.
-- virtiofs share of an unpacked tree: a macOS user cannot create root-owned or setuid files, default APFS
-  ignores case, and it adds the host share D-036 excludes.
+- virtiofs share of an unpacked tree: an unprivileged macOS user cannot reproduce the archive's root
+  ownership and setuid-root semantics, default APFS ignores case, and it adds the host share D-036 excludes.
 
 **Memory (estimates, not measured):** each job holds about 108 MB of base in RAM plus its writes; N
 concurrent jobs hold N copies. The uncompressed image, about 102 MB, coexists with the unpacked pages until
@@ -1008,10 +1011,11 @@ hashing about 102 MB, staging it under `/tmp` and unpacking it. Nothing has been
 that accepts pax headers with only the three time keys and hard links, refusing every other key; a
 converter keeping numeric owners, modes, setuid bits, symlink targets and hard links, which needs the inode,
 UID and GID fields that `append_entry` (`crates/wsr-sandbox/src/lib.rs:177`) sets to zero; a new derived
-digest; a memory setting in the helper; and a runner account. `newc` cannot carry xattrs or file
-capabilities. PID 1 (`tools/guest-smoke/init.c`) needs a variant that keeps `/` writable (it remounts it
-read-only today) and enforces log limits separately: its `RLIMIT_FSIZE` of 65,537 bytes (line 68) applies
-to every file a step writes, blocking package and build output. Steps keep dropping privileges and
+digest; a memory setting in the helper; and staging that appends PID 1 with the scripts. `newc` cannot
+carry xattrs or file capabilities. PID 1 (`tools/guest-smoke/init.c`) needs a separately pinned variant
+that keeps `/` writable (it remounts it read-only today), creates the runner account before dropping
+privileges and limits each log stream separately: its `RLIMIT_FSIZE` of 65,537 bytes (line 68) applies to
+every file a step writes, blocking package and build output. Steps keep dropping privileges and
 `no_new_privs`, which stops setuid and file-capability elevation, so how sudo and APT work later is open.
 The BusyBox guest stays unchanged. A later block-device root also needs guest mount and overlay setup, a
 revised device allowlist and a new derived digest; only the upstream archive pin carries over.
@@ -1025,29 +1029,34 @@ Base pins keep disappearing, reconsider dated minimal cloud serials, whose listi
 `release-20240423`.
 
 **Delivery:** PRs of about 250 changed lines each, with tests; existing BusyBox `wsr run` tests pass
-unchanged in each. (a) and (b) are preparation and claim no milestone. (d) is milestone 2 evidence and
-follows milestone 1, whose D-036 Refusals row in [status](status.md) is still partial.
+unchanged in each. (a) to (c) claim no milestone; any Ubuntu boot needs (c). (d) is milestone 2
+evidence and follows milestone 1, whose D-036 Refusals row in [status](status.md) is still partial.
 
 - **(a) Conversion.** Synthetic tests refuse absolute or `..` member names, other pax keys, device nodes
   and hard links to unsafe or absent names; symlink targets stay verbatim and are never followed on the
   host. An opt-in test on the real archive decodes the `newc` independently and matches the tar by path,
   numeric owner, mode, file SHA-256, symlink target and hard-link group, each group with one distinct
-  inode and the correct link count. The only additions are a synthetic `.` (root-owned, 0755) and PID 1.
+  inode and the correct link count. The only addition is a synthetic `.` (root-owned, 0755); no member is
+  named `init` or `script.N`, so staged members replace nothing.
 - **(b) Verified download and offline reuse.** With an empty cache, preparation fetches the pinned URL
   once, refuses any size other than 29,936,675 bytes or another digest, and stores the converted image
   under its derived digest. Short, long or altered archives and a derived-digest mismatch store nothing.
   A second preparation with the network denied returns the same bytes without starting curl; a corrupted
   cached file is refused.
-- **(c) PID 1**, split out if (d) would exceed the limit: writable root, runner account and separate log
-  limits, with the BusyBox fixtures passing.
+- **(c) PID 1.** A separately pinned static ARM64 variant keeps `/` writable, creates `runner` with a fixed
+  nonzero UID and GID before dropping privileges, and limits only the log streams. Host tests check its pin
+  and reproducible build, and decode a staged image: the cached base bytes unchanged, then `init` and the
+  scripts. BusyBox fixtures pass. Its guest behavior is shown only in a VM, by (d).
 - **(d) Boot.** An opt-in test on Apple silicon runs a two-step `ubuntu-24.04-arm` job through
-  `BootFiles::run_helper` as an unprivileged runner. Step one prints `/etc/os-release`, matching the
-  archive's `/usr/lib/os-release`, and writes a marker in a runner-writable directory on the root
-  filesystem. Step two checks the marker, that `/` is tmpfs owned by root with mode 0755, its UID and GID,
-  and that creating `/probe` is refused. Both result frames are decoded and asserted. The VM configuration
-  test still finds no network, disk or shared-directory device; the cached image digest is unchanged.
-  Record memory as above and boot time. A failed boot leaves this amendment unproven: Ubuntu support is
-  not claimed until milestone 2 passes.
+  `BootFiles::run_helper`. Step one prints `/etc/os-release`, matching the archive's `/usr/lib/os-release`,
+  and writes a 128 KiB marker in a runner-writable directory on the root filesystem. Step two checks the
+  marker's size and contents; that `id -un` prints `runner` and `id -u` and `id -g` print (c)'s UID and GID,
+  matching the account's `/etc/passwd` entry; that `/` is tmpfs, 0:0 with mode 0755; and that creating
+  `/probe` is refused. Both result frames are decoded and asserted. Separate jobs show that 65,536 bytes
+  are accepted and 65,537 refused, on stdout and on stderr. The VM configuration test still finds no
+  network, disk or shared-directory device; the cached image digest is unchanged. Record memory as above
+  and boot time. A failed boot leaves this amendment unproven: Ubuntu support is not claimed until
+  milestone 2 passes.
 
 Track delivery in the [Ubuntu roadmap](roadmap.md#ubuntu-runner-milestones).
 
