@@ -52,9 +52,17 @@ impl GuestStepResult {
 pub struct GuestJobResults {
     /// The results of the steps that sent a frame, in order.
     pub results: Vec<GuestStepResult>,
-    /// Whether the step after `results` exceeded [`MAX_STEP_STREAM_BYTES`]. Its logs are not
-    /// sent, and every step in `results` exited 0.
-    pub overflowed: bool,
+    /// Why the next step stopped without logs, if any. All preceding steps then exited 0.
+    pub interruption: Option<GuestStepInterruption>,
+}
+
+/// A terminal job record without a step exit code or logs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuestStepInterruption {
+    /// A stream exceeded [`MAX_STEP_STREAM_BYTES`], even if the limit killed the child.
+    Overflow,
+    /// The child was killed by a signal after earlier steps finished.
+    Signal,
 }
 
 /// A fixed refusal that never echoes received bytes; `Display` gives each variant's meaning.
@@ -210,7 +218,9 @@ impl Write for DeadlineWriter {
 /// Reads block. The caller's transport must impose a deadline; this function has none. On Unix,
 /// `read_guest_step_result_until` reads a socket with one.
 pub fn read_guest_step_result<R: Read>(mut reader: R) -> Result<GuestStepResult, GuestResultError> {
-    let result = read_frame(&mut reader, |out, err| {
+    let mut header = [0; 13];
+    read_exact(&mut reader, &mut header)?;
+    let result = read_frame(&mut reader, header, |out, err| {
         u64::from(out) + u64::from(err) <= MAX_GUEST_LOG_BYTES
     })?;
     if at_eof(&mut reader)? {
@@ -225,8 +235,8 @@ pub fn read_guest_step_result<R: Read>(mut reader: R) -> Result<GuestStepResult,
 /// Each frame has the [`read_guest_step_result`] layout. The stream holds exactly `steps` frames,
 /// or fewer ending with the first nonzero exit (a valid result), then end of stream. Stdout and
 /// stderr are each limited to [`MAX_STEP_STREAM_BYTES`], checked before any payload is read or
-/// allocated; an oversized header then end of stream marks [`GuestJobResults::overflowed`]. A frame
-/// after a failure, beyond `steps` or any other trailing byte, also after an oversized header, is
+/// allocated. An oversized header (overflow) or, after a successful step, `WSR-SIGNAL-v1` (signal)
+/// replaces the interrupted step's frame and ends the job. Any byte after a failure or beyond `steps` is
 /// refused after reading one byte past the end. Any error returns no results.
 ///
 /// Not guaranteed: frames carry no index, so order and authenticity are unproven; a step controls
@@ -238,37 +248,41 @@ pub fn read_guest_job_results<R: Read>(
     steps: NonZeroUsize,
 ) -> Result<GuestJobResults, GuestResultError> {
     let mut results = Vec::new();
-    let overflowed = loop {
-        let result = match read_frame(&mut reader, |out, err| {
+    let interruption = loop {
+        let mut header = [0; 13];
+        read_exact(&mut reader, &mut header)?;
+        if !results.is_empty() && &header == b"WSR-SIGNAL-v1" {
+            break Some(GuestStepInterruption::Signal);
+        }
+        let result = match read_frame(&mut reader, header, |out, err| {
             out <= MAX_STEP_STREAM_BYTES && err <= MAX_STEP_STREAM_BYTES
         }) {
             // The guest marks an overflowing step with an oversized header and nothing after it.
-            Err(GuestResultError::TooLarge) => break true,
+            Err(GuestResultError::TooLarge) => break Some(GuestStepInterruption::Overflow),
             result => result?,
         };
         let last = result.exit_code != 0 || results.len() + 1 == steps.get();
         results.push(result);
         if last {
-            break false;
+            break None;
         }
     };
     if at_eof(&mut reader)? {
         Ok(GuestJobResults {
             results,
-            overflowed,
+            interruption,
         })
     } else {
         Err(GuestResultError::TrailingBytes)
     }
 }
 
-/// Reads one frame whose declared log lengths pass `fits`, which runs before any payload is read.
+/// Checks the header and reads the payload only if both declared log lengths pass `fits`.
 fn read_frame<R: Read>(
     reader: &mut R,
+    header: [u8; 13],
     fits: fn(u32, u32) -> bool,
 ) -> Result<GuestStepResult, GuestResultError> {
-    let mut header = [0u8; 13];
-    read_exact(reader, &mut header)?;
     if header[..4] != *b"WSR\x01" {
         return Err(GuestResultError::Malformed);
     }
@@ -505,12 +519,16 @@ mod tests {
         (exit, out.to_vec(), err.to_vec())
     }
 
-    /// The decoded rows, and whether the step after them overflowed.
-    fn job(reader: impl Read, steps: usize) -> Result<(Vec<Row>, bool), GuestResultError> {
+    use GuestStepInterruption::{Overflow, Signal};
+
+    fn job(
+        reader: impl Read,
+        steps: usize,
+    ) -> Result<(Vec<Row>, Option<GuestStepInterruption>), GuestResultError> {
         let job = read_guest_job_results(reader, NonZeroUsize::new(steps).unwrap())?;
         let rows = job.results.into_iter();
         let rows = rows.map(|r| (r.exit_code, r.stdout, r.stderr)).collect();
-        Ok((rows, job.overflowed))
+        Ok((rows, job.interruption))
     }
 
     const PASS: &[u8] = b"WSR\x01\x00\x00\x00\x00\x02\x00\x00\x00\x03abxyz";
@@ -534,7 +552,7 @@ mod tests {
             ),
             ([PASS, FAIL].concat(), 2, vec![first, failed]),
         ] {
-            assert_eq!(job(&bytes[..], steps), Ok((want, false)));
+            assert_eq!(job(&bytes[..], steps), Ok((want, None)));
         }
     }
 
@@ -569,7 +587,7 @@ mod tests {
         let want = row(0, &vec![b'a'; max], &vec![b'b'; max]);
         assert_eq!(
             job(&[&full[..], &full].concat()[..], 2),
-            Ok((vec![want.clone(), want], false))
+            Ok((vec![want.clone(), want], None))
         );
         for (out, err) in [(65_537, 0), (0, 65_537), (u32::MAX, u32::MAX)] {
             for before in [vec![], PASS.to_vec()] {
@@ -602,8 +620,31 @@ mod tests {
         let bytes = [frame(0, &inner, b""), NEXT.to_vec()].concat();
         assert_eq!(
             job(&bytes[..], 2),
-            Ok((vec![row(0, &inner, b""), row(0, b"c", b"")], false))
+            Ok((vec![row(0, &inner, b""), row(0, b"c", b"")], None))
         );
+    }
+
+    #[test]
+    fn job_stream_accepts_a_signal_only_after_finished_steps_at_the_end() {
+        use GuestResultError::{Malformed, TrailingBytes, Truncated};
+        let signal = &b"WSR-SIGNAL-v1"[..];
+        let bytes = [PASS, NEXT, signal].concat();
+        let rows = vec![row(0, b"ab", b"xyz"), row(0, b"c", b"")];
+        assert_eq!(job(&bytes[..], 4), Ok((rows, Some(Signal))));
+        assert_eq!(err(signal), Some(Malformed));
+        for len in 0..signal.len() {
+            assert_eq!(job(&[PASS, &signal[..len]].concat()[..], 2), Err(Truncated));
+        }
+        for (bytes, count, error) in [
+            (signal.to_vec(), 1, Malformed),
+            ([PASS, b"WSR-SIGNAL-v2"].concat(), 2, Malformed),
+            ([PASS, signal, b"x"].concat(), 3, TrailingBytes),
+            ([PASS, signal, NEXT].concat(), 3, TrailingBytes),
+            ([FAIL, signal].concat(), 2, TrailingBytes),
+            ([PASS, signal].concat(), 1, TrailingBytes),
+        ] {
+            assert_eq!(job(&bytes[..], count), Err(error));
+        }
     }
 
     #[test]
@@ -611,9 +652,9 @@ mod tests {
         let rows = vec![row(0, b"ab", b"xyz"), row(0, b"c", b"")];
         for (out, err) in [(65_537, 0), (0, 65_537), (u32::MAX, u32::MAX)] {
             let over = encode(0, out, err, b"");
-            assert_eq!(job(&over[..], 2), Ok((vec![], true)));
+            assert_eq!(job(&over[..], 2), Ok((vec![], Some(Overflow))));
             let bytes = [PASS, NEXT, &over].concat();
-            assert_eq!(job(&bytes[..], 3), Ok((rows.clone(), true)));
+            assert_eq!(job(&bytes[..], 3), Ok((rows.clone(), Some(Overflow))));
         }
         let over = encode(0, 65_537, 0, b"");
         // Truncated, after a failure, beyond the job or followed by a byte: no results.
@@ -645,7 +686,7 @@ mod tests {
         let bytes = [PASS, NEXT].concat();
         assert_eq!(
             job(InterruptedAtEof(&bytes, false), 2),
-            Ok((vec![row(0, b"ab", b"xyz"), row(0, b"c", b"")], false))
+            Ok((vec![row(0, b"ab", b"xyz"), row(0, b"c", b"")], None))
         );
     }
 

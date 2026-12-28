@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{fmt, fs, io, io::Write as _};
 
-/// Most bytes read for the base image. The real one has 1,660,740; its digest is the actual check.
+/// Most bytes read for the base image. The real one has 1,661,388; its digest is the actual check.
 const MAX_BASE_IMAGE_BYTES: u64 = 2 << 20;
 
 /// Writes `bytes` to `dir` as `sha256-<hex>`, named by their own SHA-256.

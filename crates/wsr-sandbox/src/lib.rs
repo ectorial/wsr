@@ -48,7 +48,7 @@ pub const MAX_JOB_SCRIPT_BYTES: usize = 1 << 20;
 /// `tools/guest-smoke/test.sh` repeats that build in two directories with separate caches and
 /// compares the bytes. This has been checked on one ARM64 Mac only, not on other hosts.
 pub const GUEST_INIT_SHA256: &str =
-    "bf5cbf56a551207d4421b31b92bbafc1b0e18f232b35e4a519eb02e42a64a649";
+    "327f7781373885061135992fcade74025e1f796aaff9b69f2a644a13c34f7a12";
 
 /// The planned guest's prebuilt PID 1: a stripped static ARM64 Linux executable.
 ///

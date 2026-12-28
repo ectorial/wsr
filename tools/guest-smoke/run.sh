@@ -25,7 +25,7 @@ userland_cache=$cache/$alpine
 userland_src=${WSR_GUEST_SMOKE_USERLAND:-$userland_cache}  # Boots only; the pin still applies.
 # The prebuilt PID 1 (init.c); wsr-sandbox's GUEST_INIT_SHA256 pins the same file and says how to rebuild it.
 init_src=$root/crates/wsr-sandbox/guest/init-aarch64
-init_sha=bf5cbf56a551207d4421b31b92bbafc1b0e18f232b35e4a519eb02e42a64a649
+init_sha=327f7781373885061135992fcade74025e1f796aaff9b69f2a644a13c34f7a12
 vm_service=com.apple.Virtualization.VirtualMachine
 sha() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
 case $mode in ok | fail | mixed | credentials | descriptors | shell | workflow | job | job-pass | job-overflow | job-builtins | job-builtin-false | job-unresolved | overflow | hang | prepare) ;; *) echo "usage: run.sh [prepare|ok|fail|mixed|credentials|descriptors|shell|workflow|job|job-pass|job-overflow|job-builtins|job-builtin-false|job-unresolved|overflow|hang]" >&2; exit 2 ;; esac
