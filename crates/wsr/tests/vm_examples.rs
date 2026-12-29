@@ -55,6 +55,25 @@ fn passing_example_runs_every_step() {
 
 #[test]
 #[ignore = "boots a real VM"]
+fn ubuntu_example_shows_the_pinned_guest() {
+    let (code, stdout, stderr) = run("example-vm-ubuntu.yml");
+    assert_eq!((code, stderr.as_str()), (Some(0), ""));
+    // The pinned guest fixes these. The rest of os-release and `ls --version` is not checked.
+    let (os_release, rest) = stdout.split_once("aarch64\n").unwrap();
+    assert!(
+        os_release.starts_with("PRETTY_NAME=\"Ubuntu 24.04.5 LTS\"\n"),
+        "{stdout}"
+    );
+    assert!(os_release.contains("\nVERSION_ID=\"24.04\"\n"), "{stdout}");
+    assert!(
+        rest.starts_with("1001\nrunner\nls (GNU coreutils) 9.4\n"),
+        "{stdout}"
+    );
+    assert!(rest.ends_with("\nglibc 2.39\n"), "{stdout}");
+}
+
+#[test]
+#[ignore = "boots a real VM"]
 fn failing_example_stops_at_the_failing_step() {
     assert_eq!(
         run("example-vm-fail.yml"),

@@ -890,6 +890,13 @@ this grammar, matching bytes from beginning to end, including the last line with
   Alpine; nothing else is added. Tradeoff: `sleep` is the first admitted command that is not a
   shell builtin or keyword. It resolves to the pinned BusyBox only through the fixed `PATH=/bin`.
   The image digest changes, so each machine downloads the Alpine archive (about 4 MB) once more.
+- December 28, 2026 refinement: accept exactly `cat /etc/os-release`, `uname -m`, `id -u`, `id -un`,
+  `ls --version` and `getconf GNU_LIBC_VERSION` after the usual trim, with no other operands, options, redirection,
+  pipes, substitutions, comments or `; cmd`. Ubuntu milestone 2 needs evidence of the OS release, architecture, user,
+  GNU tools and a dynamically linked glibc program. Unlike most earlier commands, these start programs from the
+  pinned image through the fixed `PATH`, as `sleep` does. They take no variable operands, so nothing can expand to
+  another command. General commands stay refused. Rejected: accepting arbitrary commands now, because D-025
+  requires resolution before execution.
 
 This deliberately rejects many valid GitHub scripts. Checking only the first word misses
 substitutions and later commands. A general shell parser adds maintenance and still cannot

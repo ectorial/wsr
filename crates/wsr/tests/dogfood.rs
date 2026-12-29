@@ -54,6 +54,19 @@ Job: steps
     Shell: sh (not selected)
 ";
 
+const VM_UBUNTU: &str = "Workflow: Example VM Ubuntu
+Inspection only; execution compatibility is not assessed.
+Trigger: workflow_dispatch (not evaluated)
+Permissions: {} (requested; not granted)
+Job: steps
+  Runner: ubuntu-24.04-arm
+  Timeout minutes: 5 (not applied)
+  Step 1: run (Show the OS and CPU)
+    Shell: sh (not selected)
+  Step 2: run (Show the user and GNU tools)
+    Shell: sh (not selected)
+";
+
 const VM_FAIL: &str = "Workflow: Example VM fail
 Inspection only; execution compatibility is not assessed.
 Trigger: workflow_dispatch (not evaluated)
@@ -71,7 +84,7 @@ Job: steps
 
 // Golden table: (file, workflow name, run-name prefix, job report). An empty prefix means no
 // `mode` input or run name; the last field is then the whole report.
-const CASES: [(&str, &str, &str, &str); 4] = [
+const CASES: [(&str, &str, &str, &str); 5] = [
     (
         "example-python.yml",
         "Example Python reference",
@@ -86,6 +99,7 @@ const CASES: [(&str, &str, &str, &str); 4] = [
     ),
     ("example-vm-fail.yml", "Example VM fail", "", VM_FAIL),
     ("example-vm-pass.yml", "Example VM pass", "", VM_PASS),
+    ("example-vm-ubuntu.yml", "Example VM Ubuntu", "", VM_UBUNTU),
 ];
 
 fn workflows() -> PathBuf {

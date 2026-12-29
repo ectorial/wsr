@@ -1,0 +1,21 @@
+name: "Example VM Ubuntu"
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  steps:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: "Show the OS and CPU"
+        shell: sh
+        run: |
+          cat /etc/os-release
+          uname -m
+      - name: "Show the user and GNU tools"
+        shell: sh
+        run: |
+          id -u
+          id -un
+          ls --version
+          getconf GNU_LIBC_VERSION
