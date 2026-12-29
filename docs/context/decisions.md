@@ -1048,7 +1048,7 @@ evidence and follows milestone 1, whose D-036 Refusals row in [status](status.md
   and reproducible build, and decode a staged image: the cached base bytes unchanged, then `init` and the
   scripts. BusyBox fixtures pass. Its guest behavior is shown only in a VM, by (d).
 - **(d) Boot.** An opt-in test on Apple silicon runs a two-step `ubuntu-24.04-arm` job through
-  `BootFiles::run_helper`. Step one prints `/etc/os-release`, matching the archive's `/usr/lib/os-release`,
+  `BootFiles::run_ubuntu_helper`. Step one prints `/etc/os-release`, matching the archive's `/usr/lib/os-release`,
   and writes a 128 KiB marker in a runner-writable directory on the root filesystem. Step two checks the
   marker's size and contents; that `id -un` prints `runner` and `id -u` and `id -g` print (c)'s UID and GID,
   matching the account's `/etc/passwd` entry; that `/` is tmpfs, 0:0 with mode 0755; and that creating

@@ -371,13 +371,15 @@ fn a_write_past_the_log_cap_kills_the_shell_with_sigxfsz() {
 fn an_initramfs_the_size_of_ubuntus_runs_with_1_gib_but_not_256_mib() {
     let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
     // A synthetic Alpine payload, not Ubuntu: it shows only that 1 GiB unpacks and runs an initramfs at
-    // least as large as the pinned Ubuntu job image (101,299,064 bytes, D-038).
+    // least as large as the pinned Ubuntu base image (101,299,064 bytes, D-038), before the startup
+    // program and scripts that a real Ubuntu job appends.
     let pad = 101_299_064;
     let deadline = Duration::from_secs(15);
     let frame = b"WSR\x01\x00\x00\x00\x00\x04\x00\x00\x00\x00one\n";
     type Helper = fn(&BootFiles, NonZeroUsize, Duration) -> std::io::Result<HelperOutcome>;
     let runs: [(Helper, &[u8]); 2] = [
-        // At 256 MiB the guest stops on its own with no frame: init logs "child failed".
+        // At 256 MiB the guest stopped on its own with no frame in every observed run; the cause was
+        // not established.
         (BootFiles::run_helper, b""),
         (BootFiles::run_ubuntu_helper, frame),
     ];

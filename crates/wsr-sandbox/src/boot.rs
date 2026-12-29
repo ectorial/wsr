@@ -74,8 +74,8 @@ impl BootFiles {
         self.run_with_memory(steps, deadline, 256)
     }
 
-    /// [`Self::run_helper`] with a 1 GiB guest, sized for the 101,299,064-byte Ubuntu image (D-038;
-    /// the size is provisional). Nothing calls it from `wsr run` yet. The opt-in
+    /// [`Self::run_helper`] with a 1 GiB guest, sized for the 101,299,064-byte Ubuntu base image plus
+    /// the startup program and scripts appended to it (D-038; the size is provisional). Nothing calls it from `wsr run` yet. The opt-in
     /// `tests/vm_boot.rs` boots only an Alpine image padded to that size through it; Ubuntu is untested.
     pub fn run_ubuntu_helper(
         &self,
@@ -218,7 +218,9 @@ mod tests {
             let expected = format!("vm: SECONDS must be an integer from 1 to 305, not {bad:?}\n");
             assert_eq!(String::from_utf8_lossy(&refused.stderr), expected);
         }
-        for bad in ["", "0", "255", "512", "1025", "x", "-1"] {
+        for bad in [
+            "", "0", "255", "512", "1025", "x", "-1", "+256", "0256", "+1024", "01024",
+        ] {
             let refused = vm(&["job 1", "20", bad]);
             assert_eq!(refused.status.code(), Some(1), "{bad:?}");
             let expected = format!("vm: MIB must be 256 or 1024, not {bad:?}\n");

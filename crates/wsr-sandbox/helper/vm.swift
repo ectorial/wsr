@@ -10,7 +10,7 @@ guard args.count == 7 else { fail("usage: vm KERNEL INITRAMFS OUT_DIR MODE SECON
 guard let seconds = Int(args[5]), (1...305).contains(seconds) else {
     fail("SECONDS must be an integer from 1 to 305, not \"\(args[5])\"")
 }
-guard let mib = UInt64(args[6]), [256, 1024].contains(mib) else {
+guard let mib: UInt64 = ["256": 256, "1024": 1024][args[6]] else {
     fail("MIB must be 256 or 1024, not \"\(args[6])\"")
 }
 // Missing boot files fail here, before any VM is configured or started.
