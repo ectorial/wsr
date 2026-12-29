@@ -954,7 +954,7 @@ them and step logs reach the user's terminal. All of it is untrusted. A refusal 
 perform shows the user nothing about compatibility.
 
 **Terminal output.** Control sequences in step logs can hide diagnostics or, on some terminals, change the clipboard.
-Implemented by `shown` (`crates/wsr/src/commands/run.rs:274`) before the list is removed: when stdout or stderr is an
+Implemented by `shown` (`crates/wsr/src/commands/run.rs:286`) before the list is removed: when stdout or stderr is an
 interactive terminal, that stream passes LF, tab and printable characters of valid UTF-8, shows every other
 character as Rust's `escape_debug` does (ESC as `\u{1b}`) and each invalid byte as `\xHH`. Redirected streams stay
 byte-identical and must be treated as untrusted. Unit tests cover both streams, terminal and redirected.
@@ -987,7 +987,7 @@ empty `/home/runner`; later steps see files earlier ones left), no network and n
   scan finds every dynamic use. A result is not GitHub-equivalent until compared with a reference run.
 
 **Missing tools.** Exit 127 is an ordinary failed step: logs print, later steps never start and `wsr` exits 1 naming
-the step and code, as `run.rs:334` already does for any nonzero code. For 127, WSR adds one stderr line: the code
+the step and code, as `run.rs:393` already does for any nonzero code. For 127, WSR adds one stderr line: the code
 often means a command was not found, and the guest has Ubuntu Base's packages, not GitHub's runner image. It does not
 claim the cause: a script can `exit 127`, and a missing interpreter or loader gives 127 too. POSIX sets 127 for a
 command not found ([2.8.2](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_08_02)).
@@ -1043,7 +1043,7 @@ script writes 6 bytes before `b`. Only the first names its workload: another scr
 
 **Migration cost:** no plan, cache, image, PID 1 or protocol change unless a safety row fails. `PROBES`,
 `admitted_script`, `bare_text`, `quoted_text` and `GUEST_COMMANDS` (`run.rs:156-259`) give way to the variable scan;
-their unit tests (`run.rs:1276-1447`) and CLI refusal tests become scan tests or run tests.
+their unit tests (`run.rs:1466-1637`) and CLI refusal tests become scan tests or run tests.
 
 **Acceptance (planned behavior, after the switch):** each row is a one-job `ubuntu-24.04-arm` file run through the
 `wsr` binary on Apple silicon, opt-in. "Fails" means exit 1 within the deadline plus 10 s, never success, and an

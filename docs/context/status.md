@@ -532,6 +532,15 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   byte FF showed `\u{1b}[31mred\u{7} \xffend`, and the raw bytes when redirected; the Ubuntu example, unmodified, showed
   the same lines as when redirected. No command accepted today is known to print such characters; redirected output
   stays untrusted, and this is not isolation evidence.
+- [x] `wsr run FILE --job ID` fails a job whose step output has a possible workflow command, and hints at exit 127
+  (D-036 "Silent wrong answers" and "Missing tools", December 29, 2026). Unit tests through `stage_job` and a
+  stand-in helper cover stdout and stderr, a leading BOM, U+3000 before `::`, CR-separated and unterminated lines,
+  `##[` mid-line, near misses that pass (`a ::b`, `# [`, `:`, `x::y`, `## [`), a command before a failed step and
+  before a signal, a command outranking a lost write, and the hint for 127 only (not 1, 126 or 128). They failed
+  first on the missing error and hint, then passed. On one Mac, a temporary build without the command list ran three
+  jobs in real VMs: `::warning::x` on stderr before a step exiting 3, `##[group]b` with every step exiting 0, and a
+  missing command. Each printed its logs and exited 1 with the expected messages. The 11 `vm_examples` tests passed
+  on the normal build. No command accepted today is known to print such a line, and this is not isolation evidence.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and

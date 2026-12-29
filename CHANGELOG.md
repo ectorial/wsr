@@ -29,6 +29,13 @@
   unprintable characters appear as Rust's `escape_debug` shows them (ESC as `\u{1b}`) and invalid UTF-8 bytes as
   `\xHH`; LF and tab pass. Stdout and stderr are decided separately. Redirected output is unchanged and still
   untrusted. No command accepted today is known to print such characters.
+- `wsr run FILE --job ID` now exits 1 when a step prints a line that GitHub's runner may read as a workflow command
+  (starting with `::` after whitespace, or containing `##[`), even if every step exited 0. WSR does not implement
+  workflow commands. Logs still print first; the error names the first step that printed one, not the line.
+- `wsr run FILE --job ID` now adds a stderr line after a step exits with code 127: the code often means a command
+  was not found, and the guest has Ubuntu Base's packages, not GitHub's runner image.
+- The experimental-execution warning now also says the guest has no checkout, network or GitHub variables and only
+  Ubuntu Base's commands.
 - `wsr status` now reports `execution: experimental; wsr run FILE --job ID runs one job in a VM` on Apple silicon
   builds that embed the VM helper, and `execution: unavailable; needs an Apple silicon macOS build with the VM helper`
   elsewhere. It used to say `unavailable (not implemented yet)` everywhere.

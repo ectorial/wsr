@@ -265,7 +265,19 @@ fn assemble_job(scripts: &[String], image: &mut Vec<u8>) -> anyhow::Result<usize
 }
 
 #[cfg(unix)]
-const NOTICE: &str = "warning: wsr run: execution is experimental and isolation is unproven; run only trusted workflows. The guest is WSR's Ubuntu Base 24.04.5 on a pinned kernel, not GitHub's runner image.\n";
+const NOTICE: &str = "warning: wsr run: execution is experimental and isolation is unproven; run only trusted workflows. The guest is WSR's Ubuntu Base 24.04.5 on a pinned kernel, not GitHub's runner image. It has no checkout, network or GitHub variables, and only Ubuntu Base's commands.\n";
+
+/// Whether a step stream has a line GitHub's runner may read as a workflow command (D-036):
+/// after one leading UTF-8 BOM, split at CR and LF, decoded lossily, a line starting with `::`
+/// after Unicode whitespace or containing `##[`.
+#[cfg(unix)]
+fn has_workflow_command(log: &[u8]) -> bool {
+    let log = log.strip_prefix(b"\xef\xbb\xbf").unwrap_or(log);
+    log.split(|&b| b == b'\r' || b == b'\n').any(|line| {
+        let line = String::from_utf8_lossy(line);
+        line.trim_start().starts_with("::") || line.contains("##[")
+    })
+}
 
 /// Step log bytes for a stream, unchanged unless it is an interactive terminal (D-036). There, LF,
 /// tab and printable characters pass; other characters appear as `escape_debug` shows them and
@@ -355,26 +367,47 @@ fn stage_job(
     // As in `inspect::report`, only a closed pipe may lose output; a failed step outranks a lost write.
     let lose = |r: std::io::Result<()>| r.err().filter(|e| e.kind() != ErrorKind::BrokenPipe);
     let mut lost = None;
+    let (mut command, mut failure) = (None, None);
     for (step, result) in (1..).zip(&job.results) {
         let stdout = shown(result.stdout(), terminal[0]);
         let stdout = lose(out.write_all(&stdout).and_then(|()| out.flush()));
         lost = lost
             .or(stdout)
             .or(lose(err.write_all(&shown(result.stderr(), terminal[1]))));
+        // Only the first step that prints one is named.
+        if command.is_none()
+            && [result.stdout(), result.stderr()]
+                .into_iter()
+                .any(has_workflow_command)
+        {
+            command = Some(format!(
+                "step {step} printed a line GitHub's runner may read as a workflow command, which WSR does not implement"
+            ));
+        }
         let code = result.exit_code();
-        anyhow::ensure!(code == 0, "wsr run: step {step} exited with code {code}");
+        if code == 127 {
+            let hint = "warning: wsr run: exit code 127 often means a command was not found; the guest has Ubuntu Base's packages, not GitHub's runner image\n";
+            lost = lost.or(lose(err.write_all(hint.as_bytes())));
+        }
+        if code != 0 {
+            failure = Some(format!("step {step} exited with code {code}"));
+            break;
+        }
     }
     let step = job.results.len() + 1;
-    match job.interruption {
-        Some(wsr_shell::GuestStepInterruption::Overflow) => anyhow::bail!(
-            "wsr run: step {step} exceeded the {}-byte limit for stdout or stderr",
+    failure = failure.or(match job.interruption {
+        Some(wsr_shell::GuestStepInterruption::Overflow) => Some(format!(
+            "step {step} exceeded the {}-byte limit for stdout or stderr",
             wsr_shell::MAX_STEP_STREAM_BYTES
-        ),
+        )),
         Some(wsr_shell::GuestStepInterruption::Signal) => {
-            anyhow::bail!("wsr run: step {step} child was killed by a signal")
+            Some(format!("step {step} child was killed by a signal"))
         }
-        None => {}
-    }
+        None => None,
+    });
+    // A failure, an interruption or a workflow command outranks a lost write.
+    let reasons: Vec<_> = command.into_iter().chain(failure).collect();
+    anyhow::ensure!(reasons.is_empty(), "wsr run: {}", reasons.join("; "));
     match lost {
         Some(error) => anyhow::bail!("wsr run: writing step output failed: {error}"),
         None => Ok(String::new()),
@@ -1188,6 +1221,87 @@ fn finished_step_logs_survive_a_later_overflow() {
     assert_eq!(fake_job(&res, "", 10_000), want);
     // The overflow outranks a lost write.
     assert_eq!(fake_job::<Fails<true>, Vec<u8>>(&res, "", 10_000).2, want.2);
+}
+
+#[cfg(all(test, unix))]
+const COMMAND: &str = "step 1 printed a line GitHub's runner may read as a workflow command, which WSR does not implement";
+
+#[cfg(unix)]
+#[test]
+fn workflow_commands_fail_the_job_after_its_logs() {
+    #[rustfmt::skip]
+    let cases: [(&[u8], &[u8], bool); 11] = [
+        (b"::warning::x\n", b"", true),
+        (b"", b"ok\n::set-output name=a::b", true),
+        (b"\xef\xbb\xbf::debug::x\n", b"", true),
+        ("\u{3000}\t ::x\n".as_bytes(), b"", true),
+        (b"ok\r::x\rok", b"", true),
+        (b"\xff\n", b"a ##[group]b\n", true),
+        (b"a ::b\n", b"", false),
+        (b"# [\n", b":\n", false),
+        (b"\xef\xbb\xbfa\n", b"#[\n", false),
+        (b"x::y\n", b"## [\n", false),
+        (b"", b"", false),
+    ];
+    for (stdout, stderr, flagged) in cases {
+        let res = [frame(0, stdout, stderr), frame(0, b"two\n", b"")].concat();
+        let result = match flagged {
+            true => Err(format!("wsr run: {COMMAND}")),
+            false => Ok(String::new()),
+        };
+        let logs = (
+            [stdout, b"two\n"].concat(),
+            [NOTICE.as_bytes(), stderr].concat(),
+        );
+        assert_eq!(
+            fake_job(&res, "", 10_000),
+            (logs.0, logs.1, result),
+            "{stdout:?} {stderr:?}"
+        );
+    }
+    // A workflow command outranks a lost write.
+    let res = [frame(0, b"::x\n", b""), frame(0, b"", b"")].concat();
+    let lost = fake_job::<Fails<true>, Vec<u8>>(&res, "", 10_000).2;
+    assert_eq!(lost, Err(format!("wsr run: {COMMAND}")));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_workflow_command_and_a_later_failure_are_both_reported() {
+    let failed = [
+        frame(0, b"one\n", b"::warning::x\n"),
+        frame(3, b"two\n", b""),
+    ]
+    .concat();
+    let err = [NOTICE.as_bytes(), b"::warning::x\n"].concat();
+    let both = Err(format!("wsr run: {COMMAND}; step 2 exited with code 3"));
+    assert_eq!(
+        fake_job(&failed, "", 10_000),
+        (b"one\ntwo\n".to_vec(), err, both)
+    );
+    let signal = [&frame(0, b"::x\n", b"")[..], b"WSR-SIGNAL-v1"].concat();
+    let both = Err(format!(
+        "wsr run: {COMMAND}; step 2 child was killed by a signal"
+    ));
+    assert_eq!(fake_job::<Vec<u8>, Vec<u8>>(&signal, "", 10_000).2, both);
+}
+
+#[cfg(unix)]
+#[test]
+fn only_exit_code_127_adds_the_command_not_found_hint() {
+    let hint = "warning: wsr run: exit code 127 often means a command was not found; the guest has Ubuntu Base's packages, not GitHub's runner image\n";
+    for (code, hint) in [(127, hint), (126, ""), (1, ""), (128, "")] {
+        let res = frame(code, b"", b"sh: 1: x: not found\n");
+        let err = [NOTICE, "sh: 1: x: not found\n", hint]
+            .concat()
+            .into_bytes();
+        let failed = Err(format!("wsr run: step 1 exited with code {code}"));
+        assert_eq!(
+            fake_job(&res, "", 10_000),
+            (Vec::new(), err, failed),
+            "{code}"
+        );
+    }
 }
 
 #[cfg(unix)]

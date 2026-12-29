@@ -231,7 +231,8 @@ The verified base image stays in the persistent cache. WSR appends its Ubuntu PI
 to it; that assembled job image is never cached and is staged with the kernel and VM helper in a private temporary directory;
 cleanup is best effort. Before booting it in a
 disposable 1 GiB VM, WSR warns on stderr that execution is experimental, isolation is unproven and the guest is WSR's Ubuntu
-Base 24.04.5 on a pinned kernel, not GitHub's runner image. If the workflow file exceeds GitHub's 500 KB limit, the size warning described
+Base 24.04.5 on a pinned kernel, not GitHub's runner image, and that the guest has no checkout, network or GitHub
+variables and only Ubuntu Base's commands. If the workflow file exceeds GitHub's 500 KB limit, the size warning described
 for `inspect` follows it, once, before the VM starts. If either warning cannot be written (other than to a closed
 pipe), no VM starts and `wsr` exits 1.
 Step stdout and stderr are written in step order. A redirected stream (file or pipe) gets the step's bytes unchanged;
@@ -240,6 +241,13 @@ passes LF, tab and printable characters of valid UTF-8, shows every other charac
 (ESC as `\u{1b}`, CR as `\r`, and also combining marks such as U+0301 and format characters such as U+202E) and each
 invalid byte as `\xHH`. This applies to step output only. WSR's own messages, prefixed `warning: wsr run:`
 or `error: wsr run:`, go only to stderr. A failing step stops the job, stderr names the 1-based step and its code, and `wsr` exits 1.
+For code 127, stderr also says that the code often means a command was not found and that the guest has Ubuntu
+Base's packages, not GitHub's runner image; WSR does not check the cause.
+WSR does not implement GitHub's workflow commands. After printing all returned logs, WSR checks the raw bytes of each
+step's stdout and stderr, after one leading UTF-8 BOM, split at CR and LF and decoded lossily. A line that starts
+with `::` after Unicode whitespace, or contains `##[`, makes `wsr` exit 1 naming the first step that printed one,
+without echoing the line, even if every step exited 0. The check is conservative: it also flags ordinary text
+that looks like a marker. If a step also failed or was stopped, the one error names both.
 A timeout (`timeout-minutes`, otherwise 5 minutes), a helper failure or unusable
 results exit 1 with a reason and no step output. Each step can write up to 65,536 bytes (64 KiB) to stdout
 and another 65,536 to stderr. If either stream exceeds its limit, WSR stops the job, prints only earlier steps'
