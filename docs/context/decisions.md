@@ -552,6 +552,8 @@ or resolution contract before admission; the initial subset must reject unresolv
 rather than claim complete discovery. Executables produced by workflow build/setup steps require
 an explicit execution policy and are not automatically unsupported catalog tools. No automatic
 installation/replay follows a failed side-effecting command. Exact interfaces remain open.
+December 29, 2026: for `wsr run` in the pinned Ubuntu guest, the image is the declared tool inventory and an
+unresolved command fails in the guest instead (see D-036's December 29 amendment). Provisioning is unchanged.
 
 **Initial admission boundary:** requirements dependent on unavailable job/step outputs are
 rejected before any workload executes unless all possible required tools/targets can be resolved
@@ -841,6 +843,7 @@ D-025 requires resolution before execution. For the first launcher, admit only a
 language of literal commands implemented by the pinned guest shell. This narrows D-036
 execution input without changing the literal plan, offline previews or the separate smoke
 harness. It grants no exception to D-019 or D-025 beyond the temporary job boundary above.
+For the Ubuntu guest, the December 29, 2026 amendment below replaces this command list once its delivery merges.
 
 Check every decoded script in the selected job before cache access, acquisition or boot.
 Accept the whole script or refuse the job. Never run a shell to classify input. Start with
@@ -917,6 +920,130 @@ Then connect the helper for admitted pass/fail jobs. The December 27 refinements
 commands for the host marker and timeout cases. See [implementation status](status.md) for
 the guest evidence.
 A refusal or skipped fixture never counts as a successful guest test.
+
+**December 29, 2026 amendment — general literal scripts in the Ubuntu guest**
+
+**Choice:** in the pinned Ubuntu Base 24.04.5 ARM64 guest (D-038), which `wsr run` now always uses, stop matching
+scripts against the command list above. Pass every literal `sh` script that passes the checks below to the guest
+unchanged. The pinned image is the job's declared tool inventory: a command it lacks fails inside the guest,
+normally with exit 127, as on a GitHub runner that lacks the tool. For this guest only, this replaces the December
+20 admission amendment and its refinements, and D-025's rule that unresolved tool requirements are refused before
+execution. D-025 still governs everything WSR itself provisions: setup actions, toolchains, packages and downloads.
+It takes effect when the delivery below merges; until then `admitted_script` (`crates/wsr/src/commands/run.rs:168`)
+stays enforced.
+
+Unchanged: the literal plan and its shape refusals; offline previews; the decoder's `${{` and NUL refusals
+(`crates/wsr-gha/src/literal.rs:301`); every other refusal before boot (job selection, `needs`, 8 steps, 1 MiB,
+`timeout-minutes` above 5, host, label, helper, assets); the deadline and log limits; the experimental notice;
+and the BusyBox smoke and `vm_boot` fixtures. This is no isolation claim: D-019 and D-021 stay unmet, and only
+trusted workflows should run until gate 3 passes.
+
+**Why the guest can take general scripts.** Checked in code and opt-in tests on one Mac:
+
+- The VM has two serial ports and no network, disk or shared-directory device (`crates/wsr-sandbox/helper/vm.swift:98-100`;
+  `tests/vm_helper_config.rs` refuses each added kind). Its root is a RAM copy that disappears when the VM stops.
+- Each step runs `/bin/sh -e SCRIPT` (dash) as UID and GID 1001 with no supplementary groups, `no_new_privs`, an
+  environment of only `HOME` and `PATH`, and stdin `/dev/null` (`tools/guest-smoke/init.c:136-144`).
+  `ubuntu_proc_works_for_runner_but_refuses_kernel_settings` observes `CapEff` zero and `NoNewPrivs: 1`.
+- One vCPU and 1 GiB (`vm.swift:98-99`); `wsr` kills the helper at the deadline, with the helper's watchdog as
+  backstop; 64 KiB per step stream; at most 256 KiB of console and about 1 MiB of results leave the VM (`vm.swift:62-63`).
+
+Only results and logs leave the VM, so a failed command leaves nothing outside it to undo. GitHub is the semantic
+target: a tool missing from the image is a compatibility gap that should look like GitHub's, a failed step. A
+refusal based on resolution WSR does not perform shows the user nothing about compatibility.
+
+**Silent wrong answers.** The guest has no `GITHUB_*`, `RUNNER_*` or `CI` variables, no `GITHUB_ENV`, `GITHUB_OUTPUT`,
+`GITHUB_PATH` or `GITHUB_STEP_SUMMARY` file, no workflow commands, no checkout or workspace (steps start in an
+empty `/home/runner`), no network and not GitHub's runner image.
+
+- Refused before boot, naming the job and step without script text: `${{` and NUL, as today, and any script
+  containing the bytes `GITHUB_` or `RUNNER_`, or `$CI` or `${CI` not followed by a letter, digit or underscore.
+  GitHub sets them all ([variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables);
+  `CI` is "Always set to `true`"). In WSR they expand empty, so `[ "$CI" = true ]` or `echo "$GITHUB_SHA"` would
+  succeed with a different answer. A comment or string naming them is refused too: the cost of a byte scan.
+- Detected in output: after the VM stops, check every returned step's stdout and stderr for a line the runner
+  reads as a workflow command: `::` first after leading whitespace (`TryParseV2`), or `##[` anywhere (`TryParse`),
+  in [`ActionCommand.cs`](https://github.com/actions/runner/blob/main/src/Runner.Common/ActionCommand.cs). Print the
+  logs, then exit 1 naming the step, even if every step exited 0. Some commands only change presentation, but
+  `add-mask`, `stop-commands`, `set-env` and `add-path` change what follows, and sorting them is the partial
+  implementation this avoids. The output is what the runner parses, so this finds every printed command however the
+  script built it. Unregistered names are also flagged; whether the runner also parses stderr is unverified.
+- Notice only: the experimental notice adds that the guest has no checkout, network or GitHub variables and only
+  Ubuntu Base's commands. These usually fail loudly, but not always: `ls` in the empty start directory succeeds, and
+  `printenv CI`, `env | grep`, `eval` or a variable name built at run time pass the scan and read nothing. No text
+  scan finds every dynamic use. A result is not GitHub-equivalent until compared with a reference run.
+
+**Missing tools.** Exit 127 is an ordinary failed step: logs print, later steps never start and `wsr` exits 1 naming
+the step and code, as `run.rs:334` already does for any nonzero code. For 127, WSR adds one stderr line: the code
+often means a command was not found, and the guest has Ubuntu Base's packages, not GitHub's runner image. It does not
+claim the cause: a script can `exit 127`, and a missing interpreter or loader gives 127 too. POSIX sets 127 for a
+command not found ([2.8.2](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_08_02)).
+It is never success, a skip or a refusal. Under `sh -e`, as on GitHub, a missing command in a condition or before
+the last command of a pipeline does not end the step; the result can then differ silently from GitHub's.
+
+**Security.** The list confined a hostile script to a few fixed programs. Now it runs any code as UID 1001:
+
+- The guest kernel's whole system-call surface. A kernel bug gives guest root, which can write `/dev/hvc1` and forge
+  the whole job's results, or reach the two virtio consoles. Escaping to the host still needs a
+  Virtualization.framework flaw. This is why D-021 stays unmet.
+- `/proc` and same-UID processes, as the December 28 note records. Any step can now leave processes running
+  (`cmd &`) that signal, trace or rewrite later steps, their files and exit codes, and can make a later step report
+  success. The pinned kernel image contains no `ptrace_scope` string, so Yama is probably absent (not checked at run
+  time). The workflow already controls every step, so this adds no authority over the result; it matters once steps
+  run untrusted tools, and D-016 must close it before gate 3.
+- RAM, the tmpfs root, PIDs and the one vCPU. The kernel never OOM-kills PID 1. The expected outcomes are a step
+  killed by a signal, a failed write, PID 1 unable to fork the next step (no results), a panic, after which
+  `panic=-1` (`vm.swift:66`) requests a reboot that should end the VM without results, or the deadline. Each is
+  a failure; none is tested yet.
+- Forged results. Frames reach `wsr` only through `/dev/hvc1`, which PID 1 opens after the last step
+  (`init.c:274`), length-prefixing each stream, so step output cannot shape a frame. Steps cannot open the port only
+  if devtmpfs makes it root-owned with mode 0600, the kernel default for a TTY without its own mode. That, and the
+  same for `/dev/hvc0` and `/dev/console`, is assumed, not tested. Step output now reaches the terminal unchanged,
+  including control sequences the old `echo` grammar excluded, so log text can imitate anything. The result is
+  `wsr`'s exit status and its final message, printed after all step output because the VM has stopped.
+
+Before the list is removed, opt-in VM tests must show the device modes and the exhaustion outcomes in the table below.
+If the port is writable, PID 1 is fixed first, under its pin.
+
+**Rejected:**
+
+- Growing the list: six refinements in eight days still refuse nearly every real script, and each addition needs
+  review without ever approaching GitHub's semantics.
+- A shell parser: a large grammar for dash, then Bash, to maintain, and it still cannot resolve `eval`, variables or
+  generated commands, so it gives D-025 no guarantee.
+- Running a shell on the host to classify: workflow-controlled input would run outside the VM, against D-035.
+- Waiting for full D-025 provisioning: blocks every real job on an unbuilt package system, while D-025's discovery
+  limits admit scripts can never be fully inventoried. The pinned image is already a digest-verified inventory.
+
+**Migration cost:** no plan, cache, image, PID 1 or protocol change unless the device test fails. `PROBES`,
+`admitted_script`, `bare_text`, `quoted_text` and `GUEST_COMMANDS` (`run.rs:156-259`) give way to the variable scan;
+their unit and CLI refusal tests become scan tests or run tests. Users gain scripts; a script naming a GitHub
+variable is still refused, with a new reason. Earlier status entries stay as history.
+
+**Acceptance (planned behavior):** each row is a one-job `ubuntu-24.04-arm` file run through the `wsr` binary on
+Apple silicon, opt-in. "Fails" means exit 1 within the deadline plus 10 s, never success, no helper or VM left.
+
+| Script | Required result | GitHub reference |
+| --- | --- | --- |
+| `printf 'b\na\n' \| sort \| head -n 1` | Exit 0, stdout `a` | Yes, byte-identical stdout |
+| `x=wsr; echo "${x}-$((1 + 2))"` | Exit 0, stdout `wsr-3` | Yes |
+| `wsr-missing-command` | Fails naming step 1 and code 127; stderr ends `wsr-missing-command: not found` and has the hint | Yes: code 127 and that ending (dash's line names the script path, which differs) |
+| `echo "a=b" >> "$GITHUB_OUTPUT"` | Exit 1 before any VM starts, naming the job, step and `GITHUB_`; no step output | No |
+| `printf '%s%s\n' : ':warning::x'` | Step 1 exits 0 and its log prints, then fails naming step 1 and a workflow command | No |
+| `printf 'WSR\001' > /dev/hvc1`, after `stat -c '%U:%G %a' /dev/hvc0 /dev/hvc1 /dev/console` | Prints `root:root 600` three times, then fails naming step 1 and code 2; stderr has `Permission denied`; one frame only | No |
+| `perl -e 'push @a, "x" x 1e6 while 1'` | Fails: a nonzero code, a signal or no results | No |
+| `b() { b \| b; }; b` | Fails: a nonzero code, a signal, no results or the deadline | No |
+
+**Delivery:** PRs of about 100-200 changed lines, safety tests first, each claiming no milestone.
+
+1. Opt-in `vm_boot` tests through `run_ubuntu` for the device, forge, memory and fork rows; a PID 1 fix if one fails.
+2. The workflow-command check, the 127 hint and the notice text in `stage_job`, with stand-in tests seen red first.
+3. The variable scan replacing the command list, CLI refusal tests, offline-preview parity and the table's VM rows.
+4. GitHub reference runs for the marked rows, recorded in [reference runs](../../tests/reference-runs.md).
+
+This covers `shell: sh` only. Ubuntu milestone 2 still needs Bash defaults, a separate shape change for GitHub's
+`bash -e {0}` and `bash --noprofile --norc -eo pipefail {0}` with its own tests, and APT. These scripts can query
+APT and dpkg, but installing needs root and, for downloads, network (gap 5); steps have neither, as D-038 leaves open.
 
 ### D-037 — Product minimum Rust 1.87
 
