@@ -405,8 +405,8 @@ fn an_initramfs_the_size_of_ubuntus_runs_with_1_gib_but_not_256_mib() {
     }
 }
 
-/// Boots an Ubuntu job of `scripts` through `run_ubuntu_helper` with a 60 s deadline, checks that its VM
-/// service exits and that the cached base image still matches its pin, and returns the outcome.
+/// Boots an Ubuntu job of `scripts` through `run_ubuntu_helper` with a 60 s deadline, checks that the call ends
+/// within 70 s, its VM service exits and the cached base image still matches its pin, and returns the outcome.
 fn run_ubuntu(scripts: &[&str]) -> HelperOutcome {
     let cache = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/guest-smoke/cache");
     let kernel = cache.join("kata-4.4.0-vmlinux-6.18.62-211");
@@ -425,6 +425,12 @@ fn run_ubuntu(scripts: &[&str]) -> HelperOutcome {
     let run = watch(deadline, || {
         files.run_ubuntu_helper(steps, deadline).unwrap()
     });
+    // D-036's bounded teardown; `elapsed` is the helper call alone, from before boot to its return.
+    assert!(
+        run.elapsed < deadline + Duration::from_secs(10),
+        "after {:?}",
+        run.elapsed
+    );
     sole_service_exits(&run);
     let cached = cache.join(format!("sha256-{UBUNTU_IMAGE_SHA256}"));
     wsr_sandbox::read_pinned_file(&cached, UBUNTU_IMAGE_SHA256, 101_299_064)
@@ -536,4 +542,30 @@ fn ubuntu_proc_works_for_runner_but_refuses_kernel_settings() {
     let err = "tee: /proc/sys/kernel/hostname: Permission denied\n";
     let expected = vec![(0, out.to_string(), err.to_string())];
     assert_eq!(frames(run_ubuntu(&[step])), expected);
+}
+
+#[test]
+#[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
+fn ubuntu_step_has_descriptors_0_to_3_and_root_only_consoles() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    // D-036's device-access row, step 2 exactly. Descriptor 3 is `ls`'s own directory handle.
+    let step =
+        "ls /proc/self/fd; stat -c '%U:%G %a' /dev/hvc0 /dev/hvc1 /dev/console; ls /proc/1/fd\n";
+    let out = "0\n1\n2\n3\nroot:root 600\nroot:root 600\nroot:root 600\n";
+    let err = "ls: cannot open directory '/proc/1/fd': Permission denied\n";
+    let expected = [(0, "ok\n", ""), (2, out, err)];
+    let expected = expected.map(|(code, out, err)| (code, out.to_string(), err.to_string()));
+    assert_eq!(frames(run_ubuntu(&["echo ok\n", step])), expected);
+}
+
+#[test]
+#[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
+fn ubuntu_step_cannot_write_a_frame_to_the_result_port() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    // dash names the script PID 1 runs, `/script.2`, and its line; the failed redirection exits 2.
+    let err = "/script.2: 1: cannot create /dev/hvc1: Permission denied\n";
+    let expected = [(0, "ok\n", ""), (2, "", err)];
+    let expected = expected.map(|(code, out, err)| (code, out.to_string(), err.to_string()));
+    let step = "printf 'WSR\\001' > /dev/hvc1\n";
+    assert_eq!(frames(run_ubuntu(&["echo ok\n", step])), expected);
 }
