@@ -308,7 +308,7 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   and execs one fixed static `child` fixture and encodes its real exit code and memfd-captured logs.
   `tools/guest-smoke/test.sh` (December 18, 2026) checks decoded exits 0, 1 and 37, the exact mixed
   frame with distinct binary stdout and stderr, an 8 KiB write cut to 4097 bytes by `RLIMIT_FSIZE`
-  and refused without a frame, `/init` start even on a 20 s watchdog hang, refusal of a corrupted
+  and refused without a frame, `/init` start even on a hang (a 20 s watchdog at that date), refusal of a corrupted
   kernel copy before boot, `prepare` refusing a kernel override before download and no helper or VM
   service left. With the remount disabled, both `ok` and `hang` failed before the start marker.
   Every child runs as uid and gid 65534
@@ -430,8 +430,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   test decodes the staged image independently for an aligned and an unaligned base: the base unchanged as a prefix,
   then those entries in order, `init` matching `GUEST_INIT_UBUNTU_SHA256` (red against a stub that staged only the
   scripts, green after; padding before validation fails the refusal test, December 28, 2026). That unit
-  test stages no real cached image. `wsr run` does not call it; its guest behavior is shown only by the opt-in (d) boot below.
-  Ubuntu support is not claimed.
+  test stages no real cached image. `wsr run` has called it since #243 (December 28). The opt-in boot tests and
+  recorded CLI runs below provide guest evidence. Ubuntu support is not claimed.
 - [ ] The VM helper takes the guest's memory as a final `MIB` argument and refuses anything but 256 or 1024
   before configuring a VM (WSR-27, D-038). `run_helper` passes 256; `run_ubuntu_helper`, which
   `wsr run` uses since December 28, passes 1024. Unit tests check both values through a stand-in and, through the signed helper, eleven MIB
@@ -478,9 +478,10 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   then Ubuntu image), `append_ubuntu_job` and `run_ubuntu_helper` (1 GiB), with no flag or BusyBox fallback. The
   admitted commands are unchanged. On one Apple M4 Max, opt-in and not run by hosted CI, all 10 `vm_examples` and 5
   `vm_teardown` tests failed first on the BusyBox notice or Alpine name, then passed; `vm_boot` passed unchanged.
-  `guest_environment_does_not_inherit_the_host_marker` now has two `export -p` steps, each printing exactly `HOME`,
-  `PATH` and `PWD` from the Ubuntu PID 1 and no `SHLVL`, which BusyBox ash exported. That shows the Ubuntu PID 1 and
-  a shell that does not export `SHLVL` ran both steps, not that the rest of the root is Ubuntu Base. Mutations
+  `guest_environment_does_not_inherit_the_host_marker` now has two `export -p` steps, each printing exactly `HOME`
+  and `PATH` as supplied by PID 1 and `PWD='/home/runner'` as exported by the shell, and no `SHLVL`, which BusyBox ash exported. That output is consistent with the
+  Ubuntu configuration (PID 1 and a shell that does not export `SHLVL`); it does not rule out another PID 1 or shell
+  with identical exports, and does not show the rest of the root is Ubuntu Base. Mutations
   failed: `run_helper` (256 MiB) timed out after 300 s, and `ensure_guest` gave no results and Alpine errors.
   Debug build, `example-vm-pass.yml`: 8.2 s for the first run including the download, 0.50-0.55 s for five warm
   runs (BusyBox 0.26-0.28 s); `hang` exited at 300.561 s and `timeout` at 60.368 s. The next entry
@@ -554,7 +555,7 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   green. Proves only these lines in this guest, not `wsr run` execution, Ubuntu compatibility or isolation.
 - [x] After assembly, `wsr run` stages the verified kernel and job initramfs via `wsr-sandbox::BootFiles`.
   Unix tests cover exact bytes, private modes, concurrent guards and cleanup on drop and partial failure.
-- [x] On Apple silicon `wsr run FILE --job ID` boots the job via `run_helper` and decodes it with `read_guest_job_results`.
+- [x] On Apple silicon `wsr run FILE --job ID` boots the job via `run_helper` (`run_ubuntu_helper` since #243) and decodes it with `read_guest_job_results`.
   `/bin/sh` stand-in unit tests cover pass, failure, stream separation, both timeouts, both output bounds, helper failures, bad
   results and failing writes (December 22, 2026, one Apple M4 Max: red against the old refusal, then green). Dogfood: an `echo` job
   exited 0; an `exit 29` job showed only started steps' logs and exited 1. The 20 s override was fixed later (WSR-16, below). Not Ubuntu compatibility or isolation evidence.
@@ -605,10 +606,10 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   further bound. Unit tests use host `true`, `false` and `sleep` as stand-ins: exact codes, a kill within 5 s of a
   100 ms deadline, `ps` no longer listing either child, and an already reaped success with a zero deadline
   returning none (December 21, 2026, one Apple M4 Max: red against a single non-killing poll, then green; red
-  again for the late status, then green; removing the reap is caught). A failed kill is untested. Only
-  `BootFiles::run_helper` calls it; the VM-stop check is under `run_helper` below, and step-versus-job process
+  again for the late status, then green; removing the reap is caught). A failed kill is untested.
+  `BootFiles::run_helper` and `BootFiles::run_ubuntu_helper` both reach it through `run_with_memory`; the VM-stop check is under `run_helper` below, and step-versus-job process
   lifetime (WSR-04) is untested. It is not isolation evidence.
-- [x] `wsr-sandbox::BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT job N` with an empty
+- [x] `wsr-sandbox::BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT "job N" SECONDS 256` with an empty
   environment under `supervise_helper`. Only exit 0 reads `result.bin`, up to the helper's 1 MiB plus eight headers; a
   missing or larger file is an error, another exit is a failure with its code, and an exit first seen at or after
   the deadline a timeout. Reaping after SIGKILL and reading the file have no time bound. Unit tests stage

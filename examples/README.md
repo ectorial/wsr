@@ -1,10 +1,11 @@
 # WSR dogfood workflows
 
-Canonical example workflows live in `.github/workflows/` and have **only** a
-`workflow_dispatch` trigger. They are intended to run manually on GitHub and,
-once GHA-to-IR translation and execution are implemented, through WSR using the
-same files. The `example-vm-*` files already run through `wsr run`; the others do not
-yet. No copied local-only workflow or catalog registration is required.
+The `example-vm-*` workflows run through `wsr run` on Apple silicon Macs, in a build that embeds
+the VM helper. The shell and Python
+examples do not run in WSR yet; they are intended to once GHA-to-IR translation and execution
+are implemented. Canonical example workflows live in `.github/workflows/` and have **only** a
+`workflow_dispatch` trigger, for manual runs on GitHub with the same files. No copied
+local-only workflow or catalog registration is required.
 
 | Workflow | Behavior | Current local reference |
 | --- | --- | --- |

@@ -1,7 +1,7 @@
 //! Command-line interface definitions for wsr.
 //!
 //! Typed arguments, help, and version reporting are implemented. Inspection supports a static subset;
-//! other operational commands are stubs.
+//! `init`, `daemon`, `cache` and `hook` are stubs.
 //!
 //! This crate owns the clap schema: the top-level [`Cli`] struct, every
 //! subcommand enum, and all argument types. It is a library — it contains no

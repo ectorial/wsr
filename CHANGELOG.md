@@ -67,7 +67,7 @@
   commands stay refused.
 - On Apple silicon Macs, `wsr run FILE --job ID` fetches missing guest files for supported ARM64 shell jobs
   and verifies cached files offline. It stages the kernel and job image in private temporary files
-  and removes them on return. Dry runs stay offline. It then boots the job in a disposable VM, passes step
+  and tries to remove them on return; cleanup is best effort. Dry runs stay offline. It then boots the job in a disposable VM, passes step
   output through and exits 1 when a step fails, times out or exceeds an output limit. Experimental: not GitHub's
   Ubuntu image, isolation unproven, every job stopped at its `timeout-minutes` (at most 5), otherwise after 5
   minutes. Run only trusted workflows; other hosts stay refused.

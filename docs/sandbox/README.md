@@ -98,19 +98,20 @@ helper (mode 0500): `wsr-sandbox`'s build script compiles `crates/wsr-sandbox/he
 signs it with `vm.entitlements`, so users need no toolchain or manual signing at run time. The smoke
 uses the same files. Without `swiftc`, or unless host and target are both Apple silicon, nothing
 is embedded and `wsr run` refuses setup after admission and host checks, before the guest cache or any download.
-`supervise_helper` will bound the helper's lifetime: a status first seen at or after its deadline is
-reported as none, and a running helper is killed and reaped. A failed kill returns an error instead.
-`BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT job N SECONDS 256` with an empty environment
+`supervise_helper` polls for an exit status until the deadline. A status first seen at or after the deadline
+is reported as a timeout. If the helper is still running at the deadline, it tries to kill and reap it. A
+failed kill returns an error and may leave the helper running.
+`BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT "job N" SECONDS 256` with an empty environment
 under that deadline and returns the raw, untrusted `result.bin` only after exit 0. A missing file or one over
 the helper's 1,048,680-byte bound (1 MiB of logs plus eight 13-byte headers) is an error.
 Other exits and timeouts carry no results. An exit first seen at or
 after the deadline is a timeout; reaping after SIGKILL and reading the file have no time bound. The helper refuses
-an unreadable kernel or initramfs before configuring a VM. `wsr run` calls it with the job's `timeout-minutes`,
+an unreadable kernel or initramfs before configuring a VM. `wsr run` calls `run_ubuntu_helper` with the job's `timeout-minutes`,
 otherwise 5 minutes. It passes the helper a watchdog of that deadline rounded up to whole seconds plus 5 s, a
 backstop if `wsr` dies; the helper refuses a missing value or one outside 1 to 305 before configuring a VM.
 The last argument is the guest's memory in MiB, and the helper refuses anything but 256 or 1024 the same way.
 `run_helper` passes 256. `run_ubuntu_helper` passes 1024 for the Ubuntu guest (D-038, provisional);
-`wsr run` calls it, and so do the opt-in `ubuntu_` tests below.
+the opt-in `ubuntu_` tests below call it too.
 The opt-in `crates/wsr-sandbox/tests/vm_boot.rs` (`cargo test -p wsr-sandbox --test vm_boot -- --ignored`,
 after `run.sh prepare`) boots the pinned guest through `run_helper`. On one Apple M4 Max (December 22, 2026)
 a two-step job returned its exact frames. For a deadline kill, the test observed the VM service, which launchd
@@ -230,7 +231,8 @@ not required, and a failing action is not retried under Node or broader permissi
 provisioning, and optional executable bundling remain open; see the [GHA design](../provider/gha/README.md).
 
 Linux jobs run from macOS and Linux machines first. VM-backed Linux execution is needed on macOS;
-the Linux outer boundary and concrete runtime are open. An explicit broad-access compatibility
+[D-035](../context/decisions.md#d-035--from-inspection-to-local-execution) requires a VM boundary on developer
+hosts, so container-only isolation does not qualify; the concrete Linux-host backend and runtime are open. An explicit broad-access compatibility
 profile is accepted, with scope/syntax still unsettled. It never activates automatically.
 
 The supervisor maintains explicit shared job state; step-specific isolation does not erase declared

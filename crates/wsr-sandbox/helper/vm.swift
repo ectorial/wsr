@@ -1,7 +1,7 @@
 // Boots the fixed synthetic guest once from an initramfs: no network, shares or disks.
 // Usage: vm KERNEL INITRAMFS OUT_DIR MODE SECONDS MIB. Exit 0 stopped, 124 watchdog, 3 output bound, 1 error.
 // The watchdog stops the guest after SECONDS (1 to 305), a backstop for when `wsr` dies.
-// MIB is the guest's memory: 256 for the Alpine guest or 1024 for the planned Ubuntu one (D-038).
+// MIB is the guest's memory: 256 for the Alpine guest or 1024 for the Ubuntu one `wsr run` uses (D-038).
 import Foundation
 import Virtualization
 let args = CommandLine.arguments

@@ -19,8 +19,9 @@ The implementation checklist is [CHECKLIST.md](status.md).
   repository sentinels. They do not establish workflow execution or isolation.
 - [wsr-types](../../crates/wsr-types/src/lib.rs) contains early serializable types, a provider trait,
   and errors. These do not establish a complete workflow compatibility model or stable protocol.
-- `wsr-gha` implements the built-in static source summary; the remaining twelve library entry files
-  contain documentation only. There is no component
+- Seven of the sixteen library entry files contain Rust items (`wsr`, `wsr-cli`, `wsr-engine`, `wsr-gha`,
+  `wsr-sandbox`, `wsr-shell`, `wsr-types`); the other nine contain documentation only. `wsr-gha` implements the
+  built-in static source summary. There is no component
   runtime, scheduler, expression evaluator, action resolver, or sandbox enforcement implementation.
 
 Current source names such as `Vault` and `Workshop` are legacy scaffold identifiers. They do not

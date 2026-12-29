@@ -20,13 +20,13 @@ repository. Native Maven success, the intended assertion failure, JAR checks and
 remain unverified. Liberica 25 / clean verify evidence below is an adapted reference; the Java
 walkthrough requests Temurin 21 / verify and requires separately matching evidence.
 
-The December 12, 2026 resumption supersedes this historical hold. The owner stopped smoke-test implementation during the subsequent design discussion. This document
-does not resume that work. Before implementation resumes, reconcile the live owner instruction and
-external worker prompt with the current architecture, verify the required orchestrator model,
-and settle the next bounded behavior. Documentation-only approval does not resume the Java milestone.
+On November 5, 2026 this checkpoint recorded an owner stop on smoke-test implementation. The owner lifted that
+hold on December 12, 2026: Java E2E is resumed under [D-035](../context/decisions.md) as an execution milestone.
+Before implementing, reconcile the external worker prompt with live owner instructions and the current
+architecture, verify the required orchestrator model, and settle the next bounded behavior.
 
-After explicit resumption, verify existing fixture/artifact identities and qualify the chosen
-reference path before running workloads. Do not select another project or repeat completed source
+Before running workloads, verify existing fixture/artifact identities and qualify the chosen
+reference path. Do not select another project or repeat completed source
 selection. Acquire live checkout ownership and preserve unrelated edits.
 
 All target/wsr-tests paths below are ignored, machine-local evidence/preparation. They are not
