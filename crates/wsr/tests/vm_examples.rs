@@ -34,7 +34,7 @@ fn run_file_with_env(file: &Path, env: &[(&str, &str)]) -> (Option<i32>, String,
     let (notice, rest) = stderr.split_once('\n').unwrap();
     assert_eq!(
         notice,
-        "warning: wsr run: execution is experimental and isolation is unproven; run only trusted workflows. The guest is BusyBox on a pinned kernel, not GitHub's Ubuntu image."
+        "warning: wsr run: execution is experimental and isolation is unproven; run only trusted workflows. The guest is WSR's Ubuntu Base 24.04.5 on a pinned kernel, not GitHub's runner image."
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
     (output.status.code(), stdout, rest.to_owned())
@@ -144,18 +144,22 @@ jobs:
     steps:
       - shell: sh
         run: export -p
+      - shell: sh
+        run: export -p
 "#,
     )
     .unwrap();
-    // Set on the child only. Exact stdout shows the guest has no trace of it.
+    // Set on the child only. Exact stdout shows the guest has no trace of it. Each step's text is
+    // the Ubuntu PID 1's fixed HOME and PATH, its working directory, and no SHLVL, which dash does
+    // not export. The BusyBox guest printed `PATH='/bin'`, `PWD='/'` and `SHLVL='1'`. This shows
+    // which PID 1 and shell ran both steps, not that the rest of the root is Ubuntu Base.
     let marker = [("WSR_BOUNDARY_MARKER_4f1c9e", "host-secret-7d2b83")];
+    let env = "export HOME='/home/runner'\n\
+        export PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'\n\
+        export PWD='/home/runner'\n";
     assert_eq!(
         run_file_with_env(&file, &marker),
-        (
-            Some(0),
-            "export PATH='/bin'\nexport PWD='/'\nexport SHLVL='1'\n".to_owned(),
-            String::new()
-        )
+        (Some(0), env.repeat(2), String::new())
     );
 }
 
@@ -271,8 +275,11 @@ jobs:
     assert_eq!(run_file(&file), want);
 }
 
+/// The cached Ubuntu Base 24.04.5 image's name: its pinned SHA-256, as a literal.
+const IMAGE: &str = "sha256-09434e87590424f98cab8177e69e5ea0e4692507e590a448dff1430831531561";
+
 /// Runs `wsr run` under a network-denied sandbox with a temporary `HOME` whose cache holds the real
-/// pinned kernel (copied; the real cache is only read) and, if given, a base image file. Returns the
+/// pinned kernel (copied; the real cache is only read) and, if given, an Ubuntu image file. Returns the
 /// exit code, stdout, stderr, the sorted cache file names and the image file afterwards.
 fn run_with_kernel_cached(
     image: Option<&[u8]>,
@@ -292,11 +299,7 @@ fn run_with_kernel_cached(
     )
     .unwrap();
     if let Some(image) = image {
-        std::fs::write(
-            cache.join(format!("sha256-{}", wsr_sandbox::BASE_IMAGE_SHA256)),
-            image,
-        )
-        .unwrap();
+        std::fs::write(cache.join(IMAGE), image).unwrap();
     }
     let file = home.path().join("flow.yml");
     std::fs::write(&file, "on: push\npermissions: {}\njobs:\n  one:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - shell: sh\n        run: echo MARKER-RAN\n").unwrap();
@@ -314,8 +317,7 @@ fn run_with_kernel_cached(
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     names.sort();
-    let image_after =
-        std::fs::read(cache.join(format!("sha256-{}", wsr_sandbox::BASE_IMAGE_SHA256))).ok();
+    let image_after = std::fs::read(cache.join(IMAGE)).ok();
     (
         output.status.code(),
         String::from_utf8(output.stdout).unwrap(),
@@ -333,11 +335,11 @@ fn missing_base_image_with_a_valid_kernel_starts_no_vm() {
     assert_eq!(stdout, "");
     // curl's status text between the parentheses depends on the sandbox.
     assert!(
-        stderr.starts_with("error: wsr run: guest setup failed: could not prepare the Alpine 3.25.1 base image: download failed ("),
+        stderr.starts_with("error: wsr run: guest setup failed: could not prepare the Ubuntu Base 24.04.5 image: download failed ("),
         "{stderr}"
     );
     assert!(
-        stderr.ends_with(") from https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz\n"),
+        stderr.ends_with(") from https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/ubuntu-base-24.04.5-base-arm64.tar.gz\n"),
         "{stderr}"
     );
     assert_eq!(stderr.lines().count(), 1, "{stderr}");
@@ -352,11 +354,11 @@ fn damaged_base_image_with_a_valid_kernel_starts_no_vm() {
     assert_eq!(stdout, "");
     assert_eq!(
         stderr,
-        "error: wsr run: guest setup failed: could not prepare the Alpine 3.25.1 base image: the file does not match its pin\n"
+        "error: wsr run: guest setup failed: could not prepare the Ubuntu Base 24.04.5 image: the file does not match its pin\n"
     );
     let mut expected = [
         format!("sha256-{}", wsr_sandbox::KERNEL_SHA256),
-        format!("sha256-{}", wsr_sandbox::BASE_IMAGE_SHA256),
+        IMAGE.to_owned(),
     ];
     expected.sort();
     assert_eq!(cache, expected);

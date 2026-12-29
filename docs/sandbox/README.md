@@ -28,8 +28,8 @@ not choose Wasmtime, Wasmer, WASIX, a WASI version, or a measured startup time.
 `wsr-sandbox` has a pure function, `append_job_scripts`, which appends a cpio `newc` archive of a job's
 ordered scripts (1 to 8, at most 1 MiB in total) to a prepared initramfs held in memory, as
 `script.1` to `script.8`, mode 0444 and root-owned, after zero padding to a multiple of 4 bytes. Invalid
-jobs are refused with the image unchanged. It executes nothing. `wsr run` calls it before staging and booting
-the job; that is not isolation evidence.
+jobs are refused with the image unchanged. It executes nothing. `wsr run` calls its Ubuntu variant,
+`append_ubuntu_job`, which first adds the Ubuntu PID 1 as `init`, before staging and booting the job; that is not isolation evidence.
 
 `wsr-sandbox` also carries the guest's prebuilt PID 1: `guest_init` returns a stripped static ARM64 build of
 [init.c](../../tools/guest-smoke/init.c), pinned by `GUEST_INIT_SHA256`, whose rustdoc gives the rebuild
@@ -86,7 +86,8 @@ not isolation evidence.
 an empty environment and configuration disabled, using fixed upstream HTTPS URLs, up to five redirects
 and 180 seconds per archive. The temporary archive is bounded to its pinned size plus one probe byte.
 Each archive and output must match its pin before storage. A retry reuses successful writes. A damaged
-file causes an error. On Apple silicon Macs, `wsr run FILE --job ID` calls this after validation.
+file causes an error. On Apple silicon Macs, `wsr run FILE --job ID` calls `ensure_ubuntu_guest` after validation:
+the same kernel, then the Ubuntu image through `ensure_ubuntu_image`, with the same checks.
 
 After assembly, `BootFiles::stage` writes the verified kernel and job initramfs to separate files
 (mode at most 0600) in a fresh directory (at most 0700) under `/tmp`, ignoring `TMPDIR`.
@@ -109,7 +110,7 @@ otherwise 5 minutes. It passes the helper a watchdog of that deadline rounded up
 backstop if `wsr` dies; the helper refuses a missing value or one outside 1 to 305 before configuring a VM.
 The last argument is the guest's memory in MiB, and the helper refuses anything but 256 or 1024 the same way.
 `run_helper` passes 256. `run_ubuntu_helper` passes 1024 for the Ubuntu guest (D-038, provisional);
-`wsr run` does not call it, and only the opt-in `ubuntu_` tests below boot Ubuntu.
+`wsr run` calls it, and so do the opt-in `ubuntu_` tests below.
 The opt-in `crates/wsr-sandbox/tests/vm_boot.rs` (`cargo test -p wsr-sandbox --test vm_boot -- --ignored`,
 after `run.sh prepare`) boots the pinned guest through `run_helper`. On one Apple M4 Max (December 22, 2026)
 a two-step job returned its exact frames. For a deadline kill, the test observed the VM service, which launchd

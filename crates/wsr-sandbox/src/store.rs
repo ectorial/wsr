@@ -40,12 +40,13 @@ pub fn store_guest_asset(dir: &Path, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-/// The guest files [`load_prepared_guest`] returns.
+/// The guest files [`load_prepared_guest`], [`ensure_guest`] and [`ensure_ubuntu_guest`] return.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PreparedGuest {
     /// The kernel, whose SHA-256 is [`KERNEL_SHA256`].
     pub kernel: Vec<u8>,
-    /// The base image, whose SHA-256 is [`BASE_IMAGE_SHA256`].
+    /// The base image, whose SHA-256 is [`BASE_IMAGE_SHA256`], or [`UBUNTU_IMAGE_SHA256`] from
+    /// [`ensure_ubuntu_guest`].
     pub base_image: Vec<u8>,
 }
 
@@ -114,6 +115,14 @@ pub fn ensure_guest(dir: &Path) -> anyhow::Result<PreparedGuest> {
     Ok(PreparedGuest { kernel, base_image })
 }
 
+/// [`ensure_guest`] with the Ubuntu Base 24.04.5 image (D-038) instead of the Alpine one: the kernel
+/// first, then [`ensure_ubuntu_image`]. `wsr run` calls this.
+pub fn ensure_ubuntu_guest(dir: &Path) -> anyhow::Result<PreparedGuest> {
+    let kernel = ensure_kernel(dir, curl(KATA_URL))?;
+    let base_image = ensure_ubuntu_image(dir)?;
+    Ok(PreparedGuest { kernel, base_image })
+}
+
 /// The kernel, fetched with `transfer` if it is missing.
 fn ensure_kernel(dir: &Path, transfer: Command) -> anyhow::Result<Vec<u8>> {
     ensure_asset(dir, KERNEL_SHA256, MAX_KERNEL_BYTES, || {
@@ -134,7 +143,6 @@ fn ensure_base_image(dir: &Path, transfer: Command) -> anyhow::Result<Vec<u8>> {
 
 /// The Ubuntu Base 24.04.5 image (D-038), fetched with system curl if it is missing.
 /// The archive and the result are checked before publication, and a damaged cached file is refused.
-/// Only opt-in tests call this; `wsr run` does not.
 pub fn ensure_ubuntu_image(dir: &Path) -> anyhow::Result<Vec<u8>> {
     ensure_ubuntu_image_with(dir, curl(UBUNTU_URL))
 }

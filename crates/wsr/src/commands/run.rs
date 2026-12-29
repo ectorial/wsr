@@ -181,7 +181,7 @@ fn admitted_script(script: &str) -> bool {
             }
             return false;
         }
-        // `sleep` is BusyBox's applet through `/bin/sleep`; 300 s is the longest job deadline.
+        // `sleep` is GNU `/usr/bin/sleep` in the Ubuntu guest; 300 s is the longest job deadline.
         if let Some(seconds) = line.strip_prefix("sleep ") {
             if seconds
                 .parse::<u16>()
@@ -213,7 +213,7 @@ fn bare_text(text: &str) -> bool {
 }
 
 // One whole quoted word with nothing to expand. Backslash stays out because dash's echo expands
-// escapes and BusyBox's does not; `-` and runner workflow commands would also print differently.
+// escapes, unlike Bash's or BusyBox's; `-` and runner workflow commands would also print differently.
 fn quoted_text(text: &str) -> bool {
     let (quote, inner) = match text.as_bytes() {
         [quote @ (b'"' | b'\''), inner @ .., last] if last == quote => (*quote, inner),
@@ -247,13 +247,13 @@ fn admitted_scripts(mut plan: wsr_gha::LiteralPlan, id: &str) -> anyhow::Result<
 }
 
 fn assemble_job(scripts: &[String], image: &mut Vec<u8>) -> anyhow::Result<usize> {
-    wsr_sandbox::append_job_scripts(image, scripts)
+    wsr_sandbox::append_ubuntu_job(image, scripts)
         .map_err(|error| anyhow::anyhow!("wsr run: guest image assembly failed: {error}"))?;
     Ok(scripts.len())
 }
 
 #[cfg(unix)]
-const NOTICE: &str = "warning: wsr run: execution is experimental and isolation is unproven; run only trusted workflows. The guest is BusyBox on a pinned kernel, not GitHub's Ubuntu image.\n";
+const NOTICE: &str = "warning: wsr run: execution is experimental and isolation is unproven; run only trusted workflows. The guest is WSR's Ubuntu Base 24.04.5 on a pinned kernel, not GitHub's runner image.\n";
 
 #[cfg(unix)]
 fn stage_job(
@@ -281,7 +281,7 @@ fn stage_job(
     }
     let steps = std::num::NonZeroUsize::new(count)
         .ok_or_else(|| anyhow::anyhow!("wsr run: missing job scripts"))?;
-    let bytes = match files.run_helper(steps, deadline) {
+    let bytes = match files.run_ubuntu_helper(steps, deadline) {
         Ok(HelperOutcome::Stopped(bytes)) => bytes,
         Ok(HelperOutcome::TimedOut) => {
             anyhow::bail!("wsr run: the job timed out after {deadline:?}")
@@ -425,7 +425,7 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
                 .filter(|home| home.is_absolute())
                 .ok_or_else(|| anyhow::anyhow!("wsr run: guest setup requires an absolute HOME"))?;
             let dir = home.join("Library/Application Support/wsr/guest");
-            wsr_sandbox::ensure_guest(&dir)
+            wsr_sandbox::ensure_ubuntu_guest(&dir)
                 .map_err(|error| anyhow::anyhow!("wsr run: guest setup failed: {error:#}"))
         })
     })
@@ -968,7 +968,7 @@ jobs:
     .unwrap();
     let mut image = b"base".to_vec();
     let mut expected = image.clone();
-    wsr_sandbox::append_job_scripts(&mut expected, &["echo z", "echo a"]).unwrap();
+    wsr_sandbox::append_ubuntu_job(&mut expected, &["echo z", "echo a"]).unwrap();
     assert_eq!(
         assemble_job(&admitted_scripts(plan, "chosen").unwrap(), &mut image).unwrap(),
         2
