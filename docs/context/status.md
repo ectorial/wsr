@@ -430,8 +430,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   test decodes the staged image independently for an aligned and an unaligned base: the base unchanged as a prefix,
   then those entries in order, `init` matching `GUEST_INIT_UBUNTU_SHA256` (red against a stub that staged only the
   scripts, green after; padding before validation fails the refusal test, December 28, 2026). That unit
-  test stages no real cached image. `wsr run` has called it since #243 (December 28); its guest behavior is shown only
-  by the opt-in boot tests below. Ubuntu support is not claimed.
+  test stages no real cached image. `wsr run` has called it since #243 (December 28). The opt-in boot tests and
+  recorded CLI runs below provide guest evidence. Ubuntu support is not claimed.
 - [ ] The VM helper takes the guest's memory as a final `MIB` argument and refuses anything but 256 or 1024
   before configuring a VM (WSR-27, D-038). `run_helper` passes 256; `run_ubuntu_helper`, which
   `wsr run` uses since December 28, passes 1024. Unit tests check both values through a stand-in and, through the signed helper, eleven MIB

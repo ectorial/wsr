@@ -12,7 +12,7 @@ do not establish working subsystems. See [architecture](../docs/context/architec
 
 | Crate | Current contents |
 | --- | --- |
-| [wsr](wsr/src/lib.rs) | Thin executable, static inspection handler, seven placeholder paths, and executable contract tests |
+| [wsr](wsr/src/lib.rs) | Thin executable, handlers for `inspect`, `run`, `list`, `status` and the `verify-*` commands, seven placeholder paths (`init`, `daemon`, `cache`, `hook`), and executable contract tests |
 | [wsr-bench](wsr-bench/src/lib.rs) | benchmark placeholder; no measured results |
 | [wsr-cache](wsr-cache/src/lib.rs) | content-store placeholder |
 | [wsr-cli](wsr-cli/src/lib.rs) | Typed clap argument definitions and parser contract tests |
