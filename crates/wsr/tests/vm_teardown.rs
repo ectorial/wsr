@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 const SERVICE: &str = "com.apple.Virtualization.VirtualMachine";
-const NOTICE: &str = "warning: wsr run: execution is experimental and isolation is unproven; run only trusted workflows. The guest is WSR's Ubuntu Base 24.04.5 on a pinned kernel, not GitHub's runner image.";
+const NOTICE: &str = "warning: wsr run: execution is experimental and isolation is unproven; run only trusted workflows. The guest is WSR's Ubuntu Base 24.04.5 on a pinned kernel, not GitHub's runner image. It has no checkout, network or GitHub variables, and only Ubuntu Base's commands.";
 static VM: Mutex<()> = Mutex::new(());
 
 struct Process {

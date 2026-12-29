@@ -34,7 +34,7 @@ fn run_file_with_env(file: &Path, env: &[(&str, &str)]) -> (Option<i32>, String,
     let (notice, rest) = stderr.split_once('\n').unwrap();
     assert_eq!(
         notice,
-        "warning: wsr run: execution is experimental and isolation is unproven; run only trusted workflows. The guest is WSR's Ubuntu Base 24.04.5 on a pinned kernel, not GitHub's runner image."
+        "warning: wsr run: execution is experimental and isolation is unproven; run only trusted workflows. The guest is WSR's Ubuntu Base 24.04.5 on a pinned kernel, not GitHub's runner image. It has no checkout, network or GitHub variables, and only Ubuntu Base's commands."
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
     (output.status.code(), stdout, rest.to_owned())
