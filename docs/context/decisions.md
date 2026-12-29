@@ -1027,8 +1027,9 @@ the deadline returns none, not even step 1's, and a signal or overflow in step 2
 passes only with evidence, surviving its outcome, that its workload started; without it, or on 126, 127 or a setup
 failure, the result is inconclusive and fails until diagnosed. PID 1's `init started` shows only a boot. The kernel
 log goes to `/dev/hvc0` (`vm.swift:66`). The helper writes it in `finish` (`vm.swift:104-116`), which a deadline
-kill can bypass, and `HelperOutcome` does not return it. Whether the pinned kernel logs an out-of-memory kill is
-untested: slice 1 chooses and verifies the mechanism.
+kill can bypass, and `HelperOutcome` does not return it. Slice 1 uses, for perl, the kernel's `Out of memory: Killed
+process N (perl) ... UID:1001` line, which `vm_boot` reads from `console.log`; for `b`, the overflow itself, as the
+script writes 6 bytes before `b`. Only the first names its workload: another script's overflow would match too.
 
 **Rejected:**
 

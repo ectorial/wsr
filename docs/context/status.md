@@ -482,7 +482,16 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   `/script.2: 1: cannot create /dev/hvc1: Permission denied`. `run_ubuntu` now also requires the helper call to end
   within the deadline plus 10 s. Each passed in 3 runs and 1 run of the whole opt-in suite. Temporary mutations each
   failed: writing to `/tmp` (step 2 exit 0), expecting mode 660, an extra open descriptor 4 and a 100 ms bound. This is
-  no isolation evidence; the exhaustion rows, their evidence of start and the CLI acceptance rows remain.
+  no isolation evidence; the CLI acceptance rows remain.
+  D-036's two exhaustion rows (December 29, 2026, same Mac, opt-in, not run by hosted CI), the same way:
+  `ubuntu_memory_hog_is_killed_by_the_guest_kernel` sees step 2 exit 137 with stdout `start` and stderr `Killed`
+  (dash reporting perl's SIGKILL), and the console log the helper writes holds `Out of memory: Killed process N (perl)
+  ... UID:1001`, in 14 of 14 observed runs of 6.0-6.2 s. `ubuntu_fork_bomb_overflows_its_log` sees the control frame,
+  then the overflow record, in 13 of 13 runs of 1.6-2.2 s; a diagnostic copy keeping only the bomb's stderr showed
+  dash's `/script.2: 1: Cannot fork` lines. No VM service remained after any run. Temporary mutations failed: `perll`
+  (127), a bounded perl loop and `true | true` (exit 0), and `exit 3` for `b`. Without the console check,
+  `sh -c 'kill -9 $$'` passed with identical frames. `head -c 65537 /dev/zero >&2` passes the fork-bomb test: its
+  evidence holds only for its fixed script. Fixed cases on one Mac, not exhaustion in general and not isolation.
   The later entry below covers what the Ubuntu guest then showed; no Ubuntu support or milestone 2 is claimed.
 - [ ] `wsr run FILE --job ID` boots the pinned Ubuntu guest (D-038, December 28, 2026): `ensure_ubuntu_guest` (kernel,
   then Ubuntu image), `append_ubuntu_job` and `run_ubuntu_helper` (1 GiB), with no flag or BusyBox fallback. The
