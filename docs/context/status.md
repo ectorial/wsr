@@ -399,7 +399,7 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   converted, with one inode and link count 3. An opt-in release-build test on one Mac, not run by hosted CI, converted
   the pinned archive in 0.36 s and matched Python's `tarfile` listing for all 3,413 members, 2 hard links and 3,412
   inodes: 101,299,064 bytes, SHA-256 `09434e87…31531561`. That Linux keeps the contents when it links later names
-  comes from reading v6.18 `init/initramfs.c`, not from a boot. Nothing boots Ubuntu, and no milestone is claimed.
+  comes from reading v6.18 `init/initramfs.c`, not from a boot. No milestone is claimed.
 - [x] `wsr-sandbox::ensure_ubuntu_image`, D-038 delivery item (b), downloads the pinned Ubuntu Base 24.04.5 archive
   with system curl, converts it with `ubuntu_image_from_archive` (which only converts a local archive file) and stores
   the image under its derived digest, caching it for later offline calls.
@@ -429,9 +429,9 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   `script.N` as `append_job_scripts` writes them, sharing its refusals, which leave the buffer untouched. A unit
   test decodes the staged image independently for an aligned and an unaligned base: the base unchanged as a prefix,
   then those entries in order, `init` matching `GUEST_INIT_UBUNTU_SHA256` (red against a stub that staged only the
-  scripts, green after; padding before validation fails the refusal test, December 28, 2026). No real cached image
-  was staged in a test. `wsr run` does not call it and nothing boots it, so (c)'s host-side evidence is in place but
-  guest behavior is unproven until (d); Ubuntu support is not claimed.
+  scripts, green after; padding before validation fails the refusal test, December 28, 2026). That unit
+  test stages no real cached image. `wsr run` does not call it; its guest behavior is shown only by the opt-in (d) boot below.
+  Ubuntu support is not claimed.
 - [ ] The VM helper takes the guest's memory as a final `MIB` argument and refuses anything but 256 or 1024
   before configuring a VM (WSR-27, D-038). `run_helper`, which `wsr run` uses, passes 256; `run_ubuntu_helper`
   passes 1024. Unit tests check both values through a stand-in and, through the signed helper, eleven MIB
@@ -442,7 +442,29 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   appends a 101,299,064-byte zero file, the pinned Ubuntu base image's size, to the Alpine job image: with 1 GiB,
   a one-step job returned its exact frame; with 256 MiB, the guest stopped by itself with no frame in 14 of 14
   runs. One instrumented run's console log showed `child failed` from init; the exact cause of the 256 MiB
-  failure was not established. That is a synthetic payload: Ubuntu was not booted and is not claimed.
+  failure was not established. That is a synthetic payload; that test does not boot Ubuntu.
+- [ ] D-038 delivery item (d), first boot of the pinned Ubuntu guest. Opt-in `vm_boot` tests, not run by hosted CI,
+  stage the cached image from `ensure_ubuntu_image` with `append_ubuntu_job` and boot it through `run_ubuntu_helper`.
+  On one Apple M4 Max (36 GiB, macOS 27.3.1, December 28, 2026) all passed on their first run and in each of 7 runs of
+  the whole opt-in suite. `ubuntu_job_runs_as_runner_on_a_root_its_steps_share` decodes two frames, exit 0 each. Step
+  one prints `/etc/os-release`, equal to the archive's 400-byte `/usr/lib/os-release`, and writes a 128 KiB marker to
+  `/tmp`; step two reads its size and contents, `id -un`, `-u` and `-g` give `runner`, 1001 and 1001 as in the
+  `/etc/passwd` entry, `/` is tmpfs, `0:0 755`, and `touch /probe` fails with `Permission denied`.
+  `ubuntu_logs_take_65536_bytes_per_stream_and_refuse_one_more` accepts 65,536 bytes and gets the exact 13-byte
+  overflow record for 65,537, on each stream. `ubuntu_overflow_after_a_step_keeps_that_steps_frame` gets the first
+  frame then that record. After each run the cached image still matches its pin. Temporary mutations each failed: UID
+  1000, marker size 131,071, other marker contents, 65,535 bytes expected, 65,536 in the overflow step, a wrong cache
+  pin, and 256 MiB (`TimedOut` after 60 s). The helper is unchanged, so `vm_helper_config` and `vm_helper_source`
+  still apply. One-off observations from an uncommitted test (debug build): `stat -f /` showed 113,673 4 KiB blocks
+  (465,604,608 bytes) with 87,397 free (357,978,112 bytes) after boot; `/proc` and `/sys` are empty, so `free` fails
+  and `df /` warns that it cannot read the mount table. The staged job image was 101,318,436 bytes in memory (a
+  134,217,728-byte buffer) and in `/tmp`; the test process peaked at 124-128 MB resident (`/usr/bin/time -l`,
+  including the 18.9 MB kernel). Loading the cached image took 0.23 s and the helper call, boot to result, 0.23-0.24
+  s, in 3 runs. The VM's own memory and concurrent jobs were not measured.
+  `orphaned_helper_stops_its_guest_after_seconds` failed intermittently during this work: the helper could inherit the
+  pipe of the test's `ps` listing, which then blocked until the helper exited. PR #240 fixed that in the test.
+  Architecture, Bash defaults, GNU utilities, APT, a glibc program and comparison with GitHub remain open: no Ubuntu
+  support or milestone 2 is claimed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and

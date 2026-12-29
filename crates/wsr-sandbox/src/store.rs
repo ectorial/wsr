@@ -134,7 +134,7 @@ fn ensure_base_image(dir: &Path, transfer: Command) -> anyhow::Result<Vec<u8>> {
 
 /// The Ubuntu Base 24.04.5 image (D-038), fetched with system curl if it is missing.
 /// The archive and the result are checked before publication, and a damaged cached file is refused.
-/// Nothing calls this yet.
+/// Only opt-in tests call this; `wsr run` does not.
 pub fn ensure_ubuntu_image(dir: &Path) -> anyhow::Result<Vec<u8>> {
     ensure_ubuntu_image_with(dir, curl(UBUNTU_URL))
 }
