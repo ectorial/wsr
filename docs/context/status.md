@@ -523,6 +523,15 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   stops there on every host and starts no VM. Two temporary edits to the Ubuntu file made it fail: `timeout-minutes: 6`
   and `uname -a` in place of `uname -m`. The remaining checks within milestone 2 are Bash defaults and APT; milestone 1
   still comes first (D-038). Neither milestone 2 nor Ubuntu support is claimed, and this is not isolation evidence.
+- [x] `wsr run FILE --job ID` escapes step logs on an interactive terminal (D-036 "Terminal output", December 29,
+  2026). Unit tests through `stage_job` and a stand-in helper cover stdout as a terminal with stderr redirected, the
+  reverse, and both redirected byte-identical; a direct test covers ESC, CR, BEL, DEL, U+009B, U+202E, a combining
+  U+0301, an invalid byte and a truncated sequence at the end, and keeps LF, tab, quotes, backslash, `café` and `漢字`.
+  Both failed first on unescaped bytes, then passed; swapping the stream flags and escaping tab each failed a test.
+  On one Mac, real VM runs under a pseudo-terminal (`script`): a temporary build that let `echo` print ESC, BEL and
+  byte FF showed `\u{1b}[31mred\u{7} \xffend`, and the raw bytes when redirected; the Ubuntu example, unmodified, showed
+  the same lines as when redirected. No command accepted today is known to print such characters; redirected output
+  stays untrusted, and this is not isolation evidence.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and

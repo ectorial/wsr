@@ -25,6 +25,10 @@
 - `wsr run FILE --job ID` now writes the 500 KB workflow-size warning, once, before the VM starts, instead of
   after the job. If that warning cannot be written (other than to a closed pipe, for example on a full disk),
   no VM starts and the command exits 1. `wsr inspect` and `wsr run --dry-run` are unchanged.
+- `wsr run FILE --job ID` now escapes step logs written to an interactive terminal: control, format and other
+  unprintable characters appear as Rust's `escape_debug` shows them (ESC as `\u{1b}`) and invalid UTF-8 bytes as
+  `\xHH`; LF and tab pass. Stdout and stderr are decided separately. Redirected output is unchanged and still
+  untrusted. No command accepted today is known to print such characters.
 - `wsr status` now reports `execution: experimental; wsr run FILE --job ID runs one job in a VM` on Apple silicon
   builds that embed the VM helper, and `execution: unavailable; needs an Apple silicon macOS build with the VM helper`
   elsewhere. It used to say `unavailable (not implemented yet)` everywhere.
