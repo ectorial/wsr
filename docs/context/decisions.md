@@ -843,7 +843,7 @@ D-025 requires resolution before execution. For the first launcher, admit only a
 language of literal commands implemented by the pinned guest shell. This narrows D-036
 execution input without changing the literal plan, offline previews or the separate smoke
 harness. It grants no exception to D-019 or D-025 beyond the temporary job boundary above.
-For the Ubuntu guest, the December 29, 2026 amendment below replaces this command list once its delivery merges.
+For the Ubuntu guest, the December 29, 2026 amendment below replaces this command list once its switch merges.
 
 Check every decoded script in the selected job before cache access, acquisition or boot.
 Accept the whole script or refuse the job. Never run a shell to classify input. Start with
@@ -929,7 +929,7 @@ unchanged. The pinned image is the job's declared tool inventory: a command it l
 normally with exit 127, as on a GitHub runner that lacks the tool. For this guest only, this replaces the December
 20 admission amendment and its refinements, and D-025's rule that unresolved tool requirements are refused before
 execution. D-025 still governs everything WSR itself provisions: setup actions, toolchains, packages and downloads.
-It takes effect when the delivery below merges; until then `admitted_script` (`crates/wsr/src/commands/run.rs:168`)
+It takes effect when the switch below merges; until then `admitted_script` (`crates/wsr/src/commands/run.rs:168`)
 stays enforced.
 
 Unchanged: the literal plan and its shape refusals; offline previews; the decoder's `${{` and NUL refusals
@@ -943,31 +943,43 @@ trusted workflows should run until gate 3 passes.
 - The VM has two serial ports and no network, disk or shared-directory device (`crates/wsr-sandbox/helper/vm.swift:98-100`;
   `tests/vm_helper_config.rs` refuses each added kind). Its root is a RAM copy that disappears when the VM stops.
 - Each step runs `/bin/sh -e SCRIPT` (dash) as UID and GID 1001 with no supplementary groups, `no_new_privs`, an
-  environment of only `HOME` and `PATH`, and stdin `/dev/null` (`tools/guest-smoke/init.c:136-144`).
+  environment of only `HOME` and `PATH`, stdin `/dev/null` and no descriptor above 2 (`tools/guest-smoke/init.c:129-144`).
   `ubuntu_proc_works_for_runner_but_refuses_kernel_settings` observes `CapEff` zero and `NoNewPrivs: 1`.
-- One vCPU and 1 GiB (`vm.swift:98-99`); `wsr` kills the helper at the deadline, with the helper's watchdog as
-  backstop; 64 KiB per step stream; at most 256 KiB of console and about 1 MiB of results leave the VM (`vm.swift:62-63`).
+- One vCPU (`vm.swift:98`) and 1 GiB (`crates/wsr-sandbox/src/boot.rs:80-85`); `wsr` kills the helper at the
+  deadline, with the helper's watchdog as backstop; 64 KiB per step stream. The helper keeps at most 256 KiB of
+  console and about 1 MiB of results (`vm.swift:62-63`) and keeps draining, but discarding, anything beyond.
 
-Only results and logs leave the VM, so a failed command leaves nothing outside it to undo. GitHub is the semantic
-target: a tool missing from the image is a compatibility gap that should look like GitHub's, a failed step. A
-refusal based on resolution WSR does not perform shows the user nothing about compatibility.
+Guest state is gone when the VM stops, but guest bytes still reach the host: the helper reads them, `wsr` decodes
+them and step logs reach the user's terminal. All of it is untrusted. A refusal based on resolution WSR does not
+perform shows the user nothing about compatibility.
+
+**Terminal output.** `wsr run` writes step logs unchanged (`run.rs:330-336`). Control sequences in them can hide
+diagnostics or, on some terminals, change the clipboard. Before the list is removed: when stdout or stderr is an
+interactive terminal, that stream passes LF, tab and printable characters of valid UTF-8, shows every other
+character as Rust's `escape_debug` does (ESC as `\u{1b}`) and each invalid byte as `\xHH`. Redirected streams stay
+byte-identical and must be treated as untrusted. Unit tests cover both streams, terminal and redirected.
 
 **Silent wrong answers.** The guest has no `GITHUB_*`, `RUNNER_*` or `CI` variables, no `GITHUB_ENV`, `GITHUB_OUTPUT`,
 `GITHUB_PATH` or `GITHUB_STEP_SUMMARY` file, no workflow commands, no checkout or workspace (steps start in an
 empty `/home/runner`), no network and not GitHub's runner image.
 
-- Refused before boot, naming the job and step without script text: `${{` and NUL, as today, and any script
-  containing the bytes `GITHUB_` or `RUNNER_`, or `$CI` or `${CI` not followed by a letter, digit or underscore.
-  GitHub sets them all ([variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables);
-  `CI` is "Always set to `true`"). In WSR they expand empty, so `[ "$CI" = true ]` or `echo "$GITHUB_SHA"` would
-  succeed with a different answer. A comment or string naming them is refused too: the cost of a byte scan.
-- Detected in output: after the VM stops, check every returned step's stdout and stderr for a line the runner
-  reads as a workflow command: `::` first after leading whitespace (`TryParseV2`), or `##[` anywhere (`TryParse`),
-  in [`ActionCommand.cs`](https://github.com/actions/runner/blob/main/src/Runner.Common/ActionCommand.cs). Print the
-  logs, then exit 1 naming the step, even if every step exited 0. Some commands only change presentation, but
-  `add-mask`, `stop-commands`, `set-env` and `add-path` change what follows, and sorting them is the partial
-  implementation this avoids. The output is what the runner parses, so this finds every printed command however the
-  script built it. Unregistered names are also flagged; whether the runner also parses stderr is unverified.
+- Refused before boot, naming the job and step without script text: `${{` and NUL, as today, and any script of the
+  selected job, checked before cache access, containing `GITHUB_` or `RUNNER_` not preceded by an ASCII letter,
+  digit or underscore, or `$CI`, `${CI` or `${#CI` not followed by one. GitHub
+  defines `CI` and many such names ([variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables));
+  in WSR they expand empty, so `if [ "$CI" = true ]; then ...; fi` or `echo "$GITHUB_SHA"` succeed with a different
+  answer. This refuses some scripts accepted today: a comment or quoted string naming them, the cost of a byte scan.
+- Detected in output: after the VM stops, scan both captured streams of every returned step, conservatively, for a
+  line the runner may read as a workflow command. The runner reads stdout and stderr
+  ([`ScriptHandler.cs`](https://github.com/actions/runner/blob/main/src/Runner.Worker/Handlers/ScriptHandler.cs)),
+  ends lines at CR, LF or CRLF, and trims Unicode whitespace before `::` (`TryParseV2`) or finds `##[` anywhere
+  (`TryParse`, [`ActionCommand.cs`](https://github.com/actions/runner/blob/main/src/Runner.Common/ActionCommand.cs)).
+  So split at CR and LF, include an unterminated last line, decode invalid UTF-8 lossily, and flag a line that
+  starts with `::` after Unicode whitespace or contains `##[`. Print the logs, then exit 1 naming the step, even
+  if every step exited 0; if a step failed, report both. Commands such as `add-mask` and `stop-commands` change
+  what follows, and sorting them is the partial implementation this avoids. It also flags malformed markers,
+  unregistered names, text after `stop-commands` and ordinary text that looks like a marker. Unit tests cover
+  stderr and a job where one step prints a command and a later one fails.
 - Notice only: the experimental notice adds that the guest has no checkout, network or GitHub variables and only
   Ubuntu Base's commands. These usually fail loudly, but not always: `ls` in the empty start directory succeeds, and
   `printenv CI`, `env | grep`, `eval` or a variable name built at run time pass the scan and read nothing. No text
@@ -978,68 +990,76 @@ the step and code, as `run.rs:334` already does for any nonzero code. For 127, W
 often means a command was not found, and the guest has Ubuntu Base's packages, not GitHub's runner image. It does not
 claim the cause: a script can `exit 127`, and a missing interpreter or loader gives 127 too. POSIX sets 127 for a
 command not found ([2.8.2](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_08_02)).
-It is never success, a skip or a refusal. Under `sh -e`, as on GitHub, a missing command in a condition or before
-the last command of a pipeline does not end the step; the result can then differ silently from GitHub's.
+Under `sh -e`, as on GitHub, a missing command in a condition or before the last command of a pipeline does not end
+the step; the result can then differ silently from GitHub's.
 
 **Security.** The list confined a hostile script to a few fixed programs. Now it runs any code as UID 1001:
 
 - The guest kernel's whole system-call surface. A kernel bug gives guest root, which can write `/dev/hvc1` and forge
-  the whole job's results, or reach the two virtio consoles. Escaping to the host still needs a
-  Virtualization.framework flaw. This is why D-021 stays unmet.
+  the whole job's results, or reach the two virtio consoles. Reaching the host then needs a flaw in
+  Virtualization.framework, the helper, the frame decoder or the terminal. The decoder checks lengths, frame count
+  and trailing bytes but does not authenticate frames (`crates/wsr-shell/src/lib.rs:233-302`). D-021 stays unmet.
 - `/proc` and same-UID processes, as the December 28 note records. Any step can now leave processes running
   (`cmd &`) that signal, trace or rewrite later steps, their files and exit codes, and can make a later step report
-  success. The pinned kernel image contains no `ptrace_scope` string, so Yama is probably absent (not checked at run
-  time). The workflow already controls every step, so this adds no authority over the result; it matters once steps
-  run untrusted tools, and D-016 must close it before gate 3.
-- RAM, the tmpfs root, PIDs and the one vCPU. The kernel never OOM-kills PID 1. The expected outcomes are a step
-  killed by a signal, a failed write, PID 1 unable to fork the next step (no results), a panic, after which
-  `panic=-1` (`vm.swift:66`) requests a reboot that should end the VM without results, or the deadline. Each is
-  a failure; none is tested yet.
+  success. The workflow already controls every step, so this adds no authority over the result; it matters once
+  steps run untrusted tools, and D-016 must close it before gate 3.
+- RAM, the tmpfs root, PIDs and the one vCPU. A failed allocation need not fail a script, and a signal in the first
+  step returns no frame, which `wsr` cannot tell from setup failure. Possible outcomes include a step killed by a
+  signal, a failed write, PID 1 unable to fork the next step, a panic (`panic=-1`, `vm.swift:66`, should end the VM
+  without results), log overflow and the deadline. The fixtures below show fixed cases, not exhaustion in general.
 - Forged results. Frames reach `wsr` only through `/dev/hvc1`, which PID 1 opens after the last step
-  (`init.c:274`), length-prefixing each stream, so step output cannot shape a frame. Steps cannot open the port only
-  if devtmpfs makes it root-owned with mode 0600, the kernel default for a TTY without its own mode. That, and the
-  same for `/dev/hvc0` and `/dev/console`, is assumed, not tested. Step output now reaches the terminal unchanged,
-  including control sequences the old `echo` grammar excluded, so log text can imitate anything. The result is
-  `wsr`'s exit status and its final message, printed after all step output because the VM has stopped.
+  (`init.c:261-274`), length-prefixing each stream, so step output cannot shape a frame. Steps cannot open the port
+  only if devtmpfs makes it root-owned with mode 0600 and no privileged descriptor reaches the step, directly or
+  through `/proc/1/fd`; this, and the same for `/dev/hvc0` and `/dev/console`, is not yet tested. Log text can
+  imitate any message. The result is `wsr`'s process exit status; there is no final success message.
 
-Before the list is removed, opt-in VM tests must show the device modes and the exhaustion outcomes in the table below.
-If the port is writable, PID 1 is fixed first, under its pin.
+Before the list is removed, opt-in VM tests must pass the safety rows below. An unexpected outcome is diagnosed
+before any change to PID 1 or its pin.
 
 **Rejected:**
 
-- Growing the list: six refinements in eight days still refuse nearly every real script, and each addition needs
-  review without ever approaching GitHub's semantics.
+- Growing the list: it still refuses nearly every real script, and each addition needs review without ever
+  approaching GitHub's semantics.
 - A shell parser: a large grammar for dash, then Bash, to maintain, and it still cannot resolve `eval`, variables or
   generated commands, so it gives D-025 no guarantee.
 - Running a shell on the host to classify: workflow-controlled input would run outside the VM, against D-035.
 - Waiting for full D-025 provisioning: blocks every real job on an unbuilt package system, while D-025's discovery
   limits admit scripts can never be fully inventoried. The pinned image is already a digest-verified inventory.
 
-**Migration cost:** no plan, cache, image, PID 1 or protocol change unless the device test fails. `PROBES`,
+**Migration cost:** no plan, cache, image, PID 1 or protocol change unless a safety row fails. `PROBES`,
 `admitted_script`, `bare_text`, `quoted_text` and `GUEST_COMMANDS` (`run.rs:156-259`) give way to the variable scan;
-their unit and CLI refusal tests become scan tests or run tests. Users gain scripts; a script naming a GitHub
-variable is still refused, with a new reason. Earlier status entries stay as history.
+their unit tests (`run.rs:1276-1447`) and CLI refusal tests become scan tests or run tests. Users gain scripts; a
+script naming a GitHub variable is still refused, with a new reason. Earlier status entries stay as history.
 
 **Acceptance (planned behavior):** each row is a one-job `ubuntu-24.04-arm` file run through the `wsr` binary on
-Apple silicon, opt-in. "Fails" means exit 1 within the deadline plus 10 s, never success, no helper or VM left.
+Apple silicon, opt-in. "Fails" means exit 1 within the deadline plus 10 s, never success, and an independent check
+that no helper or VM process remains. In the last four (safety) rows, step 1 is a control that prints `ok` and exits
+0, and step 2 is the script; `start` must print wherever step 2's log survives. Any outcome not listed, including
+success, fails the test.
 
 | Script | Required result | GitHub reference |
 | --- | --- | --- |
 | `printf 'b\na\n' \| sort \| head -n 1` | Exit 0, stdout `a` | Yes, byte-identical stdout |
 | `x=wsr; echo "${x}-$((1 + 2))"` | Exit 0, stdout `wsr-3` | Yes |
-| `wsr-missing-command` | Fails naming step 1 and code 127; stderr ends `wsr-missing-command: not found` and has the hint | Yes: code 127 and that ending (dash's line names the script path, which differs) |
+| `wsr-missing-command` | Fails naming step 1 and code 127; the guest's stderr line ends `wsr-missing-command: not found`, followed by the hint | Yes: code 127 and that ending (dash's line names the script path, which differs) |
 | `echo "a=b" >> "$GITHUB_OUTPUT"` | Exit 1 before any VM starts, naming the job, step and `GITHUB_`; no step output | No |
-| `printf '%s%s\n' : ':warning::x'` | Step 1 exits 0 and its log prints, then fails naming step 1 and a workflow command | No |
-| `printf 'WSR\001' > /dev/hvc1`, after `stat -c '%U:%G %a' /dev/hvc0 /dev/hvc1 /dev/console` | Prints `root:root 600` three times, then fails naming step 1 and code 2; stderr has `Permission denied`; one frame only | No |
-| `perl -e 'push @a, "x" x 1e6 while 1'` | Fails: a nonzero code, a signal or no results | No |
-| `b() { b \| b; }; b` | Fails: a nonzero code, a signal, no results or the deadline | No |
+| `printf '%s%s\n' : ':warning::x' >&2`, then step 2 `exit 3` | Both logs print; fails naming step 1's workflow command and step 2's code 3 | No |
+| `ls /proc/self/fd; stat -c '%U:%G %a' /dev/hvc0 /dev/hvc1 /dev/console; ls /proc/1/fd` | Lists 0-3 (3 is `ls`'s own), prints `root:root 600` three times, then fails naming step 2; `Permission denied` | No |
+| `printf 'WSR\001' > /dev/hvc1` | Fails naming step 2 and code 2 (dash's, to verify in the guest); `Permission denied`; two frames | No |
+| `echo start; perl -e 'push @a, "x" x 1e6 while 1'` | Fails: a nonzero code, a signal, no results or the deadline | No |
+| `echo start; b() { b \| b; }; b` | Fails: a nonzero code, a signal, no results, log overflow or the deadline | No |
 
-**Delivery:** PRs of about 100-200 changed lines, safety tests first, each claiming no milestone.
+**Delivery:** PRs of about 100-200 changed lines, each passing CI alone and claiming no milestone; adjacent slices
+may merge where that stays within the limit.
 
-1. Opt-in `vm_boot` tests through `run_ubuntu` for the device, forge, memory and fork rows; a PID 1 fix if one fails.
-2. The workflow-command check, the 127 hint and the notice text in `stage_job`, with stand-in tests seen red first.
-3. The variable scan replacing the command list, CLI refusal tests, offline-preview parity and the table's VM rows.
-4. GitHub reference runs for the marked rows, recorded in [reference runs](../../tests/reference-runs.md).
+1. Opt-in safety tests through `run_ubuntu` for the four safety rows.
+2. Safe terminal rendering, with unit tests for both streams.
+3. The workflow-command check, the 127 hint and the notice text in `stage_job`, with stand-in tests seen red first.
+4. The variable scan and its tests, run while the command list is still enforced.
+5. Migration of the existing admission unit and CLI tests to scan or run tests.
+6. The switch, after 1-3: remove the list and update `docs/cli/README.md` and `README.md`. A separate acceptance
+   sweep for the remaining rows if it does not fit.
+7. GitHub reference runs for the marked rows, recorded in [reference runs](../../tests/reference-runs.md).
 
 This covers `shell: sh` only. Ubuntu milestone 2 still needs Bash defaults, a separate shape change for GitHub's
 `bash -e {0}` and `bash --noprofile --norc -eo pipefail {0}` with its own tests, and APT. These scripts can query
