@@ -606,7 +606,7 @@ fn ubuntu_fork_bomb_overflows_its_log() {
     let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
     // D-036's process row, step 2 exactly. The overflow is the evidence that `b` ran: the step writes
     // 6 bytes before it, and an overflow needs over 65,536 in one stream. A diagnostic copy that kept
-    // only the bomb's stderr saw dash's `/script.2: 1: Cannot fork` lines, one per failed fork.
+    // only the bomb's stderr saw dash's `/script.2: 1: Cannot fork` lines.
     let step = "echo start; b() { b | b; }; b\n";
     let mut bytes = b"WSR\x01\x00\x00\x00\x00\x03\x00\x00\x00\x00ok\n".to_vec();
     bytes.extend(OVERFLOW);
