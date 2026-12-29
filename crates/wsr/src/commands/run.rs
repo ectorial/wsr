@@ -1282,6 +1282,35 @@ fn guest_smoke_builtin_jobs_are_admitted() {
     assert!(admitted("unresolved").is_err());
 }
 
+// An edit to a shipped VM example must not make `wsr run` refuse it, so the same files stay comparable with GitHub.
+#[test]
+fn shipped_vm_examples_are_admitted() {
+    let examples: [(&str, &[u8], usize); 3] = [
+        (
+            "example-vm-pass.yml",
+            include_bytes!("../../../../.github/workflows/example-vm-pass.yml"),
+            2,
+        ),
+        (
+            "example-vm-ubuntu.yml",
+            include_bytes!("../../../../.github/workflows/example-vm-ubuntu.yml"),
+            2,
+        ),
+        (
+            "example-vm-fail.yml",
+            include_bytes!("../../../../.github/workflows/example-vm-fail.yml"),
+            3,
+        ),
+    ];
+    for (name, workflow, steps) in examples {
+        let admitted = admitted_scripts(wsr_gha::literal_plan_arm64(workflow).unwrap(), "steps");
+        match admitted {
+            Ok(scripts) => assert_eq!(scripts.len(), steps, "{name}"),
+            Err(error) => panic!("{name} is refused: {error}"),
+        }
+    }
+}
+
 #[test]
 fn guest_command_refusal_names_the_first_bad_step_without_its_text() {
     let workflow = include_bytes!("../../../../tools/guest-smoke/workflow.yml");

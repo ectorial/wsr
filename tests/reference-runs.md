@@ -84,3 +84,24 @@ revision on one Apple silicon Mac (macOS 27.3.1).
 No mismatch was found in these fields; the expected differences listed for December 23 apply. The full
 `vm_examples` suite passed (6 tests). This is one job of `echo` and `exit` commands, not general GitHub
 compatibility or isolation evidence.
+
+## GitHub and `wsr run` comparison, Ubuntu example — December 29, 2026
+
+`example-vm-ubuntu.yml` at revision `412f706eb5a8890cfad19b4d3553e9fb314c0337` (PR #244; blob
+`1611bf5135e56e521d19c6330af62862f1364c6b`, unchanged on both sides) ran the same way as above. WSR was a debug build of that
+revision on one Apple silicon Mac (macOS 27.3.1).
+
+| | [example-vm-ubuntu.yml](../.github/workflows/example-vm-ubuntu.yml) |
+| --- | --- |
+| GitHub run | [Success](https://github.com/ectorial/wsr/actions/runs/52486188854): image `ubuntu-24.04-arm` version 20261213.212.1, shell `/usr/bin/sh -e`; both steps succeeded |
+| Job result | GitHub: success. WSR: exit 0, stderr only the experimental notice |
+| Step output | Identical, byte for byte, after removing GitHub's timestamps and its command/shell header group: 24 lines, 758 bytes |
+
+The output includes the whole of `/etc/os-release` (Ubuntu 24.04.5 LTS), `aarch64`, UID `1001`, `runner`,
+`ls (GNU coreutils) 9.4` with its licence text, and `glibc 2.39`. The 11 `vm_examples` tests passed.
+
+This shows the same results for six read-only lines. It does not show that the full runner image matches, nor the
+kernel, installed packages, environment, timing, Bash defaults, APT or isolation.
+
+The offline unit test `shipped_vm_examples_are_admitted` fails if an edit to a shipped `example-vm-*.yml` file makes
+`wsr run` refuse it, so those files stay comparable. It starts no VM.
