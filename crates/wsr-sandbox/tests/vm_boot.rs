@@ -5,6 +5,7 @@
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
 use std::collections::BTreeMap;
+use std::io::{Read, Seek};
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -52,14 +53,21 @@ fn stage_padded(scripts: &[&str], pad: usize) -> BootFiles {
 
 /// CPU seconds of each running Virtualization.framework VM service, by process ID.
 fn services() -> BTreeMap<u32, f64> {
-    let ps = Command::new("/bin/ps")
+    // A file, not a pipe: macOS has no `pipe2`, so a helper that another thread spawns before Rust marks
+    // a new pipe close-on-exec inherits its write end, and reading the listing then waits for the helper.
+    let mut file = tempfile::tempfile().unwrap();
+    let status = Command::new("/bin/ps")
         .args(["-Aww", "-o", "pid=,time=,comm="])
-        .output()
+        .stdout(file.try_clone().unwrap())
+        .status()
         .unwrap();
+    let mut list = String::new();
+    file.rewind().unwrap();
+    file.read_to_string(&mut list).unwrap();
     // Otherwise a failed listing would look like a stopped VM.
-    assert!(ps.status.success() && !ps.stdout.is_empty(), "{ps:?}");
+    assert!(status.success() && !list.is_empty(), "{status}: {list:?}");
     let mut found = BTreeMap::new();
-    for line in String::from_utf8(ps.stdout).unwrap().lines() {
+    for line in list.lines() {
         // The executable path, the last field, may contain spaces.
         let Some((pid, rest)) = line.trim_start().split_once(' ') else {
             continue;
