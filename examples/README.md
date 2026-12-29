@@ -3,7 +3,8 @@
 Canonical example workflows live in `.github/workflows/` and have **only** a
 `workflow_dispatch` trigger. They are intended to run manually on GitHub and,
 once GHA-to-IR translation and execution are implemented, through WSR using the
-same files. No copied local-only workflow or catalog registration is required.
+same files. The `example-vm-*` files already run through `wsr run`; the others do not
+yet. No copied local-only workflow or catalog registration is required.
 
 | Workflow | Behavior | Current local reference |
 | --- | --- | --- |

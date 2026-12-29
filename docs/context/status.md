@@ -497,10 +497,12 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   GitHub's run of the same file (image `ubuntu-24.04-arm` version 20261213.212.1) succeeded and its step output was
   byte-identical to WSR's: 24 lines, 758 bytes
   ([comparison](../../tests/reference-runs.md#github-and-wsr-run-comparison-ubuntu-example--december-29-2026)).
-  That covers these six lines only, not the full runner image, kernel, packages, environment or timing. The unit test
-  `shipped_vm_examples_are_admitted` fails if an edit makes `wsr run` refuse a shipped VM example; changing a line of
-  the Ubuntu file to `uname -a` made it fail. Remaining for milestone 2: Bash defaults and APT. Neither milestone 2
-  nor Ubuntu support is claimed, and this is not isolation evidence.
+  That covers these six lines only, not the full runner image, kernel, packages, environment or timing. The offline test
+  `shipped_vm_examples_pass_wsr_run_validation` runs the `wsr` binary on every shipped `example-vm-*.yml` file and
+  fails if it refuses one before the host checks (macOS on Apple silicon, the signed helper, an absolute `HOME`); it
+  stops there on every host and starts no VM. Two temporary edits to the Ubuntu file made it fail: `timeout-minutes: 6`
+  and `uname -a` in place of `uname -m`. The remaining checks within milestone 2 are Bash defaults and APT; milestone 1
+  still comes first (D-038). Neither milestone 2 nor Ubuntu support is claimed, and this is not isolation evidence.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and
@@ -641,7 +643,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   installed and networking off, so a row says what ran, not that it passed under them. `met` covers only the row's
   result; `partial` means some of it has evidence at the required layer; `open` means only lower layers do. A stand-in is a host `/bin/sh` in place of the helper: no VM boots. Since December 28 `wsr run` boots the Ubuntu
   guest, and every `vm_examples` and `vm_teardown` test cited below passed on it that day; the times in rows, the
-  GitHub comparisons, `vm_boot` tests at the `run_helper` layer and the guest smoke are from the BusyBox guest.
+  December 23 and 27 GitHub pass/fail comparisons, `vm_boot` tests at the `run_helper` layer and the guest smoke are
+  from the BusyBox guest.
 
   | Row | State | Evidence | Missing |
   | --- | --- | --- | --- |

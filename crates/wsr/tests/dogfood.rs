@@ -238,3 +238,40 @@ fn dogfood_examples_inspect_with_expected_output_and_execute_nothing() {
         assert_eq!(fs::read(example(name)).unwrap(), source, "{name}");
     }
 }
+
+// `wsr run FILE --job steps` validates the whole file (inspection, `needs`, the 5-minute limit, the
+// step and script limits, the command allowlist) before it checks the host, the helper or HOME. With
+// a relative HOME it then stops on one of the errors below, before any cache access, download or VM.
+// Seeing one of them therefore means the file was accepted; a refused file gives a different message.
+#[test]
+fn shipped_vm_examples_pass_wsr_run_validation() {
+    let names: Vec<_> = example_names(&workflows())
+        .into_iter()
+        .filter(|name| name.starts_with("example-vm-"))
+        .collect();
+    assert!(!names.is_empty());
+    let apple_silicon = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    for name in names {
+        let directory = tempfile::tempdir().unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
+            .args(["run"])
+            .arg(example(&name))
+            .args(["--job", "steps"])
+            .current_dir(directory.path())
+            .env("HOME", "relative-home")
+            .output()
+            .expect("run wsr");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = stderr.trim_end().strip_prefix("error: ").unwrap_or("");
+        let host_error = if apple_silicon {
+            stderr.starts_with("wsr run: this build has no signed VM helper; ")
+                || stderr == "wsr run: guest setup requires an absolute HOME"
+        } else {
+            stderr == "wsr run: guest setup requires macOS on Apple silicon"
+        };
+        assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
+        assert!(output.stdout.is_empty(), "{name}: {output:?}");
+        assert!(host_error, "{name} was refused or failed early: {stderr}");
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0, "{name}");
+    }
+}

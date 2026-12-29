@@ -103,5 +103,6 @@ The output includes the whole of `/etc/os-release` (Ubuntu 24.04.5 LTS), `aarch6
 This shows the same results for six read-only lines. It does not show that the full runner image matches, nor the
 kernel, installed packages, environment, timing, Bash defaults, APT or isolation.
 
-The offline unit test `shipped_vm_examples_are_admitted` fails if an edit to a shipped `example-vm-*.yml` file makes
-`wsr run` refuse it, so those files stay comparable. It starts no VM.
+The offline test `shipped_vm_examples_pass_wsr_run_validation` runs the `wsr` binary on each shipped `example-vm-*.yml`
+file and fails if `wsr run` refuses it before the host checks, so those files stay comparable. It starts no VM.
+Changing the Ubuntu file to `timeout-minutes: 6`, or to `uname -a` in place of `uname -m`, made it fail.
