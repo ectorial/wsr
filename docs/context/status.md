@@ -473,8 +473,7 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   `/proc/sysrq-trigger`. It passed alone and in 2 runs of the whole opt-in suite; dropping `MS_NODEV` or adding
   `MS_RDONLY` each made it fail. `/sys` stays empty. Same-UID processes, including leftovers of earlier steps, can
   still inspect and affect each other through `/proc`: this is not isolation evidence.
-  Architecture, Bash defaults, GNU utilities, APT, a glibc program and comparison with GitHub remain open: no Ubuntu
-  support or milestone 2 is claimed.
+  The later entry below covers what the Ubuntu guest then showed; no Ubuntu support or milestone 2 is claimed.
 - [ ] `wsr run FILE --job ID` boots the pinned Ubuntu guest (D-038, December 28, 2026): `ensure_ubuntu_guest` (kernel,
   then Ubuntu image), `append_ubuntu_job` and `run_ubuntu_helper` (1 GiB), with no flag or BusyBox fallback. The
   admitted commands are unchanged. On one Apple M4 Max, opt-in and not run by hosted CI, all 10 `vm_examples` and 5
@@ -484,9 +483,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   a shell that does not export `SHLVL` ran both steps, not that the rest of the root is Ubuntu Base. Mutations
   failed: `run_helper` (256 MiB) timed out after 300 s, and `ensure_guest` gave no results and Alpine errors.
   Debug build, `example-vm-pass.yml`: 8.2 s for the first run including the download, 0.50-0.55 s for five warm
-  runs (BusyBox 0.26-0.28 s); `hang` exited at 300.561 s and `timeout` at 60.368 s. Milestone 2 still needs the
-  architecture, Bash defaults, GNU utilities, APT, a glibc program and the GitHub comparison; neither milestone 1
-  nor 2 is claimed, nor Ubuntu support.
+  runs (BusyBox 0.26-0.28 s); `hang` exited at 300.561 s and `timeout` at 60.368 s. The next entry
+  records what milestone 2 still needs; neither milestone 1 nor 2 is claimed, nor Ubuntu support.
 - [ ] `wsr run` accepts six read-only lines (D-036, December 28, 2026) and `example-vm-ubuntu.yml` uses all of them.
   One Apple M4 Max, opt-in, not run by hosted CI. `vm_examples::ubuntu_example_shows_the_pinned_guest` runs the file
   through the `wsr` binary: exit 0, empty stderr after the notice, and stdout holding `PRETTY_NAME="Ubuntu 24.04.5
@@ -495,9 +493,16 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   and a swapped `id -un` each failed the unit tests; the swap also failed the VM test. In a temporary guest probe
   (removed), `cat` mapped `libc.so.6` and `ld-linux-aarch64.so.1` and `ldd /usr/bin/ls` listed `libc.so.6`; the
   pinned archive's `ls` and `getconf` are ELF "dynamically linked" with interpreter `/lib/ld-linux-aarch64.so.1`
-  (`file`, on bytes from the digest-matching archive, nothing run on the host). **The GitHub half has not been run:**
-  the file must be on `main` before it can be dispatched. Remaining for milestone 2: that comparison, Bash defaults
-  and APT. Neither milestone 2 nor Ubuntu support is claimed, and this is not isolation evidence.
+  (`file`, on bytes from the digest-matching archive, nothing run on the host). On December 29, 2026,
+  GitHub's run of the same file (image `ubuntu-24.04-arm` version 20261213.212.1) succeeded and its step output was
+  byte-identical to WSR's: 24 lines, 758 bytes
+  ([comparison](../../tests/reference-runs.md#github-and-wsr-run-comparison-ubuntu-example--december-29-2026)).
+  That covers these six lines only, not the full runner image, kernel, packages, environment or timing. The offline test
+  `shipped_vm_examples_pass_wsr_run_validation` runs the `wsr` binary on every shipped `example-vm-*.yml` file and
+  fails if it refuses one before the host checks (macOS on Apple silicon, the signed helper, an absolute `HOME`); it
+  stops there on every host and starts no VM. Two temporary edits to the Ubuntu file made it fail: `timeout-minutes: 6`
+  and `uname -a` in place of `uname -m`. The remaining checks within milestone 2 are Bash defaults and APT; milestone 1
+  still comes first (D-038). Neither milestone 2 nor Ubuntu support is claimed, and this is not isolation evidence.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and
@@ -638,7 +643,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   installed and networking off, so a row says what ran, not that it passed under them. `met` covers only the row's
   result; `partial` means some of it has evidence at the required layer; `open` means only lower layers do. A stand-in is a host `/bin/sh` in place of the helper: no VM boots. Since December 28 `wsr run` boots the Ubuntu
   guest, and every `vm_examples` and `vm_teardown` test cited below passed on it that day; the times in rows, the
-  GitHub comparisons, `vm_boot` tests at the `run_helper` layer and the guest smoke are from the BusyBox guest.
+  December 23 and 27 GitHub pass/fail comparisons, `vm_boot` tests at the `run_helper` layer and the guest smoke are
+  from the BusyBox guest.
 
   | Row | State | Evidence | Missing |
   | --- | --- | --- | --- |

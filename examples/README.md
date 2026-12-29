@@ -3,7 +3,8 @@
 Canonical example workflows live in `.github/workflows/` and have **only** a
 `workflow_dispatch` trigger. They are intended to run manually on GitHub and,
 once GHA-to-IR translation and execution are implemented, through WSR using the
-same files. No copied local-only workflow or catalog registration is required.
+same files. The `example-vm-*` files already run through `wsr run`; the others do not
+yet. No copied local-only workflow or catalog registration is required.
 
 | Workflow | Behavior | Current local reference |
 | --- | --- | --- |
@@ -14,8 +15,10 @@ same files. No copied local-only workflow or catalog registration is required.
 | [example-vm-fail.yml](../.github/workflows/example-vm-fail.yml) | The second of three shell steps exits 29, so the third must not run | Same as above |
 
 The VM examples take no inputs and use only what `wsr run FILE --job steps` supports, so the same
-unchanged files run on GitHub and in WSR. See
-[the comparison](../tests/reference-runs.md#github-and-wsr-run-comparison--december-23-2026).
+unchanged files run on GitHub and in WSR. See the comparisons for
+[pass and fail](../tests/reference-runs.md#github-and-wsr-run-comparison--december-23-2026),
+[fail with exit 29](../tests/reference-runs.md#github-and-wsr-run-comparison-exit-29--december-27-2026) and
+[Ubuntu](../tests/reference-runs.md#github-and-wsr-run-comparison-ubuntu-example--december-29-2026).
 
 The first two accept `mode=pass` or `mode=fail`. A native fail-mode run must conclude failed
 because of the controlled workload error, not setup problems. The shell failure
