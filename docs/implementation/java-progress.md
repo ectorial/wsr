@@ -22,7 +22,8 @@ walkthrough requests Temurin 21 / verify and requires separately matching eviden
 
 On November 5, 2026 this checkpoint recorded an owner stop on smoke-test implementation. The owner lifted that
 hold on December 12, 2026: Java E2E is resumed under [D-035](../context/decisions.md) as an execution milestone.
-Before implementing, reconcile the worker prompt with the current architecture and settle the next bounded behavior.
+Before implementing, reconcile the external worker prompt with live owner instructions and the current
+architecture, verify the required orchestrator model, and settle the next bounded behavior.
 
 Before running workloads, verify existing fixture/artifact identities and qualify the chosen
 reference path. Do not select another project or repeat completed source
