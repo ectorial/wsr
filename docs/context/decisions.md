@@ -1011,8 +1011,8 @@ the step; the result can then differ silently from GitHub's.
 - Forged results. Frames reach `wsr` only through `/dev/hvc1`, which PID 1 opens after the last step
   (`init.c:261-274`), length-prefixing each stream, so step output cannot shape a frame. Steps cannot open the port
   only if devtmpfs makes it root-owned with mode 0600 and no privileged descriptor reaches the step, directly or
-  through `/proc/1/fd`; this, and the same for `/dev/hvc0` and `/dev/console`, is not yet tested. Log text can
-  imitate any message. The result is `wsr`'s process exit status; there is no final success message.
+  through `/proc/1/fd`; this, and the same for `/dev/hvc0` and `/dev/console`, holds in two opt-in `vm_boot` tests.
+  Log text can imitate any message. The result is `wsr`'s process exit status; there is no final success message.
 
 **Safety qualification, before the switch.** Today's admission refuses the four safety rows below, so opt-in tests
 run their scripts through `run_ubuntu` (`crates/wsr-sandbox/tests/vm_boot.rs:410`), below the CLI. Each asserts the

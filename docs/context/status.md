@@ -473,6 +473,16 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   `/proc/sysrq-trigger`. It passed alone and in 2 runs of the whole opt-in suite; dropping `MS_NODEV` or adding
   `MS_RDONLY` each made it fail. `/sys` stays empty. Same-UID processes, including leftovers of earlier steps, can
   still inspect and affect each other through `/proc`: this is not isolation evidence.
+  D-036's two device-access safety rows (December 29, 2026, same Mac, opt-in, not run by hosted CI), below the CLI
+  through `run_ubuntu`, each after a control step that prints `ok`:
+  `ubuntu_step_sees_no_privileged_descriptor_and_root_only_consoles` sees descriptors 0-3 only (3 is `ls`'s own),
+  `root:root 600` for `/dev/hvc0`, `/dev/hvc1` and `/dev/console`, then exit 2 with
+  `ls: cannot open directory '/proc/1/fd': Permission denied`. `ubuntu_step_cannot_write_a_frame_to_the_result_port`
+  runs `printf 'WSR\001' > /dev/hvc1`: exactly two frames, step 2 exit 2, empty stdout and stderr
+  `/script.2: 1: cannot create /dev/hvc1: Permission denied`. `run_ubuntu` now also requires the helper call to end
+  within the deadline plus 10 s. Each passed in 3 runs and 1 run of the whole opt-in suite. Temporary mutations each
+  failed: writing to `/tmp` (step 2 exit 0), expecting mode 660, an extra open descriptor 4 and a 100 ms bound. This is
+  no isolation evidence; the exhaustion rows, their evidence of start and the CLI acceptance rows remain.
   The later entry below covers what the Ubuntu guest then showed; no Ubuntu support or milestone 2 is claimed.
 - [ ] `wsr run FILE --job ID` boots the pinned Ubuntu guest (D-038, December 28, 2026): `ensure_ubuntu_guest` (kernel,
   then Ubuntu image), `append_ubuntu_job` and `run_ubuntu_helper` (1 GiB), with no flag or BusyBox fallback. The
