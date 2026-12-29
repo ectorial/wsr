@@ -41,8 +41,9 @@ Concrete runtime, WASI version, and initial host interfaces remain open.
 ## System execution
 
 Existing tools use a separately isolated Linux backend. First targets are Linux jobs from macOS
-and Linux machines; macOS needs a VM-backed Linux environment. Whether Linux also requires a VM
-outer boundary is still a proposal. No unrestricted host execution is an automatic fallback.
+and Linux machines; macOS needs a VM-backed Linux environment. [D-035](../context/decisions.md#d-035--from-inspection-to-local-execution)
+requires a VM boundary on developer hosts, so container-only isolation does not qualify. The concrete
+Linux-host backend remains open. No unrestricted host execution is an automatic fallback.
 
 Filesystem views, network access, processes/descendants, credentials, host/daemon access, resources,
 and cleanup require enforceable contracts. Job supervision preserves explicitly shared state while

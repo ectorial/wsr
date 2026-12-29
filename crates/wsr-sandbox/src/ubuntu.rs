@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::io::Read;
 
 /// Converts a gzip-compressed tar archive, such as Ubuntu Base 24.04.5's ARM64 root (D-038), into
-/// one uncompressed cpio `newc` archive, to which [`crate::append_job_scripts`] can append a job.
+/// one uncompressed cpio `newc` archive, to which [`crate::append_ubuntu_job`] can append a job.
 ///
 /// The image holds a root-owned `.` directory with mode 0755, every member in archive order, then a
 /// padded `TRAILER!!!`. Names lose a leading `./` and, for directories, a trailing `/`. Members keep

@@ -523,7 +523,7 @@ bundling, lifecycle and command-protocol lowering, canonical requirements/extens
 component artifact mapping, system/container substrate, and precise state/failure semantics.
 A selected runtime family does not settle its backend or prove compatibility.
 
-**Pre-alpha status:** all execution paths remain unimplemented. These documents may change by commit;
+**Pre-alpha status:** GHA JavaScript action and Bun execution remain unimplemented; `wsr run FILE --job ID` runs a restricted literal shell job (D-036). These documents may change by commit;
 they do not freeze APIs or serialized contracts. Record subsequent decisions here and update the
 provider contract and evidence together. See [GHA validation](../provider/gha/validation.md).
 
@@ -1040,8 +1040,8 @@ unchanged in each. (a) to (c) claim no milestone; any Ubuntu boot needs (c). (d)
 evidence and follows milestone 1, whose D-036 Refusals row in [status](status.md) is still partial.
 
 **December 28 exception to that order:** (d)'s opt-in tests may merge first. That row still lacks a run of the
-`wsr` binary that downloads a wrong-sized or altered archive: the binary has no URL override for injecting such
-a response. Library tests cover the refusal. Waiting would only delay finding boot problems, and `wsr run`
+`wsr` binary that downloads a wrong-sized or altered archive: the current binary provides no URL or trust override
+for injecting such a response. Library tests cover the refusal. Waiting would only delay finding boot problems, and `wsr run`
 does not change. (d) claims no milestone. Before `wsr run` uses Ubuntu, complete that row or record here why
 its evidence is enough.
 
@@ -1052,8 +1052,8 @@ from the same `ensure_kernel` and `ensure_ubuntu_image` code, differing only in 
 functions with their real pins against short, long and altered replies, and each stores nothing. `run.rs` maps
 any error from that call to `guest setup failed` before a job is built or staged. Real-binary runs with a failed
 download and with a damaged cached file, kernel or Ubuntu image, show exit 1, empty stdout and no VM on that same
-path. Unshown: the binary receiving such a reply. That needs a URL or trust override in the product, which would
-weaken what is tested, so none is added. The Refusals row in [status](status.md) stays partial.
+path. Unshown: the binary receiving such a reply; the current binary provides no URL or trust override for injecting
+one. The Refusals row in [status](status.md) stays partial.
 
 - **(a) Conversion.** Synthetic tests refuse absolute or `..` member names, other pax keys, device nodes
   and hard links to unsafe or absent names; symlink targets stay verbatim and are never followed on the
@@ -1086,7 +1086,7 @@ mounts an ordinary read-write procfs on `/proc` with `nosuid`, `nodev` and `noex
 machine. If the mount fails, setup fails and no frame is sent. The BusyBox guest is unchanged. **Why:** `free`,
 `df`, many other tools and the JVM read `/proc`, often their own `/proc/self` files. Kernel settings stay
 protected because steps run as UID 1001 without capabilities and with `no_new_privs`, and the system-wide
-settings and trigger files belong to root. Rejected: leaving `/proc` empty, which breaks those tools; a
+settings checked belong to root. The pinned kernel has no `/proc/sysrq-trigger`. Rejected: leaving `/proc` empty, which breaks those tools; a
 read-only `/proc`, which departs from Ubuntu and would only also block per-process controls, such as a step
 raising its own `oom_score_adj`; and `hidepid=2`, which hides other UIDs' processes, here PID 1 and kernel
 threads, while every step shares one UID. **Tradeoff:** steps can write those per-process controls, and processes

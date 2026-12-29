@@ -227,8 +227,9 @@ After validation, WSR uses system curl to fetch missing Kata (38,348,343 bytes) 
 (29,936,675 bytes) archives and verifies the archives and derived files. It stores the kernel (18,883,072 bytes)
 and the Ubuntu image (101,299,064 bytes) under
 `~/Library/Application Support/wsr/guest`. A retry reuses verified files offline and refuses damaged files.
-WSR appends its Ubuntu PID 1 and only the selected job's scripts in step order to the verified image, which stays out of the persistent cache
-and is staged with the kernel and VM helper in a private temporary directory; cleanup is best effort. Before booting it in a
+The verified base image stays in the persistent cache. WSR appends its Ubuntu PID 1 and only the selected job's scripts in step order
+to it; that assembled job image is never cached and is staged with the kernel and VM helper in a private temporary directory;
+cleanup is best effort. Before booting it in a
 disposable 1 GiB VM, WSR warns on stderr that execution is experimental, isolation is unproven and the guest is WSR's Ubuntu
 Base 24.04.5 on a pinned kernel, not GitHub's runner image. If the workflow file exceeds GitHub's 500 KB limit, the size warning described
 for `inspect` follows it, once, before the VM starts. If either warning cannot be written (other than to a closed

@@ -42,17 +42,17 @@ flowchart LR
 | [Template migration](development/template-migration.md) | Tooling provenance and recovery rules |
 | [Crates](../crates/README.md) | Source inventory, maintenance dispositions and publication constraints |
 
-## Historical records and paused work
+## Historical records and worker contracts
 
-Completed records are grouped in the [archive](archive/README.md); paused worker contracts and
+Completed records are grouped in the [archive](archive/README.md); worker contracts and
 checkpoints remain under [implementation](implementation/README.md) for saved external prompts.
-They are not active specifications or permission to execute historical next-action commands.
+Historical next-action commands in them are not permission to execute.
 
 | Record | Status and authority |
 | --- | --- |
 | [CLI skeleton plan](archive/cli-skeleton.md) | Completed implementation record; the [CLI guide](cli/README.md) owns current behavior. |
 | [Design refactor record](archive/design-docs-refactor.md) | Historical audit and completed documentation separation; current contracts live in the ownership map above. |
-| [Java worker](implementation/java-e2e.md) | Paused worker contract; explicit resumption is required before implementation. |
+| [Java worker](implementation/java-e2e.md) | Worker contract, resumed December 12, 2026 under D-035; recheck its fixture evidence before executing the Java milestone. |
 | [Java progress](implementation/java-progress.md) | Dated preparation evidence; its current checkpoint supersedes historical next actions. Machine-local artifacts are not clean-clone inputs. |
 
 ## Walkthroughs and proposals

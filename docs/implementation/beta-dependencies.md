@@ -1,8 +1,8 @@
 # Proposed first-beta feature dependencies
 
 This is a delivery map derived from the [roadmap](../context/roadmap.md), not a new
-architecture decision or permission to implement every node. Only workflow inspection is
-currently authorized for the autonomous worker. The owner requested this map on November 6,
+architecture decision or permission to implement every node. Execution work is authorized
+under D-035 and D-036, beyond workflow inspection. The owner requested this map on November 6,
 2026 so future schedules can select prerequisites rather than accumulate unrelated work.
 Beta membership below is proposed; accepted decisions remain in
 [decisions](../context/decisions.md). No beta release date or compatibility guarantee is implied.

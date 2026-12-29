@@ -170,8 +170,9 @@ jobs:
     .unwrap();
     // Set on the child only. Exact stdout shows the guest has no trace of it. Each step's text is
     // the Ubuntu PID 1's fixed HOME and PATH, its working directory, and no SHLVL, which dash does
-    // not export. The BusyBox guest printed `PATH='/bin'`, `PWD='/'` and `SHLVL='1'`. This shows
-    // which PID 1 and shell ran both steps, not that the rest of the root is Ubuntu Base.
+    // not export. The BusyBox guest printed `PATH='/bin'`, `PWD='/'` and `SHLVL='1'`. This is
+    // consistent with the Ubuntu PID 1 and shell; another with identical exports would also pass.
+    // It does not show that the rest of the root is Ubuntu Base.
     let marker = [("WSR_BOUNDARY_MARKER_4f1c9e", "host-secret-7d2b83")];
     let env = "export HOME='/home/runner'\n\
         export PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'\n\

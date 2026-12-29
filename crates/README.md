@@ -6,13 +6,13 @@ flowchart LR
     D --> T[Future behavior and tests]
 ```
 
-These are existing crates, not approved boundaries for the redesign. Five library entry files
-contain Rust declarations; the other eleven contain documentation only. Dependencies in manifests
+These are existing crates, not approved boundaries for the redesign. Seven library entry files
+contain Rust declarations; the other nine contain documentation only. Dependencies in manifests
 do not establish working subsystems. See [architecture](../docs/context/architecture.md) and [decisions](../docs/context/decisions.md).
 
 | Crate | Current contents |
 | --- | --- |
-| [wsr](wsr/src/lib.rs) | Thin executable, static inspection handler, seven stub handlers, and executable contract tests |
+| [wsr](wsr/src/lib.rs) | Thin executable, static inspection handler, seven placeholder paths, and executable contract tests |
 | [wsr-bench](wsr-bench/src/lib.rs) | benchmark placeholder; no measured results |
 | [wsr-cache](wsr-cache/src/lib.rs) | content-store placeholder |
 | [wsr-cli](wsr-cli/src/lib.rs) | Typed clap argument definitions and parser contract tests |

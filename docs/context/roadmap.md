@@ -61,6 +61,8 @@ policy and the explicitly authorized broad-access exception within its eventual 
 
 **Gate:** adversarial probes and timeout/cancellation cleanup pass; unavailable enforcement blocks
 execution; workflow edits cannot grant permissions to themselves. Native macOS/Windows jobs are rejected.
+A backend offering only container isolation must be refused on developer machines (D-035); test this
+before the gate passes. No backend selection exists in the code yet.
 
 ## 4. Deliver useful local CI
 

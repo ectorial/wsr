@@ -230,7 +230,8 @@ not required, and a failing action is not retried under Node or broader permissi
 provisioning, and optional executable bundling remain open; see the [GHA design](../provider/gha/README.md).
 
 Linux jobs run from macOS and Linux machines first. VM-backed Linux execution is needed on macOS;
-the Linux outer boundary and concrete runtime are open. An explicit broad-access compatibility
+[D-035](../context/decisions.md#d-035--from-inspection-to-local-execution) requires a VM boundary on developer
+hosts, so container-only isolation does not qualify; the concrete Linux-host backend and runtime are open. An explicit broad-access compatibility
 profile is accepted, with scope/syntax still unsettled. It never activates automatically.
 
 The supervisor maintains explicit shared job state; step-specific isolation does not erase declared
