@@ -1,7 +1,9 @@
 //! Opt-in boots of the pinned guest through [`BootFiles::run_helper`] (WSR-04), ARM64 macOS only.
 //! They need the files `tools/guest-smoke/run.sh prepare` caches; run them with
 //! `cargo test -p wsr-sandbox --test vm_boot -- --ignored`. They assume no other VM starts meanwhile:
-//! one would make the "exactly one new VM service" checks fail.
+//! one would make the "exactly one new VM service" checks fail. The `ubuntu_` tests boot the pinned
+//! Ubuntu guest (D-038 (d)) through [`BootFiles::run_ubuntu_helper`]; [`wsr_sandbox::ensure_ubuntu_image`]
+//! downloads its archive into the same cache once if the image is missing.
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
 use std::collections::BTreeMap;
@@ -13,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
-use wsr_sandbox::{BootFiles, HelperOutcome, KERNEL_SHA256};
+use wsr_sandbox::{BootFiles, HelperOutcome, KERNEL_SHA256, UBUNTU_IMAGE_SHA256};
 
 /// One VM at a time, so each test can tell its own VM service from the other's.
 static VM: Mutex<()> = Mutex::new(());
@@ -401,4 +403,112 @@ fn an_initramfs_the_size_of_ubuntus_runs_with_1_gib_but_not_256_mib() {
         let outcome = HelperOutcome::Stopped(expected.to_vec());
         assert_eq!(run.outcome, outcome, "after {:?}", run.elapsed);
     }
+}
+
+/// Boots an Ubuntu job of `scripts` through `run_ubuntu_helper` with a 60 s deadline, checks that its VM
+/// service exits and that the cached base image still matches its pin, and returns the outcome.
+fn run_ubuntu(scripts: &[&str]) -> HelperOutcome {
+    let cache = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/guest-smoke/cache");
+    let kernel = cache.join("kata-4.4.0-vmlinux-6.18.62-211");
+    let kernel =
+        wsr_sandbox::read_pinned_file(&kernel, KERNEL_SHA256, 18_883_072).unwrap_or_else(|error| {
+            panic!("guest kernel: {error}; run tools/guest-smoke/run.sh prepare")
+        });
+    let mut image = wsr_sandbox::ensure_ubuntu_image(&cache).unwrap();
+    wsr_sandbox::append_ubuntu_job(&mut image, scripts).unwrap();
+    let helper = wsr_sandbox::vm_helper().expect("no signed VM helper in this build");
+    let files = BootFiles::stage(&kernel, &image, helper).unwrap();
+    let (steps, deadline) = (
+        NonZeroUsize::new(scripts.len()).unwrap(),
+        Duration::from_secs(60),
+    );
+    let run = watch(deadline, || {
+        files.run_ubuntu_helper(steps, deadline).unwrap()
+    });
+    sole_service_exits(&run);
+    let cached = cache.join(format!("sha256-{UBUNTU_IMAGE_SHA256}"));
+    wsr_sandbox::read_pinned_file(&cached, UBUNTU_IMAGE_SHA256, 101_299_064)
+        .expect("the cached Ubuntu image no longer matches its pin");
+    run.outcome
+}
+
+/// Decodes a stream of whole WSR v1 frames into each step's exit code, stdout and stderr.
+fn frames(outcome: HelperOutcome) -> Vec<(u8, String, String)> {
+    let HelperOutcome::Stopped(bytes) = outcome else {
+        panic!("job failed: {outcome:?}");
+    };
+    let (mut at, mut decoded) = (0, Vec::new());
+    while at < bytes.len() {
+        assert!(
+            bytes[at..].starts_with(b"WSR\x01") && bytes.len() >= at + 13,
+            "{bytes:?}"
+        );
+        let len = |i: usize| u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
+        let (out, err) = (len(at + 5), len(at + 9));
+        let log =
+            |from: usize, n: usize| String::from_utf8(bytes[from..from + n].to_vec()).unwrap();
+        decoded.push((bytes[at + 4], log(at + 13, out), log(at + 13 + out, err)));
+        at += 13 + out + err;
+    }
+    decoded
+}
+
+/// `tools/guest-smoke/init.c`'s overflow record: no code, `LOG_MAX + 1` stdout bytes, no stderr.
+const OVERFLOW: &[u8] = b"WSR\x01\x00\x00\x01\x00\x01\x00\x00\x00\x00";
+
+#[test]
+#[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
+fn ubuntu_job_runs_as_runner_on_a_root_its_steps_share() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    // `/tmp` is 1777 in the archive and on the root: PID 1 mounts only `/dev`. `yes` makes "wsr\n" 32,768 times.
+    let one = "cat /etc/os-release\nyes wsr | head -c 131072 > /tmp/marker\n";
+    let two = "wc -c < /tmp/marker\nyes wsr | head -c 131072 | cmp - /tmp/marker\nid -un\nid -u\nid -g\n\
+        grep '^runner:' /etc/passwd\nstat -f -c %T /\nstat -c '%u:%g %a' /\nif touch /probe; then exit 9; fi\n";
+    // `tar -xzOf ubuntu-base-24.04.5-base-arm64.tar.gz ./usr/lib/os-release`; `/etc/os-release` links to it.
+    let os_release = "PRETTY_NAME=\"Ubuntu 24.04.5 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\n\
+        VERSION=\"24.04.5 LTS (Noble Numbat)\"\nVERSION_CODENAME=noble\nID=ubuntu\nID_LIKE=debian\n\
+        HOME_URL=\"https://www.ubuntu.com/\"\nSUPPORT_URL=\"https://help.ubuntu.com/\"\n\
+        BUG_REPORT_URL=\"https://bugs.launchpad.net/ubuntu/\"\n\
+        PRIVACY_POLICY_URL=\"https://www.ubuntu.com/legal/terms-and-policies/privacy-policy\"\n\
+        UBUNTU_CODENAME=noble\nLOGO=ubuntu-logo\n";
+    assert_eq!(os_release.len(), 400);
+    // UID, GID and the passwd entry are the ones `init.c` adds.
+    let checks =
+        "131072\nrunner\n1001\n1001\nrunner:x:1001:1001::/home/runner:/bin/bash\ntmpfs\n0:0 755\n";
+    let refused = "touch: cannot touch '/probe': Permission denied\n";
+    let expected = [(0, os_release, ""), (0, checks, refused)];
+    let expected = expected.map(|(code, out, err)| (code, out.to_string(), err.to_string()));
+    assert_eq!(frames(run_ubuntu(&[one, two])), expected);
+}
+
+#[test]
+#[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
+fn ubuntu_logs_take_65536_bytes_per_stream_and_refuse_one_more() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    let log = "x".repeat(65_536);
+    for (redirect, stdout, stderr) in [("", log.as_str(), ""), (" >&2", "", log.as_str())] {
+        let fill = |n: usize| format!("head -c {n} /dev/zero | tr '\\0' x{redirect}\n");
+        let expected = vec![(0, stdout.to_string(), stderr.to_string())];
+        assert_eq!(
+            frames(run_ubuntu(&[&fill(65_536)])),
+            expected,
+            "{redirect:?}"
+        );
+        let over = run_ubuntu(&[&fill(65_537)]);
+        assert_eq!(
+            over,
+            HelperOutcome::Stopped(OVERFLOW.to_vec()),
+            "{redirect:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
+fn ubuntu_overflow_after_a_step_keeps_that_steps_frame() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    let outcome = run_ubuntu(&["echo one\n", "head -c 65537 /dev/zero >&2\n"]);
+    let mut bytes = b"WSR\x01\x00\x00\x00\x00\x04\x00\x00\x00\x00one\n".to_vec();
+    bytes.extend(OVERFLOW);
+    assert_eq!(outcome, HelperOutcome::Stopped(bytes));
 }

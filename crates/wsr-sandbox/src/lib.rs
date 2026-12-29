@@ -79,8 +79,8 @@ pub const GUEST_INIT_UBUNTU_SHA256: &str =
 
 /// The Ubuntu guest's prebuilt PID 1 (D-038), a stripped static ARM64 Linux executable with the
 /// same notices as [`guest_init`]. Unlike it, the job runs on a writable root as `runner`, UID and
-/// GID 1001, and only the stdout and stderr logs are limited. Nothing boots it yet, so its guest
-/// behavior is untested. This only returns bytes; a caller that reads the file from elsewhere must
+/// GID 1001, and only the stdout and stderr logs are limited. Only the opt-in `tests/vm_boot.rs`
+/// boots it. This only returns bytes; a caller that reads the file from elsewhere must
 /// check [`GUEST_INIT_UBUNTU_SHA256`] itself.
 pub fn guest_init_ubuntu() -> &'static [u8] {
     include_bytes!("../guest/init-ubuntu-aarch64")
@@ -184,8 +184,7 @@ pub fn append_job_scripts(
 /// The scripts and refusals are the same, and nothing is written for a refused job.
 ///
 /// The base must be an Ubuntu image from [`ensure_ubuntu_image`], which has no `init`; this does not
-/// check that. It only builds bytes: nothing calls it from `wsr run` yet, nothing is booted, and the
-/// guest's behavior is untested.
+/// check that. It only builds bytes; nothing calls it from `wsr run` yet.
 pub fn append_ubuntu_job(
     initramfs: &mut Vec<u8>,
     scripts: &[impl AsRef<str>],

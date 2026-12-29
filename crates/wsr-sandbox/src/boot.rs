@@ -76,7 +76,7 @@ impl BootFiles {
 
     /// [`Self::run_helper`] with a 1 GiB guest, sized for the 101,299,064-byte Ubuntu base image plus
     /// the startup program and scripts appended to it (D-038; the size is provisional). Nothing calls it from `wsr run` yet. The opt-in
-    /// `tests/vm_boot.rs` boots only an Alpine image padded to that size through it; Ubuntu is untested.
+    /// `tests/vm_boot.rs` boots an Alpine image padded to that size and the pinned Ubuntu guest through it.
     pub fn run_ubuntu_helper(
         &self,
         steps: NonZeroUsize,

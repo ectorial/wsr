@@ -108,8 +108,8 @@ an unreadable kernel or initramfs before configuring a VM. `wsr run` calls it wi
 otherwise 5 minutes. It passes the helper a watchdog of that deadline rounded up to whole seconds plus 5 s, a
 backstop if `wsr` dies; the helper refuses a missing value or one outside 1 to 305 before configuring a VM.
 The last argument is the guest's memory in MiB, and the helper refuses anything but 256 or 1024 the same way.
-`run_helper` passes 256. `run_ubuntu_helper` passes 1024 for the planned Ubuntu guest (D-038, provisional);
-`wsr run` does not call it.
+`run_helper` passes 256. `run_ubuntu_helper` passes 1024 for the Ubuntu guest (D-038, provisional);
+`wsr run` does not call it, and only the opt-in `ubuntu_` tests below boot Ubuntu.
 The opt-in `crates/wsr-sandbox/tests/vm_boot.rs` (`cargo test -p wsr-sandbox --test vm_boot -- --ignored`,
 after `run.sh prepare`) boots the pinned guest through `run_helper`. On one Apple M4 Max (December 22, 2026)
 a two-step job returned its exact frames. For a deadline kill, the test observed the VM service, which launchd
