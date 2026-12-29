@@ -62,8 +62,8 @@ Build coverage incrementally:
    meaningful outcomes with native GitHub runs. Qualify isolation separately.
 
 Stage 3 has started: the opt-in `cargo test -p wsr --test vm_examples -- --ignored` runs
-`example-vm-pass.yml` and `example-vm-fail.yml` through `wsr run` in the real VM on Apple silicon.
-It is not part of hosted CI. [Reference runs](reference-runs.md) compares both with GitHub.
+`example-vm-pass.yml`, `example-vm-ubuntu.yml` and `example-vm-fail.yml` through `wsr run` in the real VM on Apple silicon.
+It is not part of hosted CI. [Reference runs](reference-runs.md) compares the pass and fail files with GitHub.
 Everything else in stages 2 and 3 is not implemented yet. Do not invent a translator API,
 stable CLI invocation or expected IR schema here. Settle the narrow behavior when
 implementing its test, following [the TDD contract](../docs/testing/strategy.md#11-tdd-and-agent-implementation-contract).

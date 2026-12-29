@@ -153,6 +153,16 @@ fn write_timeouts(out: &mut String, job: &JobSummary) -> std::fmt::Result {
     rows.iter().try_for_each(|row| writeln!(out, "  {row}"))
 }
 
+// Read-only probes of the pinned Ubuntu guest, matched whole; D-036's December 28 refinement.
+const PROBES: [&str; 6] = [
+    "cat /etc/os-release",
+    "uname -m",
+    "id -u",
+    "id -un",
+    "ls --version",
+    "getconf GNU_LIBC_VERSION",
+];
+
 // D-036 admits complete literal lines only. Never normalize the staged bytes.
 // A whole-line comment is not a command; the guest shell discards it to the end of its line.
 fn admitted_script(script: &str) -> bool {
@@ -172,7 +182,9 @@ fn admitted_script(script: &str) -> bool {
             return false;
         }
         seen = true;
-        if matches!(line, "true" | "false" | "export -p" | "while :; do :; done") {
+        if matches!(line, "true" | "false" | "export -p" | "while :; do :; done")
+            || PROBES.contains(&line)
+        {
             continue;
         }
         if let Some(code) = line.strip_prefix("exit ") {
@@ -230,7 +242,7 @@ fn quoted_text(text: &str) -> bool {
         && !inner.windows(3).any(|w| w == b"##[")
 }
 
-const GUEST_COMMANDS: &str = "true, false, exit N, export -p, sleep N or echo TEXT";
+const GUEST_COMMANDS: &str = "true, false, exit N, export -p, sleep N, echo TEXT, cat /etc/os-release, uname -m, id -u, id -un, ls --version or getconf GNU_LIBC_VERSION";
 
 fn admitted_scripts(mut plan: wsr_gha::LiteralPlan, id: &str) -> anyhow::Result<Vec<String>> {
     let scripts = plan
@@ -1278,7 +1290,7 @@ fn guest_command_refusal_names_the_first_bad_step_without_its_text() {
         .to_string();
     assert_eq!(
         error,
-        "wsr run: job 'passing' step 1 uses an unsupported guest command; expected true, false, exit N, export -p, sleep N or echo TEXT"
+        "wsr run: job 'passing' step 1 uses an unsupported guest command; expected true, false, exit N, export -p, sleep N, echo TEXT, cat /etc/os-release, uname -m, id -u, id -un, ls --version or getconf GNU_LIBC_VERSION"
     );
 }
 
@@ -1297,6 +1309,13 @@ fn guest_command_boundaries() {
         "sleep 0",
         "sleep 300",
         " \tsleep 1 \t\necho after",
+        "cat /etc/os-release",
+        "uname -m",
+        "id -u",
+        "id -un",
+        "ls --version",
+        "getconf GNU_LIBC_VERSION",
+        " \tuname -m \t\nid -u\n\n# note\nls --version",
         "\t echo 1_a.-  b >&2 \t\n\ntrue\n",
         "echo 'x'",
         "echo \"=== Build: 50% (a/b) [x], 'ok'! ===\"",
@@ -1356,6 +1375,19 @@ fn guest_command_boundaries() {
         "sleep 1 >&2",
         "sleep 1 #x",
         "sleep 1; id",
+        "cat /etc/passwd",
+        "cat  /etc/os-release",
+        "cat /etc/os-release /etc/passwd",
+        "uname",
+        "uname -a",
+        "id",
+        "id -u root",
+        "ls",
+        "ls --version; id",
+        "uname -m # x",
+        "uname -m >&2",
+        "/bin/uname -m",
+        "getconf -a",
         ":",
         "exit 256",
         "echo",

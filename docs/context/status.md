@@ -487,6 +487,17 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   runs (BusyBox 0.26-0.28 s); `hang` exited at 300.561 s and `timeout` at 60.368 s. Milestone 2 still needs the
   architecture, Bash defaults, GNU utilities, APT, a glibc program and the GitHub comparison; neither milestone 1
   nor 2 is claimed, nor Ubuntu support.
+- [ ] `wsr run` accepts six read-only lines (D-036, December 28, 2026) and `example-vm-ubuntu.yml` uses all of them.
+  One Apple M4 Max, opt-in, not run by hosted CI. `vm_examples::ubuntu_example_shows_the_pinned_guest` runs the file
+  through the `wsr` binary: exit 0, empty stderr after the notice, and stdout holding `PRETTY_NAME="Ubuntu 24.04.5
+  LTS"`, `VERSION_ID="24.04"`, `aarch64`, UID `1001`, `runner`, `ls (GNU coreutils) 9.4` and `glibc 2.39`. It was
+  red because the commands were refused, then green; the whole `vm_examples` suite passed (11 tests). A prefix match
+  and a swapped `id -un` each failed the unit tests; the swap also failed the VM test. In a temporary guest probe
+  (removed), `cat` mapped `libc.so.6` and `ld-linux-aarch64.so.1` and `ldd /usr/bin/ls` listed `libc.so.6`; the
+  pinned archive's `ls` and `getconf` are ELF "dynamically linked" with interpreter `/lib/ld-linux-aarch64.so.1`
+  (`file`, on bytes from the digest-matching archive, nothing run on the host). **The GitHub half has not been run:**
+  the file must be on `main` before it can be dispatched. Remaining for milestone 2: that comparison, Bash defaults
+  and APT. Neither milestone 2 nor Ubuntu support is claimed, and this is not isolation evidence.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and
@@ -564,7 +575,7 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   covers NUL, a single-quoted expression that admission alone accepts, an unselected job and the mixed case, each with an
   admission-refused step so no fixture reaches the guest. Only the NUL case was observed red (the test stops at its
   first failure); all pass green. Not isolation evidence. The selected job's message ends `; expected true, false,
-  exit N, export -p, sleep N or echo TEXT`; another job's ends `, which is not supported in any job of the file`, since it may use other
+  exit N, export -p, sleep N, echo TEXT, cat /etc/os-release, uname -m, id -u, id -un, ls --version or getconf GNU_LIBC_VERSION`; another job's ends `, which is not supported in any job of the file`, since it may use other
   literal commands. The test pins each ending with the trailing newline. Observed red for each ending, then green.
 - [x] The VM helper no longer stops every job after 20 s (WSR-16, D-036). `run_helper` passes it a watchdog of the deadline
   rounded up to whole seconds plus 5 s, a backstop if `wsr` dies, and refuses deadlines over 300 s; the helper refuses a

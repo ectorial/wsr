@@ -5,12 +5,14 @@
 - `wsr run FILE --job ID` now runs the job in WSR's guest built from Ubuntu Base 24.04.5, instead of BusyBox,
   in a 1 GiB VM. It is not GitHub's runner image. The next run downloads about 30 MB, reusing a cached
   kernel, and caches a 101 MB image; later runs work offline.
-  The accepted commands are unchanged; `export -p` now lists `HOME`, `PATH` and `PWD=/home/runner`.
+  `export -p` now lists `HOME`, `PATH` and `PWD=/home/runner`.
 - `wsr run FILE --job ID` now accepts a step line `sleep N`, with N from 0 through 300 seconds.
+- `wsr run FILE --job ID` now also accepts these exact step lines: `cat /etc/os-release`, `uname -m`, `id -u`,
+  `id -un`, `ls --version` and `getconf GNU_LIBC_VERSION`. Other commands are still refused.
 - `wsr run FILE --job ID` now names the job and the step number when a step uses an unsupported command,
   without echoing the script. It also names the job and step of a `run` script that contains
   `${{` or a NUL byte, in any job of the file, and says which; it used to get the whole-file message. For the selected
-  job it adds `; expected true, false, exit N, export -p, sleep N or echo TEXT`; for another job, `in any job of the file`.
+  job it adds `; expected true, false, exit N, export -p, sleep N, echo TEXT, cat /etc/os-release, uname -m, id -u, id -un, ls --version or getconf GNU_LIBC_VERSION`; for another job, `in any job of the file`.
   When the workflow file is otherwise outside the supported shape, it now
   describes that shape and says the rule covers the whole file and refuses permissions other than `{}`, instead of
   blaming the steps and runner. Nothing else changes.

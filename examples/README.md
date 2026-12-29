@@ -10,6 +10,7 @@ same files. No copied local-only workflow or catalog registration is required.
 | [example-shell.yml](../.github/workflows/example-shell.yml) | One shell step with controlled pass/failure; no checkout or setup actions | `cargo test -p wsr-gha --test workflow_examples --locked` |
 | [example-python.yml](../.github/workflows/example-python.yml) | Checkout, Python setup, and a controlled unittest pass/failure | `cargo test -p wsr --test corpus --locked`; [Python guide](python-basic/README.md) |
 | [example-vm-pass.yml](../.github/workflows/example-vm-pass.yml) | Two shell steps that pass, on `ubuntu-24.04-arm` | `cargo test -p wsr --test vm_examples -- --ignored` (Apple silicon; boots a real VM) |
+| [example-vm-ubuntu.yml](../.github/workflows/example-vm-ubuntu.yml) | Two shell steps that print the guest's OS release, CPU, user, GNU `ls` version and glibc version | Same as above |
 | [example-vm-fail.yml](../.github/workflows/example-vm-fail.yml) | The second of three shell steps exits 29, so the third must not run | Same as above |
 
 The VM examples take no inputs and use only what `wsr run FILE --job steps` supports, so the same
