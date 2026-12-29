@@ -541,6 +541,14 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   jobs in real VMs: `::warning::x` on stderr before a step exiting 3, `##[group]b` with every step exiting 0, and a
   missing command. Each printed its logs and exited 1 with the expected messages. The 11 `vm_examples` tests passed
   on the normal build. No command accepted today is known to print such a line, and this is not isolation evidence.
+- [x] `wsr run FILE --job ID` refuses a selected job whose scripts name `GITHUB_`, `RUNNER_` or `$CI`, `${CI`, `${#CI`
+  (D-036 "Silent wrong answers", delivery step 4, December 29, 2026), before cache access and while the command list
+  is still enforced, and starts the exit 127 hint on its own line. Unit tests cover the scan directly (14 matches, 12
+  near misses, a comment, first match in byte order) and `admitted_scripts` (step 2 named though step 1 is
+  unsupported; an unselected job's variable ignored). A CLI test shows the message, no script text and no `Library`
+  directory for each name. Before the change, three unit tests and the CLI test failed on the missing message or
+  newline; the workflow-command-from-a-failing-second-step case already passed. The 11 `vm_examples` tests still
+  passed on one Mac. The scan does not find `printenv CI` or a name built at run time. Not isolation evidence.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and

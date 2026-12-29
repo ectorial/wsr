@@ -222,6 +222,12 @@ passes inspection but is still outside the supported shape, the error states tha
 other than `{}` are refused, and does not say which part broke it.
 WSR counts the selected job's decoded script text, and 1 MiB (1,048,576 bytes) in total is the most it accepts;
 a block scalar's trailing LF counts.
+Before the command check, and before cache access, WSR scans every script of the selected job as plain bytes. It refuses
+`GITHUB_` or `RUNNER_` not preceded by an ASCII letter, digit or underscore, and `$CI`, `${CI` or `${#CI` not followed by
+one. The error names the job, the 1-based step and `GITHUB_`, `RUNNER_` or `CI`, and says the guest does not set it, never
+the script. It covers all steps first, so a later step's variable is reported even if an earlier step is unsupported.
+Comments and quoted text count. It does not find `printenv CI`, `env | grep` or a name built at run time. Other jobs
+and previews are not scanned.
 
 After validation, WSR uses system curl to fetch missing Kata (38,348,343 bytes) and Ubuntu Base 24.04.5
 (29,936,675 bytes) archives and verifies the archives and derived files. It stores the kernel (18,883,072 bytes)
@@ -241,7 +247,7 @@ passes LF, tab and printable characters of valid UTF-8, shows every other charac
 (ESC as `\u{1b}`, CR as `\r`, and also combining marks such as U+0301 and format characters such as U+202E) and each
 invalid byte as `\xHH`. This applies to step output only. WSR's own messages, prefixed `warning: wsr run:`
 or `error: wsr run:`, go only to stderr. A failing step stops the job, stderr names the 1-based step and its code, and `wsr` exits 1.
-For code 127, stderr also says that the code often means a command was not found and that the guest has Ubuntu
+For code 127, stderr also says, on its own line, that the code often means a command was not found and that the guest has Ubuntu
 Base's packages, not GitHub's runner image; WSR does not check the cause.
 WSR does not implement GitHub's workflow commands. After printing all returned logs, WSR checks the raw bytes of each
 step's stdout and stderr, after one leading UTF-8 BOM, split at CR and LF and decoded lossily. A line that starts

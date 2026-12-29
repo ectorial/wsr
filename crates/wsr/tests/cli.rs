@@ -723,6 +723,30 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
         &unsupported("a", 2, "a ${{ }} expression"),
         "github.sha",
     );
+    // The scan covers every step before the command list. Step 1 and the tail are unsupported, so a
+    // lost scan stops at the command list, not in the guest, and the message would differ.
+    for (script, name, hidden) in [
+        ("echo \"$GITHUB_SHA\"", "GITHUB_", "GITHUB_SHA"),
+        ("echo $RUNNER_OS", "RUNNER_", "RUNNER_OS"),
+        ("if [ \"$CI\" = true ]; then true; fi", "CI", "$CI"),
+    ] {
+        let reason = format!(
+            "wsr run: job 'a' step 2 names {name}, which the guest does not set; comments and quoted text count too\n"
+        );
+        refuse(
+            workflow(&(step("ls private") + &step(script) + &tail), ""),
+            &reason,
+            hidden,
+        );
+    }
+    // Another job's variable does not veto the selection: `a` reaches the command list.
+    let other =
+        "  b:\n    runs-on: ubuntu-24.04-arm\n    steps:\n".to_owned() + &step("echo $GITHUB_SHA");
+    refuse(
+        workflow(&(step("echo ok") + &tail), "") + &other,
+        command,
+        "GITHUB_",
+    );
     let (arm, both) = (
         "ubuntu-24.04-arm",
         step("echo ok") + &step(expression) + &step(nul),
