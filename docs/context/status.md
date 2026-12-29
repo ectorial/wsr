@@ -555,7 +555,7 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   green. Proves only these lines in this guest, not `wsr run` execution, Ubuntu compatibility or isolation.
 - [x] After assembly, `wsr run` stages the verified kernel and job initramfs via `wsr-sandbox::BootFiles`.
   Unix tests cover exact bytes, private modes, concurrent guards and cleanup on drop and partial failure.
-- [x] On Apple silicon `wsr run FILE --job ID` boots the job via `run_helper` and decodes it with `read_guest_job_results`.
+- [x] On Apple silicon `wsr run FILE --job ID` boots the job via `run_helper` (`run_ubuntu_helper` since #243) and decodes it with `read_guest_job_results`.
   `/bin/sh` stand-in unit tests cover pass, failure, stream separation, both timeouts, both output bounds, helper failures, bad
   results and failing writes (December 22, 2026, one Apple M4 Max: red against the old refusal, then green). Dogfood: an `echo` job
   exited 0; an `exit 29` job showed only started steps' logs and exited 1. The 20 s override was fixed later (WSR-16, below). Not Ubuntu compatibility or isolation evidence.
@@ -606,8 +606,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   further bound. Unit tests use host `true`, `false` and `sleep` as stand-ins: exact codes, a kill within 5 s of a
   100 ms deadline, `ps` no longer listing either child, and an already reaped success with a zero deadline
   returning none (December 21, 2026, one Apple M4 Max: red against a single non-killing poll, then green; red
-  again for the late status, then green; removing the reap is caught). A failed kill is untested. Only
-  `BootFiles::run_helper` calls it; the VM-stop check is under `run_helper` below, and step-versus-job process
+  again for the late status, then green; removing the reap is caught). A failed kill is untested.
+  `BootFiles::run_helper` and `BootFiles::run_ubuntu_helper` both reach it through `run_with_memory`; the VM-stop check is under `run_helper` below, and step-versus-job process
   lifetime (WSR-04) is untested. It is not isolation evidence.
 - [x] `wsr-sandbox::BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT "job N" SECONDS 256` with an empty
   environment under `supervise_helper`. Only exit 0 reads `result.bin`, up to the helper's 1 MiB plus eight headers; a
