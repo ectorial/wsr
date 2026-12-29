@@ -1025,8 +1025,9 @@ scripts are tested after the switch, in the acceptance sweep.
 the deadline returns none, not even step 1's, and a signal or overflow in step 2 replaces its logs. So a stress row
 passes only with evidence, surviving its outcome, that its workload started; without it, or on 126, 127 or a setup
 failure, the result is inconclusive and fails until diagnosed. PID 1's `init started` shows only a boot. The kernel
-log goes to `/dev/hvc0` (`vm.swift:66`), but the helper saves it only on a normal finish and does not return it, and
-whether the pinned kernel logs an out-of-memory kill is untested: slice 1 chooses and verifies the mechanism.
+log goes to `/dev/hvc0` (`vm.swift:66`). The helper writes it in `finish` (`vm.swift:104-116`), which a deadline
+kill can bypass, and `HelperOutcome` does not return it. Whether the pinned kernel logs an out-of-memory kill is
+untested: slice 1 chooses and verifies the mechanism.
 
 **Rejected:**
 
@@ -1067,7 +1068,7 @@ may merge where that stays within the limit.
 3. The workflow-command check, the 127 hint and the notice text in `stage_job`, with stand-in tests seen red first.
 4. The variable scan and its tests, run while the command list is still enforced.
 5. Migration of the existing admission tests to scan or run tests, unit and CLI parts possibly separate, keeping
-   the CLI check that a refused job never reaches guest setup (`crates/wsr/tests/cli.rs:594-626`).
+   the CLI check that a refused job never touches the guest cache (`crates/wsr/tests/cli.rs:654-684`).
 6. The switch, after 1-5: remove the list and update `docs/cli/README.md` and `README.md`.
 7. The CLI acceptance sweep for every row above, safety rows included, unless it fits in 6.
 8. GitHub reference runs for the marked rows, recorded in [reference runs](../../tests/reference-runs.md).
