@@ -429,8 +429,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   `script.N` as `append_job_scripts` writes them, sharing its refusals, which leave the buffer untouched. A unit
   test decodes the staged image independently for an aligned and an unaligned base: the base unchanged as a prefix,
   then those entries in order, `init` matching `GUEST_INIT_UBUNTU_SHA256` (red against a stub that staged only the
-  scripts, green after; padding before validation fails the refusal test, December 28, 2026). No real cached image
-  was staged in a test. `wsr run` does not call it; its guest behavior is shown only by the opt-in (d) boot below.
+  scripts, green after; padding before validation fails the refusal test, December 28, 2026). That unit
+  test stages no real cached image. `wsr run` does not call it; its guest behavior is shown only by the opt-in (d) boot below.
   Ubuntu support is not claimed.
 - [ ] The VM helper takes the guest's memory as a final `MIB` argument and refuses anything but 256 or 1024
   before configuring a VM (WSR-27, D-038). `run_helper`, which `wsr run` uses, passes 256; `run_ubuntu_helper`

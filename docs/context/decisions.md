@@ -1032,6 +1032,11 @@ Base pins keep disappearing, reconsider dated minimal cloud serials, whose listi
 unchanged in each. (a) to (c) claim no milestone; any Ubuntu boot needs (c). (d) is milestone 2
 evidence and follows milestone 1, whose D-036 Refusals row in [status](status.md) is still partial.
 
+**December 28 exception to that order:** (d)'s opt-in tests may merge first. That row still lacks a run of the
+`wsr` binary that downloads a wrong-sized or altered archive, which its fixed URLs prevent; library tests cover
+the refusal. Waiting would only delay finding boot problems, and `wsr run` does not change. (d) claims no
+milestone. Before `wsr run` uses Ubuntu, complete that row or record here why its evidence is enough.
+
 - **(a) Conversion.** Synthetic tests refuse absolute or `..` member names, other pax keys, device nodes
   and hard links to unsafe or absent names; symlink targets stay verbatim and are never followed on the
   host. An opt-in test on the real archive decodes the `newc` independently and matches the tar by path,

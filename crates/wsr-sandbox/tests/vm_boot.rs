@@ -2,8 +2,8 @@
 //! They need the files `tools/guest-smoke/run.sh prepare` caches; run them with
 //! `cargo test -p wsr-sandbox --test vm_boot -- --ignored`. They assume no other VM starts meanwhile:
 //! one would make the "exactly one new VM service" checks fail. The `ubuntu_` tests boot the pinned
-//! Ubuntu guest (D-038 (d)) through [`BootFiles::run_ubuntu_helper`]; [`wsr_sandbox::ensure_ubuntu_image`]
-//! downloads its archive into the same cache once if the image is missing.
+//! Ubuntu guest (D-038 (d)) through [`BootFiles::run_ubuntu_helper`]. If its image is missing from the same
+//! cache, [`wsr_sandbox::ensure_ubuntu_image`] downloads the archive to a temporary file and caches the image.
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
 use std::collections::BTreeMap;
@@ -445,6 +445,7 @@ fn frames(outcome: HelperOutcome) -> Vec<(u8, String, String)> {
         );
         let len = |i: usize| u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
         let (out, err) = (len(at + 5), len(at + 9));
+        assert!(bytes.len() - at - 13 >= out + err, "cut short: {bytes:?}");
         let log =
             |from: usize, n: usize| String::from_utf8(bytes[from..from + n].to_vec()).unwrap();
         decoded.push((bytes[at + 4], log(at + 13, out), log(at + 13 + out, err)));
