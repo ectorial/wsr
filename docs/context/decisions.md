@@ -1068,10 +1068,11 @@ its evidence is enough.
 mounts an ordinary read-write procfs on `/proc` with `nosuid`, `nodev` and `noexec`, as on a normal Ubuntu
 machine. If the mount fails, setup fails and no frame is sent. The BusyBox guest is unchanged. **Why:** `free`,
 `df`, many other tools and the JVM read `/proc`, often their own `/proc/self` files. Kernel settings stay
-protected because steps run as UID 1001 without capabilities and with `no_new_privs`, and the settings and
-trigger files belong to root. Rejected: leaving `/proc` empty, which breaks those tools; a read-only `/proc`,
-which departs from Ubuntu without protecting anything the file owners do not; and `hidepid`, which hides only
-other UIDs' processes, here PID 1 and kernel threads, while every step shares one UID. **Tradeoff:** processes
+protected because steps run as UID 1001 without capabilities and with `no_new_privs`, and the system-wide
+settings and trigger files belong to root. Rejected: leaving `/proc` empty, which breaks those tools; a
+read-only `/proc`, which departs from Ubuntu and would only also block per-process controls, such as a step
+raising its own `oom_score_adj`; and `hidepid=2`, which hides other UIDs' processes, here PID 1 and kernel
+threads, while every step shares one UID. **Tradeoff:** steps can write those per-process controls, and processes
 with the same UID can inspect and affect each other through `/proc`, including processes left over from an
 earlier step. That is within D-036's exception that steps can interfere with each other; it is not an isolation
 claim. `/sys`, `/dev/fd`, `/dev/shm` and `/dev/pts` remain open. Evidence is in [status](status.md).

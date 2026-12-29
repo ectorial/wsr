@@ -519,9 +519,10 @@ fn ubuntu_overflow_after_a_step_keeps_that_steps_frame() {
 #[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
 fn ubuntu_proc_works_for_runner_but_refuses_kernel_settings() {
     let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
-    // A pipeline's status is its last command's; any message an earlier one printed would be in stderr.
+    // `free` runs in a plain assignment, so `sh -e` stops the step if it fails; a pipeline would hide that.
     let step = "grep ' /proc ' /proc/self/mounts\n\
-        free | head -n 1 | tr -s ' '\nfree | sed -n 2p | cut -d ' ' -f 1\ndf --output=target /\n\
+        report=$(free)\necho \"$report\" | head -n 1 | tr -s ' '\n\
+        echo \"$report\" | sed -n 2p | cut -d ' ' -f 1\ndf --output=target /\n\
         grep -E '^(Uid|CapEff|NoNewPrivs):' /proc/self/status\n\
         stat -c '%U:%G %a' /proc/sys/vm/drop_caches /proc/sys/kernel/hostname\n\
         before=$(cat /proc/sys/kernel/hostname)\n\
