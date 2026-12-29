@@ -478,8 +478,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   then Ubuntu image), `append_ubuntu_job` and `run_ubuntu_helper` (1 GiB), with no flag or BusyBox fallback. The
   admitted commands are unchanged. On one Apple M4 Max, opt-in and not run by hosted CI, all 10 `vm_examples` and 5
   `vm_teardown` tests failed first on the BusyBox notice or Alpine name, then passed; `vm_boot` passed unchanged.
-  `guest_environment_does_not_inherit_the_host_marker` now has two `export -p` steps, each printing exactly `HOME`,
-  `PATH` and `PWD` from the Ubuntu PID 1 and no `SHLVL`, which BusyBox ash exported. That output is consistent with the
+  `guest_environment_does_not_inherit_the_host_marker` now has two `export -p` steps, each printing exactly `HOME`
+  and `PATH` as supplied by PID 1 and `PWD='/home/runner'` as exported by the shell, and no `SHLVL`, which BusyBox ash exported. That output is consistent with the
   Ubuntu configuration (PID 1 and a shell that does not export `SHLVL`); it does not rule out another PID 1 or shell
   with identical exports, and does not show the rest of the root is Ubuntu Base. Mutations
   failed: `run_helper` (256 MiB) timed out after 300 s, and `ensure_guest` gave no results and Alpine errors.

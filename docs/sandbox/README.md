@@ -98,8 +98,9 @@ helper (mode 0500): `wsr-sandbox`'s build script compiles `crates/wsr-sandbox/he
 signs it with `vm.entitlements`, so users need no toolchain or manual signing at run time. The smoke
 uses the same files. Without `swiftc`, or unless host and target are both Apple silicon, nothing
 is embedded and `wsr run` refuses setup after admission and host checks, before the guest cache or any download.
-`supervise_helper` bounds the helper's lifetime: a status first seen at or after its deadline is
-reported as none, and a running helper is killed and reaped. A failed kill returns an error instead.
+`supervise_helper` polls for an exit status until the deadline. A status first seen at or after the deadline
+is reported as a timeout. If the helper is still running at the deadline, it tries to kill and reap it. A
+failed kill returns an error and may leave the helper running.
 `BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT "job N" SECONDS 256` with an empty environment
 under that deadline and returns the raw, untrusted `result.bin` only after exit 0. A missing file or one over
 the helper's 1,048,680-byte bound (1 MiB of logs plus eight 13-byte headers) is an error.

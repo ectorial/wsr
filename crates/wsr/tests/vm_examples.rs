@@ -168,8 +168,8 @@ jobs:
 "#,
     )
     .unwrap();
-    // Set on the child only. Exact stdout shows the guest has no trace of it. Each step's text is
-    // the Ubuntu PID 1's fixed HOME and PATH, its working directory, and no SHLVL, which dash does
+    // Set on the child only. Exact stdout shows neither step's exports hold it. Each step's text is
+    // the Ubuntu PID 1's fixed HOME and PATH, the shell's PWD, and no SHLVL, which dash does
     // not export. The BusyBox guest printed `PATH='/bin'`, `PWD='/'` and `SHLVL='1'`. This is
     // consistent with the Ubuntu PID 1 and shell; another with identical exports would also pass.
     // It does not show that the rest of the root is Ubuntu Base.

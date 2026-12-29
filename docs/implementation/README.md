@@ -52,7 +52,7 @@ is historical input and its exhaustion does not pause delivery.
 | [Manual-input iteration](inspection-dispatch-inputs.md) | Authorized manual trigger/input-definition inspection and acceptance gates |
 | [Runner-label iteration](inspection-runner-labels.md) | Authorized literal runner-list slice, acceptance gates and token estimate |
 | [Step identity iteration](inspection-step-identities.md) | Authorized explicit step-ID inspection slice and usage-aware continuity considerations |
-| [Proposed beta dependencies](beta-dependencies.md) | Feature prerequisites and proposed beta gates; only inspection is currently authorized |
+| [Proposed beta dependencies](beta-dependencies.md) | Feature prerequisites and proposed beta gates; execution work is authorized under D-035 and D-036 |
 | [Java E2E contract](java-e2e.md) | Historical authorized scope, prerequisites, bounded TDD loop and acceptance gates |
 | [Java progress](java-progress.md) | Historical hold, pinned source identities, dated preparation evidence and remaining work |
 
