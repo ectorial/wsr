@@ -99,7 +99,7 @@ uses the same files. Without `swiftc`, or unless host and target are both Apple 
 is embedded and `wsr run` refuses setup after admission and host checks, before the guest cache or any download.
 `supervise_helper` will bound the helper's lifetime: a status first seen at or after its deadline is
 reported as none, and a running helper is killed and reaped. A failed kill returns an error instead.
-`BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT job N SECONDS` with an empty environment
+`BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT job N SECONDS 256` with an empty environment
 under that deadline and returns the raw, untrusted `result.bin` only after exit 0. A missing file or one over
 the helper's 1,048,680-byte bound (1 MiB of logs plus eight 13-byte headers) is an error.
 Other exits and timeouts carry no results. An exit first seen at or
@@ -107,6 +107,9 @@ after the deadline is a timeout; reaping after SIGKILL and reading the file have
 an unreadable kernel or initramfs before configuring a VM. `wsr run` calls it with the job's `timeout-minutes`,
 otherwise 5 minutes. It passes the helper a watchdog of that deadline rounded up to whole seconds plus 5 s, a
 backstop if `wsr` dies; the helper refuses a missing value or one outside 1 to 305 before configuring a VM.
+The last argument is the guest's memory in MiB, and the helper refuses anything but 256 or 1024 the same way.
+`run_helper` passes 256. `run_ubuntu_helper` passes 1024 for the planned Ubuntu guest (D-038, provisional);
+`wsr run` does not call it.
 The opt-in `crates/wsr-sandbox/tests/vm_boot.rs` (`cargo test -p wsr-sandbox --test vm_boot -- --ignored`,
 after `run.sh prepare`) boots the pinned guest through `run_helper`. On one Apple M4 Max (December 22, 2026)
 a two-step job returned its exact frames. For a deadline kill, the test observed the VM service, which launchd

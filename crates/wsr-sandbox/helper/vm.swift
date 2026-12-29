@@ -1,13 +1,17 @@
 // Boots the fixed synthetic guest once from an initramfs: no network, shares or disks.
-// Usage: vm KERNEL INITRAMFS OUT_DIR MODE SECONDS. Exit 0 stopped, 124 watchdog, 3 output bound, 1 error.
+// Usage: vm KERNEL INITRAMFS OUT_DIR MODE SECONDS MIB. Exit 0 stopped, 124 watchdog, 3 output bound, 1 error.
 // The watchdog stops the guest after SECONDS (1 to 305), a backstop for when `wsr` dies.
+// MIB is the guest's memory: 256 for the Alpine guest or 1024 for the planned Ubuntu one (D-038).
 import Foundation
 import Virtualization
 let args = CommandLine.arguments
 func fail(_ message: String) -> Never { fputs("vm: \(message)\n", stderr); exit(1) }
-guard args.count == 6 else { fail("usage: vm KERNEL INITRAMFS OUT_DIR MODE SECONDS") }
+guard args.count == 7 else { fail("usage: vm KERNEL INITRAMFS OUT_DIR MODE SECONDS MIB") }
 guard let seconds = Int(args[5]), (1...305).contains(seconds) else {
     fail("SECONDS must be an integer from 1 to 305, not \"\(args[5])\"")
+}
+guard let mib: UInt64 = ["256": 256, "1024": 1024][args[6]] else {
+    fail("MIB must be 256 or 1024, not \"\(args[6])\"")
 }
 // Missing boot files fail here, before any VM is configured or started.
 for path in args[1...2] where !FileManager.default.isReadableFile(atPath: path) { fail("cannot read \(path)") }
@@ -92,7 +96,7 @@ func requireOnlySerialPorts(_ configuration: VZVirtualMachineConfiguration) {
 let config = VZVirtualMachineConfiguration()
 config.bootLoader = boot
 config.cpuCount = 1
-config.memorySize = 256 * 1024 * 1024
+config.memorySize = mib * 1024 * 1024
 config.serialPorts = [console.port, result.port]
 requireOnlySerialPorts(config)
 do { try config.validate() } catch { fail("invalid configuration: \(error)") }

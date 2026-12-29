@@ -53,8 +53,8 @@ impl BootFiles {
         Ok(files)
     }
 
-    /// Runs the staged helper for a job of `steps` scripts and uses a status deadline of `deadline`, with an
-    /// empty environment, stdin closed, stdout discarded and stderr inherited. Results are read only
+    /// Runs the staged helper for a job of `steps` scripts in a 256 MiB guest, with a status deadline
+    /// of `deadline`, an empty environment, stdin closed, stdout discarded and stderr inherited. Results are read only
     /// after exit 0; a missing or oversized result file is an error, never success. As in
     /// [`crate::supervise_helper`], an exit first observed at or after the deadline is a timeout.
     /// Reaping after SIGKILL and reading the result file have no time bound. The helper's
@@ -71,6 +71,26 @@ impl BootFiles {
     /// Call this once per staged [`BootFiles`]: a second call fails because the output directory already
     /// exists, even after a failed or timed-out run. Stage again to retry.
     pub fn run_helper(&self, steps: NonZeroUsize, deadline: Duration) -> io::Result<HelperOutcome> {
+        self.run_with_memory(steps, deadline, 256)
+    }
+
+    /// [`Self::run_helper`] with a 1 GiB guest, sized for the 101,299,064-byte Ubuntu base image plus
+    /// the startup program and scripts appended to it (D-038; the size is provisional). Nothing calls it from `wsr run` yet. The opt-in
+    /// `tests/vm_boot.rs` boots only an Alpine image padded to that size through it; Ubuntu is untested.
+    pub fn run_ubuntu_helper(
+        &self,
+        steps: NonZeroUsize,
+        deadline: Duration,
+    ) -> io::Result<HelperOutcome> {
+        self.run_with_memory(steps, deadline, 1024)
+    }
+
+    fn run_with_memory(
+        &self,
+        steps: NonZeroUsize,
+        deadline: Duration,
+        mib: u32,
+    ) -> io::Result<HelperOutcome> {
         if deadline > Duration::from_secs(300) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -85,6 +105,7 @@ impl BootFiles {
             .args([self.kernel(), self.initramfs(), out.clone()])
             .arg(format!("job {steps}"))
             .arg(watchdog.to_string())
+            .arg(mib.to_string())
             .env_clear()
             .stdout(Stdio::null());
         match crate::supervise_helper(&mut command, deadline)? {
@@ -184,22 +205,32 @@ mod tests {
                 .output()
                 .unwrap()
         };
-        // With readable boot files, a missing or bad SECONDS is refused before any VM is configured.
-        let missing = vm(&["job 1"]);
-        assert_eq!(missing.status.code(), Some(1));
-        let usage = "vm: usage: vm KERNEL INITRAMFS OUT_DIR MODE SECONDS\n";
-        assert_eq!(String::from_utf8_lossy(&missing.stderr), usage);
+        // With readable boot files, a missing or bad SECONDS or MIB is refused before any VM is configured.
+        let usage = "vm: usage: vm KERNEL INITRAMFS OUT_DIR MODE SECONDS MIB\n";
+        for missing in [&["job 1"][..], &["job 1", "20"]] {
+            let missing = vm(missing);
+            assert_eq!(missing.status.code(), Some(1));
+            assert_eq!(String::from_utf8_lossy(&missing.stderr), usage);
+        }
         for bad in ["", "0", "306", "1.5", "x", "-1"] {
-            let refused = vm(&["job 1", bad]);
+            let refused = vm(&["job 1", bad, "256"]);
             assert_eq!(refused.status.code(), Some(1), "{bad:?}");
             let expected = format!("vm: SECONDS must be an integer from 1 to 305, not {bad:?}\n");
+            assert_eq!(String::from_utf8_lossy(&refused.stderr), expected);
+        }
+        for bad in [
+            "", "0", "255", "512", "1025", "x", "-1", "+256", "0256", "+1024", "01024",
+        ] {
+            let refused = vm(&["job 1", "20", bad]);
+            assert_eq!(refused.status.code(), Some(1), "{bad:?}");
+            let expected = format!("vm: MIB must be 256 or 1024, not {bad:?}\n");
             assert_eq!(String::from_utf8_lossy(&refused.stderr), expected);
         }
         // A missing kernel is refused before any VM is configured: exit 1, never a stop.
         fs::remove_file(files.kernel()).unwrap();
         let missing = Command::new(&helper)
             .args([files.kernel(), files.initramfs(), dir.into()])
-            .args(["job 1", "20"])
+            .args(["job 1", "20", "256"])
             .output()
             .unwrap();
         assert_eq!(missing.status.code(), Some(1));
@@ -213,10 +244,16 @@ mod tests {
     // On Linux a child forked concurrently by another test can briefly hold the new helper open
     // (ETXTBSY); each retry restages, since a run consumes its output directory.
     fn run_fake(script: &str, deadline: Duration) -> io::Result<HelperOutcome> {
+        run_fake_with(BootFiles::run_helper, script, deadline)
+    }
+
+    type Run = fn(&BootFiles, NonZeroUsize, Duration) -> io::Result<HelperOutcome>;
+
+    fn run_fake_with(run: Run, script: &str, deadline: Duration) -> io::Result<HelperOutcome> {
         let helper = format!("#!/bin/sh\n{script}\n");
         for _ in 0..100 {
             let files = BootFiles::stage(b"K", b"I", helper.as_bytes()).unwrap();
-            match files.run_helper(NonZeroUsize::new(2).unwrap(), deadline) {
+            match run(&files, NonZeroUsize::new(2).unwrap(), deadline) {
                 Err(error) if error.kind() == io::ErrorKind::ExecutableFileBusy => {
                     std::thread::sleep(Duration::from_millis(10));
                 }
@@ -233,8 +270,21 @@ cat "$1" "$2" >> "$3/result.bin""#;
         let outcome = run_fake(script, Duration::from_secs(10)).unwrap();
         assert_eq!(
             outcome,
-            HelperOutcome::Stopped(b"5|job 2|unset|KI".to_vec())
+            HelperOutcome::Stopped(b"6|job 2|unset|KI".to_vec())
         );
+    }
+
+    #[test]
+    fn alpine_gets_256_mib_and_ubuntu_1024() {
+        let script = r#"printf '%s|%s' "$#" "$6" > "$3/result.bin""#;
+        let deadline = Duration::from_secs(10);
+        for (run, expected) in [
+            (BootFiles::run_helper as Run, "6|256"),
+            (BootFiles::run_ubuntu_helper, "6|1024"),
+        ] {
+            let outcome = run_fake_with(run, script, deadline).unwrap();
+            assert_eq!(outcome, HelperOutcome::Stopped(expected.into()));
+        }
     }
 
     #[test]

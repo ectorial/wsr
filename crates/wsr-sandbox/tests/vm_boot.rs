@@ -18,6 +18,12 @@ use wsr_sandbox::{BootFiles, HelperOutcome, KERNEL_SHA256};
 static VM: Mutex<()> = Mutex::new(());
 
 fn stage(scripts: &[&str]) -> BootFiles {
+    stage_padded(scripts, 0)
+}
+
+/// [`stage`], with a `newc` archive holding one zero-filled `pad` file of `pad` bytes, if any, between
+/// the base image and the scripts.
+fn stage_padded(scripts: &[&str], pad: usize) -> BootFiles {
     let cache = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/guest-smoke/cache");
     let prepare = "run tools/guest-smoke/run.sh prepare first";
     let kernel = cache.join("kata-4.4.0-vmlinux-6.18.62-211");
@@ -26,6 +32,19 @@ fn stage(scripts: &[&str]) -> BootFiles {
     let userland = cache.join("alpine-minirootfs-3.25.1-aarch64.tar.gz");
     let mut image = wsr_sandbox::base_image_from_archive(&userland)
         .unwrap_or_else(|error| panic!("guest userland: {error}; {prepare}"));
+    if pad > 0 {
+        image.resize(image.len().next_multiple_of(4), 0);
+        for (name, mode, size) in [("pad", 0o100_444, pad), ("TRAILER!!!", 0, 0)] {
+            // `newc`: magic, then ino, mode, uid, gid, nlink, mtime, filesize, four device numbers,
+            // namesize and check, each as 8 hex digits; name and data are each padded to 4 bytes.
+            let fields = [0, mode, 0, 0, 1, 0, size, 0, 0, 0, 0, name.len() + 1, 0];
+            image.extend(b"070701");
+            image.extend(fields.iter().flat_map(|f| format!("{f:08x}").into_bytes()));
+            image.extend(name.bytes().chain([0]));
+            image.resize(image.len().next_multiple_of(4) + size, 0);
+            image.resize(image.len().next_multiple_of(4), 0);
+        }
+    }
     wsr_sandbox::append_job_scripts(&mut image, scripts).unwrap();
     let helper = wsr_sandbox::vm_helper().expect("no signed VM helper in this build");
     BootFiles::stage(&kernel, &image, helper).unwrap()
@@ -267,7 +286,7 @@ fn orphaned_helper_stops_its_guest_after_seconds() {
     let run = watch(Duration::from_secs(3), || {
         let mut helper = Command::new(files.helper())
             .args([files.kernel(), files.initramfs(), out])
-            .args(["job 1", "3"])
+            .args(["job 1", "3", "256"])
             .env_clear()
             .stdout(Stdio::null())
             .spawn()
@@ -345,4 +364,33 @@ fn a_write_past_the_log_cap_kills_the_shell_with_sigxfsz() {
         "after {:?}",
         run.elapsed
     );
+}
+
+#[test]
+#[ignore = "boots the pinned guest; needs tools/guest-smoke/run.sh prepare"]
+fn an_initramfs_the_size_of_ubuntus_runs_with_1_gib_but_not_256_mib() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    // A synthetic Alpine payload, not Ubuntu: it shows only that 1 GiB unpacks and runs an initramfs at
+    // least as large as the pinned Ubuntu base image (101,299,064 bytes, D-038), before the startup
+    // program and scripts that a real Ubuntu job appends.
+    let pad = 101_299_064;
+    let deadline = Duration::from_secs(15);
+    let frame = b"WSR\x01\x00\x00\x00\x00\x04\x00\x00\x00\x00one\n";
+    type Helper = fn(&BootFiles, NonZeroUsize, Duration) -> std::io::Result<HelperOutcome>;
+    let runs: [(Helper, &[u8]); 2] = [
+        // At 256 MiB the guest stopped on its own with no frame in every observed run; the cause was
+        // not established.
+        (BootFiles::run_helper, b""),
+        (BootFiles::run_ubuntu_helper, frame),
+    ];
+    for (helper, expected) in runs {
+        let files = stage_padded(&["echo one\n"], pad);
+        assert!(std::fs::metadata(files.initramfs()).unwrap().len() >= pad as u64);
+        let run = watch(deadline, || {
+            helper(&files, NonZeroUsize::MIN, deadline).unwrap()
+        });
+        sole_service_exits(&run);
+        let outcome = HelperOutcome::Stopped(expected.to_vec());
+        assert_eq!(run.outcome, outcome, "after {:?}", run.elapsed);
+    }
 }

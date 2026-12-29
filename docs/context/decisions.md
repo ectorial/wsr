@@ -1001,8 +1001,8 @@ Rejected:
 **Memory (estimates, not measured):** each job holds about 108 MB of base in RAM plus its writes; N
 concurrent jobs hold N copies. The uncompressed image, about 102 MB, coexists with the unpacked pages until
 the kernel frees it. The RAM root is tmpfs, whose default limit is half of RAM, computed while the image is
-still reserved, so a 1 GiB guest has well under 1 GiB for files. Today's 256 MiB guest
-(`crates/wsr-sandbox/helper/vm.swift:95`) is too small; 1 GiB is provisional. The boot PR records usable
+still reserved, so a 1 GiB guest has well under 1 GiB for files. The 256 MiB guest that
+`wsr run` boots is too small; 1 GiB, which `BootFiles::run_ubuntu_helper` requests, is provisional. The boot PR records usable
 root capacity, free space after boot and host staging memory. Measure concurrent peaks before D-032
 admission relies on them; gate package installs and Java/Maven on measured capacity. Warm start adds
 hashing about 102 MB, staging it under `/tmp` and unpacking it. Nothing has been timed.
@@ -1048,7 +1048,7 @@ evidence and follows milestone 1, whose D-036 Refusals row in [status](status.md
   and reproducible build, and decode a staged image: the cached base bytes unchanged, then `init` and the
   scripts. BusyBox fixtures pass. Its guest behavior is shown only in a VM, by (d).
 - **(d) Boot.** An opt-in test on Apple silicon runs a two-step `ubuntu-24.04-arm` job through
-  `BootFiles::run_helper`. Step one prints `/etc/os-release`, matching the archive's `/usr/lib/os-release`,
+  `BootFiles::run_ubuntu_helper`. Step one prints `/etc/os-release`, matching the archive's `/usr/lib/os-release`,
   and writes a 128 KiB marker in a runner-writable directory on the root filesystem. Step two checks the
   marker's size and contents; that `id -un` prints `runner` and `id -u` and `id -g` print (c)'s UID and GID,
   matching the account's `/etc/passwd` entry; that `/` is tmpfs, 0:0 with mode 0755; and that creating
