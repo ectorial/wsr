@@ -1001,8 +1001,8 @@ Rejected:
 **Memory (estimates, not measured):** each job holds about 108 MB of base in RAM plus its writes; N
 concurrent jobs hold N copies. The uncompressed image, about 102 MB, coexists with the unpacked pages until
 the kernel frees it. The RAM root is tmpfs, whose default limit is half of RAM, computed while the image is
-still reserved, so a 1 GiB guest has well under 1 GiB for files. The 256 MiB guest that
-`wsr run` boots is too small; 1 GiB, which `BootFiles::run_ubuntu_helper` requests, is provisional. The boot PR records usable
+still reserved, so a 1 GiB guest has well under 1 GiB for files. The BusyBox guest's 256 MiB
+is too small; 1 GiB, which `BootFiles::run_ubuntu_helper` requests, is provisional. The boot PR records usable
 root capacity, free space after boot and host staging memory. Measure concurrent peaks before D-032
 admission relies on them; gate package installs and Java/Maven on measured capacity. Warm start adds
 hashing about 102 MB, staging it under `/tmp` and unpacking it; [status](status.md) has first timings.
@@ -1037,6 +1037,16 @@ evidence and follows milestone 1, whose D-036 Refusals row in [status](status.md
 a response. Library tests cover the refusal. Waiting would only delay finding boot problems, and `wsr run`
 does not change. (d) claims no milestone. Before `wsr run` uses Ubuntu, complete that row or record here why
 its evidence is enough.
+
+**December 28, 2026 — why that evidence is enough.** `wsr run` now boots the Ubuntu guest, with no flag or BusyBox
+fallback; D-036's BusyBox notice and wording now refer to it. `ensure_ubuntu_guest` returns one `anyhow::Result`
+from the same `ensure_kernel` and `ensure_ubuntu_image` code, differing only in the transfer command.
+`store::tests::a_wrong_sized_or_altered_archive_is_refused_and_stores_nothing` runs the kernel, Alpine and Ubuntu
+functions with their real pins against short, long and altered replies, and each stores nothing. `run.rs` maps
+any error from that call to `guest setup failed` before a job is built or staged. Real-binary runs with a failed
+download and with a damaged cached file, kernel or Ubuntu image, show exit 1, empty stdout and no VM on that same
+path. Unshown: the binary receiving such a reply. That needs a URL or trust override in the product, which would
+weaken what is tested, so none is added. The Refusals row in [status](status.md) stays partial.
 
 - **(a) Conversion.** Synthetic tests refuse absolute or `..` member names, other pax keys, device nodes
   and hard links to unsafe or absent names; symlink targets stay verbatim and are never followed on the

@@ -23,7 +23,7 @@ On Apple silicon Macs, `wsr run FILE --job ID` automatically downloads and verif
 guest files for an ARM64 shell job limited to [literal guest commands](docs/cli/README.md#guest-commands). Later attempts reuse the verified cache offline.
 WSR stages the kernel, guest image with the selected scripts and its built-in signed VM helper in a private temporary directory
 under `/tmp`, boots a disposable VM and passes step stdout and stderr through; a failing step makes `wsr` exit 1.
-This experimental path runs one literal-command job in a BusyBox guest, not GitHub's Ubuntu image; isolation is unproven,
+This experimental path runs one literal-command job in WSR's Ubuntu Base 24.04.5 guest with 1 GiB of memory, not GitHub's runner image. The first run downloads about 68 MB and caches about 120 MB; isolation is unproven,
 so run only trusted workflows. A job is stopped at its `timeout-minutes` (at most 5), otherwise after 5 minutes. Cleanup runs on scope exit; a forced stop may leave scripts on disk.
 Builds without the helper and other hosts are refused before any download. Other workflow execution, permission enforcement, hook installation and Component providers are not implemented.
 

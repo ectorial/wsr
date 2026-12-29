@@ -3,8 +3,8 @@
 //! the base image and one returns the guest kernel, and two that store such files on disk and
 //! load them back.
 //!
-//! On Apple silicon Macs, `wsr run` calls [`ensure_guest`] to verify cached guest files
-//! and fetch missing assets with system curl, then boots the job with `BootFiles::run_helper`. Isolation remains unproven.
+//! On Apple silicon Macs, `wsr run` calls [`ensure_ubuntu_guest`] to verify cached guest files
+//! and fetch missing assets with system curl, then boots the job with `BootFiles::run_ubuntu_helper`. Isolation remains unproven.
 //! Accepted design and open choices are recorded in the repository PLAN.md.
 //! This placeholder does not establish runtime support or security/compatibility guarantees.
 
@@ -23,8 +23,8 @@ mod pinned_file;
 pub use pinned_file::{PinnedFileError, read_pinned_file};
 mod store;
 pub use store::{
-    PreparedGuest, PreparedGuestError, ensure_guest, ensure_ubuntu_image, load_prepared_guest,
-    store_guest_asset,
+    PreparedGuest, PreparedGuestError, ensure_guest, ensure_ubuntu_guest, ensure_ubuntu_image,
+    load_prepared_guest, store_guest_asset,
 };
 mod supervise;
 pub use supervise::supervise_helper;
@@ -79,8 +79,8 @@ pub const GUEST_INIT_UBUNTU_SHA256: &str =
 
 /// The Ubuntu guest's prebuilt PID 1 (D-038), a stripped static ARM64 Linux executable with the
 /// same notices as [`guest_init`]. Unlike it, the job runs on a writable root as `runner`, UID and
-/// GID 1001, and only the stdout and stderr logs are limited. Only the opt-in `tests/vm_boot.rs`
-/// boots it. This only returns bytes; a caller that reads the file from elsewhere must
+/// GID 1001, and only the stdout and stderr logs are limited. `wsr run` and the opt-in
+/// `tests/vm_boot.rs` boot it. This only returns bytes; a caller that reads the file from elsewhere must
 /// check [`GUEST_INIT_UBUNTU_SHA256`] itself.
 pub fn guest_init_ubuntu() -> &'static [u8] {
     include_bytes!("../guest/init-ubuntu-aarch64")
@@ -184,7 +184,7 @@ pub fn append_job_scripts(
 /// The scripts and refusals are the same, and nothing is written for a refused job.
 ///
 /// The base must be an Ubuntu image from [`ensure_ubuntu_image`], which has no `init`; this does not
-/// check that. It only builds bytes; nothing calls it from `wsr run` yet.
+/// check that. It only builds bytes; `wsr run` calls it.
 pub fn append_ubuntu_job(
     initramfs: &mut Vec<u8>,
     scripts: &[impl AsRef<str>],

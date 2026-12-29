@@ -2,8 +2,11 @@
 
 ### Fix failure exit and size warning for `wsr run`
 
-- `wsr run FILE --job ID` now accepts a step line `sleep N`, with N from 0 through 300 seconds, and runs
-  BusyBox's `sleep` in the guest. The guest image changed, so the next run downloads Alpine again (about 4 MB).
+- `wsr run FILE --job ID` now runs the job in WSR's guest built from Ubuntu Base 24.04.5, instead of BusyBox,
+  in a 1 GiB VM. It is not GitHub's runner image. The next run downloads about 30 MB, reusing a cached
+  kernel, and caches a 101 MB image; later runs work offline.
+  The accepted commands are unchanged; `export -p` now lists `HOME`, `PATH` and `PWD=/home/runner`.
+- `wsr run FILE --job ID` now accepts a step line `sleep N`, with N from 0 through 300 seconds.
 - `wsr run FILE --job ID` now names the job and the step number when a step uses an unsupported command,
   without echoing the script. It also names the job and step of a `run` script that contains
   `${{` or a NUL byte, in any job of the file, and says which; it used to get the whole-file message. For the selected
@@ -17,8 +20,6 @@
 - A failing `wsr` command now exits 1 when stderr is a closed pipe; it used to panic and exit 101.
 - `wsr run FILE --job ID` raises each step's log limit from 4 KiB to 64 KiB each for stdout and stderr.
   If either exceeds 65,536 bytes, WSR prints only earlier steps' logs, names the step and limit, and exits 1.
-  The guest image changed. With an older image cached, the next run reuses the verified kernel and needs
-  network access to download Alpine again (about 4 MB). Later runs reuse the verified image offline.
 - `wsr run FILE --job ID` now writes the 500 KB workflow-size warning, once, before the VM starts, instead of
   after the job. If that warning cannot be written (other than to a closed pipe, for example on a full disk),
   no VM starts and the command exits 1. `wsr inspect` and `wsr run --dry-run` are unchanged.
@@ -35,8 +36,7 @@
   fewer variables than GitHub sets. Any other line starting with `export` is still refused.
 - `wsr run FILE --job ID` now accepts the exact line `while :; do :; done` for testing job time limits.
 - `wsr run FILE --job ID` now keeps the logs of finished steps when a signal kills a later step's shell, names that
-  step and exits 1. No accepted command is known to cause this. The guest image changed again, so the next run needs
-  network access to download Alpine (about 4 MB).
+  step and exits 1. No accepted command is known to cause this.
 
 ### Bound repeated environment, input and secret values
 
@@ -65,7 +65,7 @@
   commands stay refused.
 - On Apple silicon Macs, `wsr run FILE --job ID` fetches missing guest files for supported ARM64 shell jobs
   and verifies cached files offline. It stages the kernel and job image in private temporary files
-  and removes them on return. Dry runs stay offline. It then boots the job in a disposable BusyBox VM, passes step
+  and removes them on return. Dry runs stay offline. It then boots the job in a disposable VM, passes step
   output through and exits 1 when a step fails, times out or exceeds an output limit. Experimental: not GitHub's
   Ubuntu image, isolation unproven, every job stopped at its `timeout-minutes` (at most 5), otherwise after 5
   minutes. Run only trusted workflows; other hosts stay refused.
