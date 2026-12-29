@@ -408,6 +408,12 @@ fn an_initramfs_the_size_of_ubuntus_runs_with_1_gib_but_not_256_mib() {
 /// Boots an Ubuntu job of `scripts` through `run_ubuntu_helper` with a 60 s deadline, checks that the call ends
 /// within 70 s, its VM service exits and the cached base image still matches its pin, and returns the outcome.
 fn run_ubuntu(scripts: &[&str]) -> HelperOutcome {
+    run_ubuntu_with_console(scripts).0
+}
+
+/// [`run_ubuntu`], also returning the guest's kernel console, which the helper writes beside its results
+/// when it finishes; `None` if it did not, as after a deadline kill.
+fn run_ubuntu_with_console(scripts: &[&str]) -> (HelperOutcome, Option<String>) {
     let cache = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/guest-smoke/cache");
     let kernel = cache.join("kata-4.4.0-vmlinux-6.18.62-211");
     let kernel =
@@ -435,7 +441,11 @@ fn run_ubuntu(scripts: &[&str]) -> HelperOutcome {
     let cached = cache.join(format!("sha256-{UBUNTU_IMAGE_SHA256}"));
     wsr_sandbox::read_pinned_file(&cached, UBUNTU_IMAGE_SHA256, 101_299_064)
         .expect("the cached Ubuntu image no longer matches its pin");
-    run.outcome
+    let console = std::fs::read(files.kernel().with_file_name("out").join("console.log"));
+    let console = console
+        .ok()
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+    (run.outcome, console)
 }
 
 /// Decodes a stream of whole WSR v1 frames into each step's exit code, stdout and stderr.
@@ -568,4 +578,40 @@ fn ubuntu_step_cannot_write_a_frame_to_the_result_port() {
     let expected = expected.map(|(code, out, err)| (code, out.to_string(), err.to_string()));
     let step = "printf 'WSR\\001' > /dev/hvc1\n";
     assert_eq!(frames(run_ubuntu(&["echo ok\n", step])), expected);
+}
+
+#[test]
+#[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
+fn ubuntu_memory_hog_is_killed_by_the_guest_kernel() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    // D-036's memory row, step 2 exactly. dash reports perl's SIGKILL as 137 and prints `Killed`.
+    let step = "echo start; perl -e 'push @a, \"x\" x 1e6 while 1'\n";
+    let (outcome, console) = run_ubuntu_with_console(&["echo ok\n", step]);
+    let expected = [(0, "ok\n", ""), (137, "start\n", "Killed\n")];
+    let expected = expected.map(|(code, out, err)| (code, out.to_string(), err.to_string()));
+    assert_eq!(frames(outcome), expected);
+    // Evidence that perl itself ran: the kernel's out-of-memory killer names it, as the runner.
+    let console = console.expect("no console log");
+    let killed = console.lines().any(|line| {
+        line.contains("Out of memory: Killed process ")
+            && line.contains(" (perl) total-vm:")
+            && line.contains(" UID:1001 ")
+    });
+    assert!(killed, "no out-of-memory kill of perl in:\n{console}");
+}
+
+#[test]
+#[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
+fn ubuntu_fork_bomb_overflows_its_log() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    // D-036's process row, step 2 exactly. The overflow is the evidence that `b` ran: the step writes
+    // 6 bytes before it, and an overflow needs over 65,536 in one stream. A diagnostic copy that kept
+    // only the bomb's stderr saw dash's `/script.2: 1: Cannot fork` lines, one per failed fork.
+    let step = "echo start; b() { b | b; }; b\n";
+    let mut bytes = b"WSR\x01\x00\x00\x00\x00\x03\x00\x00\x00\x00ok\n".to_vec();
+    bytes.extend(OVERFLOW);
+    assert_eq!(
+        run_ubuntu(&["echo ok\n", step]),
+        HelperOutcome::Stopped(bytes)
+    );
 }
