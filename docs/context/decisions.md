@@ -953,8 +953,8 @@ Guest state is gone when the VM stops, but guest bytes still reach the host: the
 them and step logs reach the user's terminal. All of it is untrusted. A refusal based on resolution WSR does not
 perform shows the user nothing about compatibility.
 
-**Terminal output.** `wsr run` writes step logs unchanged (`run.rs:330-336`). Control sequences in them can hide
-diagnostics or, on some terminals, change the clipboard. Before the list is removed: when stdout or stderr is an
+**Terminal output.** Control sequences in step logs can hide diagnostics or, on some terminals, change the clipboard.
+Implemented by `shown` (`crates/wsr/src/commands/run.rs:274`) before the list is removed: when stdout or stderr is an
 interactive terminal, that stream passes LF, tab and printable characters of valid UTF-8, shows every other
 character as Rust's `escape_debug` does (ESC as `\u{1b}`) and each invalid byte as `\xHH`. Redirected streams stay
 byte-identical and must be treated as untrusted. Unit tests cover both streams, terminal and redirected.

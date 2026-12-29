@@ -234,7 +234,11 @@ disposable 1 GiB VM, WSR warns on stderr that execution is experimental, isolati
 Base 24.04.5 on a pinned kernel, not GitHub's runner image. If the workflow file exceeds GitHub's 500 KB limit, the size warning described
 for `inspect` follows it, once, before the VM starts. If either warning cannot be written (other than to a closed
 pipe), no VM starts and `wsr` exits 1.
-Step stdout and stderr pass through byte for byte in step order; WSR's own messages, prefixed `warning: wsr run:`
+Step stdout and stderr are written in step order. A redirected stream (file or pipe) gets the step's bytes unchanged;
+treat them as untrusted. On a stream that is an interactive terminal, decided separately for stdout and stderr, WSR
+passes LF, tab and printable characters of valid UTF-8, shows every other character as Rust's `escape_debug` does
+(ESC as `\u{1b}`, CR as `\r`, and also combining marks such as U+0301 and format characters such as U+202E) and each
+invalid byte as `\xHH`. This applies to step output only. WSR's own messages, prefixed `warning: wsr run:`
 or `error: wsr run:`, go only to stderr. A failing step stops the job, stderr names the 1-based step and its code, and `wsr` exits 1.
 A timeout (`timeout-minutes`, otherwise 5 minutes), a helper failure or unusable
 results exit 1 with a reason and no step output. Each step can write up to 65,536 bytes (64 KiB) to stdout

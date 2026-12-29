@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 #[cfg(unix)]
-use std::io::{ErrorKind, Write};
+use std::io::{ErrorKind, IsTerminal, Write};
 use std::time::Duration;
 #[cfg(unix)]
 use wsr_sandbox::HelperOutcome;
@@ -267,7 +267,34 @@ fn assemble_job(scripts: &[String], image: &mut Vec<u8>) -> anyhow::Result<usize
 #[cfg(unix)]
 const NOTICE: &str = "warning: wsr run: execution is experimental and isolation is unproven; run only trusted workflows. The guest is WSR's Ubuntu Base 24.04.5 on a pinned kernel, not GitHub's runner image.\n";
 
+/// Step log bytes for a stream, unchanged unless it is an interactive terminal (D-036). There, LF,
+/// tab and printable characters pass; other characters appear as `escape_debug` shows them and
+/// each invalid byte as `\xHH`.
 #[cfg(unix)]
+fn shown(log: &[u8], terminal: bool) -> std::borrow::Cow<'_, [u8]> {
+    if !terminal {
+        return log.into();
+    }
+    let mut text = String::new();
+    for chunk in log.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            match c {
+                '\n' | '\t' => text.push(c),
+                _ => text.push_str(&super::inspect::escape_unprintable(
+                    c.encode_utf8(&mut [0; 4]),
+                )),
+            }
+        }
+        for byte in chunk.invalid() {
+            let _ = write!(text, "\\x{byte:02x}");
+        }
+    }
+    text.into_bytes().into()
+}
+
+/// `terminal` reports whether stdout and stderr, in that order, are interactive terminals.
+#[cfg(unix)]
+#[allow(clippy::too_many_arguments)]
 fn stage_job(
     guest: &wsr_sandbox::PreparedGuest,
     helper: &[u8],
@@ -276,6 +303,7 @@ fn stage_job(
     warning: &str,
     out: &mut dyn Write,
     err: &mut dyn Write,
+    terminal: [bool; 2],
 ) -> anyhow::Result<String> {
     let files = wsr_sandbox::BootFiles::stage(&guest.kernel, &guest.base_image, helper)
         .map_err(|error| anyhow::anyhow!("wsr run: staging guest boot files failed: {error}"))?;
@@ -328,8 +356,11 @@ fn stage_job(
     let lose = |r: std::io::Result<()>| r.err().filter(|e| e.kind() != ErrorKind::BrokenPipe);
     let mut lost = None;
     for (step, result) in (1..).zip(&job.results) {
-        let stdout = lose(out.write_all(result.stdout()).and_then(|()| out.flush()));
-        lost = lost.or(stdout).or(lose(err.write_all(result.stderr())));
+        let stdout = shown(result.stdout(), terminal[0]);
+        let stdout = lose(out.write_all(&stdout).and_then(|()| out.flush()));
+        lost = lost
+            .or(stdout)
+            .or(lose(err.write_all(&shown(result.stderr(), terminal[1]))));
         let code = result.exit_code();
         anyhow::ensure!(code == 0, "wsr run: step {step} exited with code {code}");
     }
@@ -460,7 +491,8 @@ fn setup_job(
     #[cfg(unix)]
     {
         let (out, err) = (&mut std::io::stdout().lock(), &mut std::io::stderr().lock());
-        stage_job(&guest, helper, count, deadline, warning, out, err)
+        let terminal = [out.is_terminal(), err.is_terminal()];
+        stage_job(&guest, helper, count, deadline, warning, out, err, terminal)
     }
     #[cfg(not(unix))]
     {
@@ -1041,16 +1073,18 @@ fn fake_job<O: Write + Default, E: Write + Default>(
     sh: &str,
     ms: u64,
 ) -> (O, E, Result<String, String>) {
-    fake_job_warned(res, sh, ms, "")
+    fake_job_warned(res, sh, ms, "", [false; 2])
 }
 
-/// As `fake_job`, for a workflow whose size warning is `warning`.
+/// As `fake_job`, for a workflow whose size warning is `warning`, with stdout and stderr
+/// treated as terminals as `terminal` says.
 #[cfg(all(test, unix))]
 fn fake_job_warned<O: Write + Default, E: Write + Default>(
     res: &[u8],
     sh: &str,
     ms: u64,
     warning: &str,
+    terminal: [bool; 2],
 ) -> (O, E, Result<String, String>) {
     let helper = format!("#!/bin/sh\ncat \"$1\" > \"$3/result.bin\"\n{sh}\n");
     let guest = wsr_sandbox::PreparedGuest {
@@ -1066,7 +1100,10 @@ fn fake_job_warned<O: Write + Default, E: Write + Default>(
         let (mut out, mut err) = (O::default(), E::default());
         let deadline = Duration::from_millis(ms);
         let helper = helper.as_bytes();
-        match stage_job(&guest, helper, 2, deadline, warning, &mut out, &mut err) {
+        let staged = stage_job(
+            &guest, helper, 2, deadline, warning, &mut out, &mut err, terminal,
+        );
+        match staged {
             Err(e) if busy(&e) => {}
             result => return (out, err, result.map_err(|e| e.to_string())),
         }
@@ -1155,6 +1192,38 @@ fn finished_step_logs_survive_a_later_overflow() {
 
 #[cfg(unix)]
 #[test]
+fn a_terminal_shows_control_characters_and_invalid_bytes_escaped() {
+    let log = [
+        "\x1b[31m\r\x07\x7f\u{9b}\u{202e}e\u{301}".as_bytes(),
+        b"\xff",
+        "tab\t\"q\" 'q' \\ café 漢字\n".as_bytes(),
+        b"\xe2\x82",
+    ]
+    .concat();
+    let want = "\\u{1b}[31m\\r\\u{7}\\u{7f}\\u{9b}\\u{202e}e\\u{301}\\xfftab\t\"q\" 'q' \\ café 漢字\n\\xe2\\x82";
+    assert_eq!(String::from_utf8_lossy(&shown(&log, true)), want);
+    assert_eq!(&shown(&log, false)[..], &log[..]);
+}
+
+#[cfg(unix)]
+#[test]
+fn each_stream_is_escaped_only_when_it_is_a_terminal() {
+    let res = [frame(0, b"\x1bo\n", b"\x1be\n"), frame(0, b"", b"")].concat();
+    let notice = |log: &[u8]| [NOTICE.as_bytes(), log].concat();
+    let job = |terminal| fake_job_warned::<Vec<u8>, Vec<u8>>(&res, "", 10_000, "", terminal);
+    let (raw_out, raw_err) = (b"\x1bo\n".to_vec(), notice(b"\x1be\n"));
+    let (shown_out, shown_err) = (b"\\u{1b}o\n".to_vec(), notice(b"\\u{1b}e\n"));
+    let ok = Ok(String::new());
+    assert_eq!(
+        job([true, false]),
+        (shown_out.clone(), raw_err.clone(), ok.clone())
+    );
+    assert_eq!(job([false, true]), (raw_out.clone(), shown_err, ok.clone()));
+    assert_eq!(job([false, false]), (raw_out, raw_err, ok));
+}
+
+#[cfg(unix)]
+#[test]
 fn only_a_closed_pipe_may_lose_step_output() {
     let pass = [frame(0, b"x", b"y"), frame(0, b"", b"")].concat();
     let fail = frame(1, b"x", b"y");
@@ -1185,11 +1254,13 @@ fn an_unwritable_notice_refuses_before_boot() {
 fn the_size_warning_is_written_once_before_the_job_starts() {
     let pass = [frame(0, b"one\n", b"warn\n"), frame(0, b"two", b"")].concat();
     let warning = "warning: wsr run: big.yml: too big\n";
-    let (out, err, result) = fake_job_warned::<Vec<u8>, Vec<u8>>(&pass, "", 10_000, warning);
+    let (out, err, result) =
+        fake_job_warned::<Vec<u8>, Vec<u8>>(&pass, "", 10_000, warning, [false; 2]);
     assert_eq!((out, result), (b"one\ntwo".to_vec(), Ok(String::new())));
     assert_eq!(err, [NOTICE, warning, "warn\n"].concat().into_bytes());
     // A closed pipe may lose it; the job still runs.
-    let closed = fake_job_warned::<Fails<false>, Fails<false>>(&pass, "", 10_000, warning);
+    let closed =
+        fake_job_warned::<Fails<false>, Fails<false>>(&pass, "", 10_000, warning, [false; 2]);
     assert_eq!(closed.2, Ok(String::new()));
 }
 
@@ -1200,8 +1271,13 @@ fn an_unwritable_size_warning_refuses_before_boot() {
     let ran = dir.path().join("ran");
     let helper = format!("touch '{}'", ran.display());
     let pass = [frame(0, b"one\n", b""), frame(0, b"two", b"")].concat();
-    let (out, _, result) =
-        fake_job_warned::<Vec<u8>, FullAfterNotice>(&pass, &helper, 10_000, "warning\n");
+    let (out, _, result) = fake_job_warned::<Vec<u8>, FullAfterNotice>(
+        &pass,
+        &helper,
+        10_000,
+        "warning\n",
+        [false; 2],
+    );
     let error = result.unwrap_err();
     let refused = "wsr run: writing the workflow size warning failed: ";
     assert!(error.starts_with(refused), "{error}");
