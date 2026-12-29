@@ -242,6 +242,30 @@ fn quoted_text(text: &str) -> bool {
         && !inner.windows(3).any(|w| w == b"##[")
 }
 
+// D-036: the guest sets no GitHub variables, so a script naming one would expand empty and succeed
+// with another answer. A plain byte scan, with no shell parsing: comments and quoted text count, and
+// `printenv CI` or a name built at run time is not found. Returns the first match in byte order.
+fn guest_variable(script: &str) -> Option<&'static str> {
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let bytes = script.as_bytes();
+    (0..bytes.len()).find_map(|i| {
+        let rest = &bytes[i..];
+        let whole = |prefix: &str| rest.strip_prefix(prefix.as_bytes());
+        if i == 0 || !word(bytes[i - 1]) {
+            for name in ["GITHUB_", "RUNNER_"] {
+                if whole(name).is_some() {
+                    return Some(name);
+                }
+            }
+        }
+        ["$CI", "${CI", "${#CI"]
+            .into_iter()
+            .filter_map(whole)
+            .any(|after| !after.first().is_some_and(|&b| word(b)))
+            .then_some("CI")
+    })
+}
+
 const GUEST_COMMANDS: &str = "true, false, exit N, export -p, sleep N, echo TEXT, cat /etc/os-release, uname -m, id -u, id -un, ls --version or getconf GNU_LIBC_VERSION";
 
 fn admitted_scripts(mut plan: wsr_gha::LiteralPlan, id: &str) -> anyhow::Result<Vec<String>> {
@@ -249,6 +273,17 @@ fn admitted_scripts(mut plan: wsr_gha::LiteralPlan, id: &str) -> anyhow::Result<
         .take_scripts(id)
         .ok_or_else(|| anyhow::anyhow!("wsr run: missing job scripts"))?;
     // Job IDs are validated identifiers; the script text is never echoed.
+    // Every step is scanned first, so a later step's variable is named even if an earlier step is unsupported.
+    let named = scripts
+        .iter()
+        .enumerate()
+        .find_map(|(index, script)| guest_variable(script).map(|name| (index, name)));
+    if let Some((index, name)) = named {
+        anyhow::bail!(
+            "wsr run: job '{id}' step {} names {name}, which the guest does not set; comments and quoted text count too",
+            index + 1
+        );
+    }
     if let Some(index) = scripts.iter().position(|script| !admitted_script(script)) {
         anyhow::bail!(
             "wsr run: job '{id}' step {} uses an unsupported guest command; expected {GUEST_COMMANDS}",
@@ -386,6 +421,10 @@ fn stage_job(
         }
         let code = result.exit_code();
         if code == 127 {
+            // The hint gets its own line even when the step's stderr ended without one.
+            if result.stderr().last().is_some_and(|&b| b != b'\n') {
+                lost = lost.or(lose(err.write_all(b"\n")));
+            }
             let hint = "warning: wsr run: exit code 127 often means a command was not found; the guest has Ubuntu Base's packages, not GitHub's runner image\n";
             lost = lost.or(lose(err.write_all(hint.as_bytes())));
         }
@@ -1284,6 +1323,14 @@ fn a_workflow_command_and_a_later_failure_are_both_reported() {
         "wsr run: {COMMAND}; step 2 child was killed by a signal"
     ));
     assert_eq!(fake_job::<Vec<u8>, Vec<u8>>(&signal, "", 10_000).2, both);
+    // The first command may come from the failing step itself.
+    let late = [frame(0, b"one\n", b""), frame(3, b"::x\n", b"")].concat();
+    let both = Err(format!(
+        "wsr run: {}; step 2 exited with code 3",
+        COMMAND.replace("step 1", "step 2")
+    ));
+    let logs = (b"one\n::x\n".to_vec(), NOTICE.as_bytes().to_vec());
+    assert_eq!(fake_job(&late, "", 10_000), (logs.0, logs.1, both));
 }
 
 #[cfg(unix)]
@@ -1300,6 +1347,24 @@ fn only_exit_code_127_adds_the_command_not_found_hint() {
             fake_job(&res, "", 10_000),
             (Vec::new(), err, failed),
             "{code}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_127_hint_starts_on_its_own_line() {
+    let hint = "warning: wsr run: exit code 127 often means a command was not found; the guest has Ubuntu Base's packages, not GitHub's runner image\n";
+    for (stderr, separator) in [(&b"x"[..], "\n"), (b"x\r", "\n"), (b"", "")] {
+        let res = frame(127, b"o", stderr);
+        let err = [NOTICE, &String::from_utf8_lossy(stderr), separator, hint]
+            .concat()
+            .into_bytes();
+        let failed = Err("wsr run: step 1 exited with code 127".to_owned());
+        assert_eq!(
+            fake_job(&res, "", 10_000),
+            (b"o".to_vec(), err, failed),
+            "{stderr:?}"
         );
     }
 }
@@ -1634,4 +1699,66 @@ fn guest_command_boundaries() {
     ] {
         assert!(!admitted_script(script), "{script:?}");
     }
+}
+
+#[test]
+fn the_variable_scan_matches_names_the_guest_does_not_set() {
+    for (script, name) in [
+        ("echo \"$GITHUB_SHA\"", "GITHUB_"),
+        ("echo ${GITHUB_ENV}", "GITHUB_"),
+        ("RUNNER_OS", "RUNNER_"),
+        ("true\nGITHUB_X", "GITHUB_"),
+        ("echo \u{e9}GITHUB_X", "GITHUB_"),
+        ("echo $CI", "CI"),
+        ("[ \"$CI\" ]", "CI"),
+        ("echo ${CI}", "CI"),
+        ("echo ${CI:-x}", "CI"),
+        ("echo ${#CI}", "CI"),
+        ("echo \"$CI\"", "CI"),
+        ("# uses $GITHUB_SHA", "GITHUB_"),
+        ("echo $CI $GITHUB_SHA", "CI"),
+        ("echo $GITHUB_SHA $CI", "GITHUB_"),
+    ] {
+        assert_eq!(guest_variable(script), Some(name), "{script:?}");
+    }
+    for script in [
+        "echo MY_GITHUB_X",
+        "echo xRUNNER_",
+        "echo 1GITHUB_X _RUNNER_X",
+        "echo $CIRCLE",
+        "echo ${CI_X}",
+        "echo ${#CI_X}",
+        "echo $CI2",
+        "echo $CIx",
+        "echo CI",
+        "echo ci $c ${C} {CI}",
+        "echo github_sha runner_os GITHUB RUNNER",
+        "",
+    ] {
+        assert_eq!(guest_variable(script), None, "{script:?}");
+    }
+}
+
+#[test]
+fn the_variable_scan_names_the_first_step_before_the_command_list_applies() {
+    let workflow = |a: &str| {
+        format!(
+            "on: push\ndefaults: {{run: {{shell: sh}}}}\njobs:\n  a:\n    runs-on: ubuntu-24.04-arm\n    steps: [{a}]\n  b:\n    runs-on: ubuntu-24.04-arm\n    steps: [{{run: 'echo $GITHUB_SHA'}}]\n"
+        )
+    };
+    let refused = |a: &str| {
+        let plan = wsr_gha::literal_plan_arm64(workflow(a).as_bytes()).unwrap();
+        admitted_scripts(plan, "a").unwrap_err().to_string()
+    };
+    // Step 1 is unsupported, so only the scan can name step 2; the command is never echoed.
+    assert_eq!(
+        refused("{run: ls private}, {run: 'echo $RUNNER_OS'}, {run: 'echo $CI'}"),
+        "wsr run: job 'a' step 2 names RUNNER_, which the guest does not set; comments and quoted text count too"
+    );
+    // Job `b` names a variable but is not selected.
+    let error = refused("{run: echo ok}, {run: ls private}");
+    assert!(
+        error.contains("step 2 uses an unsupported guest command"),
+        "{error}"
+    );
 }
