@@ -475,8 +475,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   still inspect and affect each other through `/proc`: this is not isolation evidence.
   D-036's two device-access safety rows (December 29, 2026, same Mac, opt-in, not run by hosted CI), below the CLI
   through `run_ubuntu`, each after a control step that prints `ok`:
-  `ubuntu_step_sees_no_privileged_descriptor_and_root_only_consoles` sees descriptors 0-3 only (3 is `ls`'s own),
-  `root:root 600` for `/dev/hvc0`, `/dev/hvc1` and `/dev/console`, then exit 2 with
+  `ubuntu_step_has_descriptors_0_to_3_and_root_only_consoles` lists descriptors 0-3 only (3 is `ls`'s own;
+  it does not show what 0-2 open), `root:root 600` for `/dev/hvc0`, `/dev/hvc1` and `/dev/console`, then exit 2 with
   `ls: cannot open directory '/proc/1/fd': Permission denied`. `ubuntu_step_cannot_write_a_frame_to_the_result_port`
   runs `printf 'WSR\001' > /dev/hvc1`: exactly two frames, step 2 exit 2, empty stdout and stderr
   `/script.2: 1: cannot create /dev/hvc1: Permission denied`. `run_ubuntu` now also requires the helper call to end

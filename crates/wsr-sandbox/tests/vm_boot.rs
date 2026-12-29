@@ -546,7 +546,7 @@ fn ubuntu_proc_works_for_runner_but_refuses_kernel_settings() {
 
 #[test]
 #[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
-fn ubuntu_step_sees_no_privileged_descriptor_and_root_only_consoles() {
+fn ubuntu_step_has_descriptors_0_to_3_and_root_only_consoles() {
     let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
     // D-036's device-access row, step 2 exactly. Descriptor 3 is `ls`'s own directory handle.
     let step =
