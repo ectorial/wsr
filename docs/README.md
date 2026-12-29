@@ -42,7 +42,7 @@ flowchart LR
 | [Template migration](development/template-migration.md) | Tooling provenance and recovery rules |
 | [Crates](../crates/README.md) | Source inventory, maintenance dispositions and publication constraints |
 
-## Historical records and worker contracts
+## Historical records and paused work
 
 Completed records are grouped in the [archive](archive/README.md); worker contracts and
 checkpoints remain under [implementation](implementation/README.md) for saved external prompts.
