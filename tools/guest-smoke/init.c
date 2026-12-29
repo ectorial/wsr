@@ -8,7 +8,8 @@
 // job, overflow or hang (never reports). Any other privilege drop, descriptor close, exec, capture or
 // bound error, in any step, and any overflow outside job mode, fails closed: no frame is sent.
 // Built with -DWSR_UBUNTU, it is the Ubuntu guest's PID 1 instead: job mode only, sharing the frames and
-// the rules above, on a writable / where it first adds the account runner. Its steps run as that account.
+// the rules above, on a writable / where it first mounts /proc and adds the account runner. Its steps run as
+// that account.
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
@@ -234,11 +235,13 @@ static int append(const char *path, const char *line) {
     return fd >= 0 && close(fd) == 0 && ok;
 }
 
-// Mounts /dev as the smoke does but keeps / writable, requires / to be 0:0 with mode 0755 so the runner
-// cannot add entries there, then adds runner: passwd and group entries, a locked shadow entry and a home.
+// Mounts /dev as the smoke does but keeps / writable, mounts a read-write procfs on /proc (its sysctl and
+// trigger files belong to root), requires / to be 0:0 with mode 0755 so the runner cannot add entries there,
+// then adds runner: passwd and group entries, a locked shadow entry and a home.
 static int runner_root(void) {
     struct stat root;
-    return mount("devtmpfs", "/dev", "devtmpfs", MS_NOSUID | MS_NOEXEC, NULL) == 0 && stat("/", &root) == 0 &&
+    return mount("devtmpfs", "/dev", "devtmpfs", MS_NOSUID | MS_NOEXEC, NULL) == 0 &&
+           mount("proc", "/proc", "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC, NULL) == 0 && stat("/", &root) == 0 &&
            root.st_uid == 0 && root.st_gid == 0 && (root.st_mode & 07777) == 0755 &&
            append("/etc/passwd", "runner:x:1001:1001::/home/runner:/bin/bash\n") &&
            append("/etc/group", "runner:x:1001:\n") && append("/etc/shadow", "runner:!:::::::\n") &&

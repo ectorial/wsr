@@ -75,7 +75,7 @@ pub fn guest_init() -> &'static [u8] {
 ///
 /// `tools/guest-smoke/test.sh` checks this build as it checks [`GUEST_INIT_SHA256`]'s.
 pub const GUEST_INIT_UBUNTU_SHA256: &str =
-    "c5fee21145917517f9b128ca93fa4178606586ca0ca2a36efeab6e1cedcb5c7e";
+    "6b956b07cdf050c964f26da126708ae5c69a5edc425b2886c312072083bd6350";
 
 /// The Ubuntu guest's prebuilt PID 1 (D-038), a stripped static ARM64 Linux executable with the
 /// same notices as [`guest_init`]. Unlike it, the job runs on a writable root as `runner`, UID and

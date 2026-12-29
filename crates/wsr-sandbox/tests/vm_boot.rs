@@ -461,7 +461,8 @@ const OVERFLOW: &[u8] = b"WSR\x01\x00\x00\x01\x00\x01\x00\x00\x00\x00";
 #[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
 fn ubuntu_job_runs_as_runner_on_a_root_its_steps_share() {
     let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
-    // `/tmp` is 1777 in the archive and on the root: PID 1 mounts only `/dev`. `yes` makes "wsr\n" 32,768 times.
+    // `/tmp` is 1777 in the archive and on the root: PID 1 mounts only `/dev` and `/proc`.
+    // `yes` makes "wsr\n" 32,768 times.
     let one = "cat /etc/os-release\nyes wsr | head -c 131072 > /tmp/marker\n";
     let two = "wc -c < /tmp/marker\nyes wsr | head -c 131072 | cmp - /tmp/marker\nid -un\nid -u\nid -g\n\
         grep '^runner:' /etc/passwd\nstat -f -c %T /\nstat -c '%u:%g %a' /\nif touch /probe; then exit 9; fi\n";
@@ -512,4 +513,26 @@ fn ubuntu_overflow_after_a_step_keeps_that_steps_frame() {
     let mut bytes = b"WSR\x01\x00\x00\x00\x00\x04\x00\x00\x00\x00one\n".to_vec();
     bytes.extend(OVERFLOW);
     assert_eq!(outcome, HelperOutcome::Stopped(bytes));
+}
+
+#[test]
+#[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
+fn ubuntu_proc_works_for_runner_but_refuses_kernel_settings() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    // A pipeline's status is its last command's; any message an earlier one printed would be in stderr.
+    let step = "grep ' /proc ' /proc/self/mounts\n\
+        free | head -n 1 | tr -s ' '\nfree | sed -n 2p | cut -d ' ' -f 1\ndf --output=target /\n\
+        grep -E '^(Uid|CapEff|NoNewPrivs):' /proc/self/status\n\
+        stat -c '%U:%G %a' /proc/sys/vm/drop_caches /proc/sys/kernel/hostname\n\
+        before=$(cat /proc/sys/kernel/hostname)\n\
+        if printf wsr | tee /proc/sys/kernel/hostname > /dev/null; then exit 9; fi\n\
+        [ -n \"$before\" ]\n[ \"$(cat /proc/sys/kernel/hostname)\" = \"$before\" ]\n\
+        if test -w /proc/sys/vm/drop_caches; then exit 8; fi\n";
+    let out = "proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0\n\
+        \x20total used free shared buff/cache available\nMem:\nMounted on\n/\n\
+        Uid:\t1001\t1001\t1001\t1001\nCapEff:\t0000000000000000\nNoNewPrivs:\t1\n\
+        root:root 200\nroot:root 644\n";
+    let err = "tee: /proc/sys/kernel/hostname: Permission denied\n";
+    let expected = vec![(0, out.to_string(), err.to_string())];
+    assert_eq!(frames(run_ubuntu(&[step])), expected);
 }

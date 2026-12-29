@@ -1005,7 +1005,7 @@ still reserved, so a 1 GiB guest has well under 1 GiB for files. The 256 MiB gue
 `wsr run` boots is too small; 1 GiB, which `BootFiles::run_ubuntu_helper` requests, is provisional. The boot PR records usable
 root capacity, free space after boot and host staging memory. Measure concurrent peaks before D-032
 admission relies on them; gate package installs and Java/Maven on measured capacity. Warm start adds
-hashing about 102 MB, staging it under `/tmp` and unpacking it. Nothing has been timed.
+hashing about 102 MB, staging it under `/tmp` and unpacking it; [status](status.md) has first timings.
 
 **Migration cost:** a second pinned asset in `store.rs`, which caps base images at 2 MiB today; tar reading
 that accepts pax headers with only the three time keys and hard links, refusing every other key; a
@@ -1033,9 +1033,10 @@ unchanged in each. (a) to (c) claim no milestone; any Ubuntu boot needs (c). (d)
 evidence and follows milestone 1, whose D-036 Refusals row in [status](status.md) is still partial.
 
 **December 28 exception to that order:** (d)'s opt-in tests may merge first. That row still lacks a run of the
-`wsr` binary that downloads a wrong-sized or altered archive, which its fixed URLs prevent; library tests cover
-the refusal. Waiting would only delay finding boot problems, and `wsr run` does not change. (d) claims no
-milestone. Before `wsr run` uses Ubuntu, complete that row or record here why its evidence is enough.
+`wsr` binary that downloads a wrong-sized or altered archive: the binary has no URL override for injecting such
+a response. Library tests cover the refusal. Waiting would only delay finding boot problems, and `wsr run`
+does not change. (d) claims no milestone. Before `wsr run` uses Ubuntu, complete that row or record here why
+its evidence is enough.
 
 - **(a) Conversion.** Synthetic tests refuse absolute or `..` member names, other pax keys, device nodes
   and hard links to unsafe or absent names; symlink targets stay verbatim and are never followed on the
@@ -1062,6 +1063,18 @@ milestone. Before `wsr run` uses Ubuntu, complete that row or record here why it
   network, disk or shared-directory device; the cached image digest is unchanged. Record memory as above
   and boot time. A failed boot leaves this amendment unproven: Ubuntu support is not claimed until
   milestone 2 passes.
+
+**December 28, 2026 note — `/proc` in the Ubuntu guest.** **Choice:** before adding `runner`, the Ubuntu PID 1
+mounts an ordinary read-write procfs on `/proc` with `nosuid`, `nodev` and `noexec`, as on a normal Ubuntu
+machine. If the mount fails, setup fails and no frame is sent. The BusyBox guest is unchanged. **Why:** `free`,
+`df`, many other tools and the JVM read `/proc`, often their own `/proc/self` files. Kernel settings stay
+protected because steps run as UID 1001 without capabilities and with `no_new_privs`, and the settings and
+trigger files belong to root. Rejected: leaving `/proc` empty, which breaks those tools; a read-only `/proc`,
+which departs from Ubuntu without protecting anything the file owners do not; and `hidepid`, which hides only
+other UIDs' processes, here PID 1 and kernel threads, while every step shares one UID. **Tradeoff:** processes
+with the same UID can inspect and affect each other through `/proc`, including processes left over from an
+earlier step. That is within D-036's exception that steps can interfere with each other; it is not an isolation
+claim. `/sys`, `/dev/fd`, `/dev/shm` and `/dev/pts` remain open. Evidence is in [status](status.md).
 
 Track delivery in the [Ubuntu roadmap](roadmap.md#ubuntu-runner-milestones).
 
