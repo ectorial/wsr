@@ -1,6 +1,7 @@
 # WSR dogfood workflows
 
-The `example-vm-*` workflows run through `wsr run` on Apple silicon. The shell and Python
+The `example-vm-*` workflows run through `wsr run` on Apple silicon Macs, in a build that embeds
+the VM helper. The shell and Python
 examples do not run in WSR yet; they are intended to once GHA-to-IR translation and execution
 are implemented. Canonical example workflows live in `.github/workflows/` and have **only** a
 `workflow_dispatch` trigger, for manual runs on GitHub with the same files. No copied

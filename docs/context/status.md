@@ -609,7 +609,7 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   again for the late status, then green; removing the reap is caught). A failed kill is untested. Only
   `BootFiles::run_helper` calls it; the VM-stop check is under `run_helper` below, and step-versus-job process
   lifetime (WSR-04) is untested. It is not isolation evidence.
-- [x] `wsr-sandbox::BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT job N SECONDS 256` with an empty
+- [x] `wsr-sandbox::BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT "job N" SECONDS 256` with an empty
   environment under `supervise_helper`. Only exit 0 reads `result.bin`, up to the helper's 1 MiB plus eight headers; a
   missing or larger file is an error, another exit is a failure with its code, and an exit first seen at or after
   the deadline a timeout. Reaping after SIGKILL and reading the file have no time bound. Unit tests stage

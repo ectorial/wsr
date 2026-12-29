@@ -100,7 +100,7 @@ uses the same files. Without `swiftc`, or unless host and target are both Apple 
 is embedded and `wsr run` refuses setup after admission and host checks, before the guest cache or any download.
 `supervise_helper` will bound the helper's lifetime: a status first seen at or after its deadline is
 reported as none, and a running helper is killed and reaped. A failed kill returns an error instead.
-`BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT job N SECONDS 256` with an empty environment
+`BootFiles::run_helper` runs the staged helper as `KERNEL INITRAMFS OUT "job N" SECONDS 256` with an empty environment
 under that deadline and returns the raw, untrusted `result.bin` only after exit 0. A missing file or one over
 the helper's 1,048,680-byte bound (1 MiB of logs plus eight 13-byte headers) is an error.
 Other exits and timeouts carry no results. An exit first seen at or
