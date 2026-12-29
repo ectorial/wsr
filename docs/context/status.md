@@ -456,13 +456,23 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   1000, marker size 131,071, other marker contents, 65,535 bytes expected, 65,536 in the overflow step, a wrong cache
   pin, and 256 MiB (`TimedOut` after 60 s). The helper is unchanged, so `vm_helper_config` and `vm_helper_source`
   still apply. One-off observations from an uncommitted test (debug build): `stat -f /` showed 113,673 4 KiB blocks
-  (465,604,608 bytes) with 87,397 free (357,978,112 bytes) after boot; `/proc` and `/sys` are empty, so `free` fails
-  and `df /` warns that it cannot read the mount table. The staged job image was 101,318,436 bytes in memory (a
+  (465,604,608 bytes) with 87,397 free (357,978,112 bytes) after boot; `/proc` and `/sys` were empty, so `free` failed
+  and `df /` warned that it could not read the mount table. The staged job image was 101,318,436 bytes in memory (a
   134,217,728-byte buffer) and in `/tmp`; the test process peaked at 124-128 MB resident (`/usr/bin/time -l`,
   including the 18.9 MB kernel). Loading the cached image took 0.23 s and the helper call, boot to result, 0.23-0.24
   s, in 3 runs. The VM's own memory and concurrent jobs were not measured.
   `orphaned_helper_stops_its_guest_after_seconds` failed intermittently during this work: the helper could inherit the
   pipe of the test's `ps` listing, which then blocked until the helper exited. PR #240 fixed that in the test.
+  `ubuntu_proc_works_for_runner_but_refuses_kernel_settings` (December 28, 2026, same Mac, opt-in, not run by hosted
+  CI) runs one step as `runner` after the Ubuntu PID 1 began mounting procfs (D-038 `/proc` note). Before that change
+  it failed with `grep: /proc/self/mounts: No such file or directory`. After it, `/proc/self/mounts` lists
+  `proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0`; `free` prints its header and `Mem:` row and
+  `df --output=target /` prints `/`, with nothing on stderr; `/proc/self/status` shows UID 1001, an all-zero `CapEff`
+  and `NoNewPrivs: 1`; writing `kernel.hostname` fails with `Permission denied` and leaves its value unchanged; and
+  root-owned 0200 `/proc/sys/vm/drop_caches` is not writable (`test -w`, never written). The pinned kernel has no
+  `/proc/sysrq-trigger`. It passed alone and in 2 runs of the whole opt-in suite; dropping `MS_NODEV` or adding
+  `MS_RDONLY` each made it fail. `/sys` stays empty. Same-UID processes, including leftovers of earlier steps, can
+  still inspect and affect each other through `/proc`: this is not isolation evidence.
   Architecture, Bash defaults, GNU utilities, APT, a glibc program and comparison with GitHub remain open: no Ubuntu
   support or milestone 2 is claimed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
