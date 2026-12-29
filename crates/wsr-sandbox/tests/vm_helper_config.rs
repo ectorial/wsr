@@ -45,7 +45,7 @@ fn run(source: &str) -> (Option<i32>, String, String) {
         .arg(&kernel)
         .arg(&initramfs)
         .arg(dir.path())
-        .args(["job", "5"])
+        .args(["job", "5", "256"])
         .output()
         .unwrap();
     let text = |bytes| String::from_utf8(bytes).unwrap();

@@ -432,6 +432,13 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   scripts, green after; padding before validation fails the refusal test, December 28, 2026). No real cached image
   was staged in a test. `wsr run` does not call it and nothing boots it, so (c)'s host-side evidence is in place but
   guest behavior is unproven until (d); Ubuntu support is not claimed.
+- [ ] The VM helper takes the guest's memory as a final `MIB` argument and refuses anything but 256 or 1024
+  before configuring a VM (WSR-27, D-038). `run_helper`, which `wsr run` uses, passes 256; `run_ubuntu_helper`
+  passes 1024. Unit tests check both values through a stand-in and seven refusals with exit 1 through the signed
+  helper (red with the old helper, green after, December 28, 2026). `vm_boot::an_initramfs_the_size_of_ubuntus_runs_with_1_gib_but_not_256_mib`
+  (opt-in, one Apple silicon Mac) pads the Alpine job image with a 101,299,064-byte zero file: with 1 GiB, a
+  one-step job returned its exact frame; with 256 MiB, the guest stopped in about 0.2 s with no frame and `child
+  failed` from init, in 14 of 14 runs. That is a synthetic payload: Ubuntu was not booted and is not claimed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and
