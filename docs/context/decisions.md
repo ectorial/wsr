@@ -552,8 +552,8 @@ or resolution contract before admission; the initial subset must reject unresolv
 rather than claim complete discovery. Executables produced by workflow build/setup steps require
 an explicit execution policy and are not automatically unsupported catalog tools. No automatic
 installation/replay follows a failed side-effecting command. Exact interfaces remain open.
-December 29, 2026: for `wsr run` in the pinned Ubuntu guest, the image is the declared tool inventory and an
-unresolved command fails in the guest instead (see D-036's December 29 amendment). Provisioning is unchanged.
+December 29, 2026: once the switch in D-036's December 29 amendment merges, for `wsr run` in the pinned Ubuntu
+guest the image is the declared tool inventory and an unresolved command fails in the guest. Provisioning is unchanged.
 
 **Initial admission boundary:** requirements dependent on unavailable job/step outputs are
 rejected before any workload executes unless all possible required tools/targets can be resolved
@@ -960,8 +960,8 @@ character as Rust's `escape_debug` does (ESC as `\u{1b}`) and each invalid byte 
 byte-identical and must be treated as untrusted. Unit tests cover both streams, terminal and redirected.
 
 **Silent wrong answers.** The guest has no `GITHUB_*`, `RUNNER_*` or `CI` variables, no `GITHUB_ENV`, `GITHUB_OUTPUT`,
-`GITHUB_PATH` or `GITHUB_STEP_SUMMARY` file, no workflow commands, no checkout or workspace (steps start in an
-empty `/home/runner`), no network and not GitHub's runner image.
+`GITHUB_PATH` or `GITHUB_STEP_SUMMARY` file, no workflow commands, no checkout or workspace (the job starts in an
+empty `/home/runner`; later steps see files earlier ones left), no network and not GitHub's runner image.
 
 - Refused before boot, naming the job and step without script text: `${{` and NUL, as today, and any script of the
   selected job, checked before cache access, containing `GITHUB_` or `RUNNER_` not preceded by an ASCII letter,
@@ -974,12 +974,13 @@ empty `/home/runner`), no network and not GitHub's runner image.
   ([`ScriptHandler.cs`](https://github.com/actions/runner/blob/main/src/Runner.Worker/Handlers/ScriptHandler.cs)),
   ends lines at CR, LF or CRLF, and trims Unicode whitespace before `::` (`TryParseV2`) or finds `##[` anywhere
   (`TryParse`, [`ActionCommand.cs`](https://github.com/actions/runner/blob/main/src/Runner.Common/ActionCommand.cs)).
-  So split at CR and LF, include an unterminated last line, decode invalid UTF-8 lossily, and flag a line that
-  starts with `::` after Unicode whitespace or contains `##[`. Print the logs, then exit 1 naming the step, even
-  if every step exited 0; if a step failed, report both. Commands such as `add-mask` and `stop-commands` change
-  what follows, and sorting them is the partial implementation this avoids. It also flags malformed markers,
-  unregistered names, text after `stop-commands` and ordinary text that looks like a marker. Unit tests cover
-  stderr and a job where one step prints a command and a later one fails.
+  Its .NET reader drops a stream's leading byte order mark, which lossy decoding and trimming keep. So drop one
+  UTF-8 BOM at each stream's start, split at CR and LF, include an unterminated last line, decode invalid UTF-8
+  lossily, and flag a line that starts with `::` after Unicode whitespace or contains `##[`. Print the logs, then
+  exit 1 naming the step, even if every step exited 0; if a step failed, report both. Commands such as `add-mask`
+  and `stop-commands` change what follows, and sorting them is the partial implementation this avoids. It also
+  flags malformed markers, unregistered names, text after `stop-commands` and ordinary text that looks like a
+  marker. Unit tests cover stderr, a leading BOM and a job where one step prints a command and a later one fails.
 - Notice only: the experimental notice adds that the guest has no checkout, network or GitHub variables and only
   Ubuntu Base's commands. These usually fail loudly, but not always: `ls` in the empty start directory succeeds, and
   `printenv CI`, `env | grep`, `eval` or a variable name built at run time pass the scan and read nothing. No text
@@ -1013,8 +1014,19 @@ the step; the result can then differ silently from GitHub's.
   through `/proc/1/fd`; this, and the same for `/dev/hvc0` and `/dev/console`, is not yet tested. Log text can
   imitate any message. The result is `wsr`'s process exit status; there is no final success message.
 
-Before the list is removed, opt-in VM tests must pass the safety rows below. An unexpected outcome is diagnosed
-before any change to PID 1 or its pin.
+**Safety qualification, before the switch.** Today's admission refuses the four safety rows below, so opt-in tests
+run their scripts through `run_ubuntu` (`crates/wsr-sandbox/tests/vm_boot.rs:410`), below the CLI. Each asserts the
+helper outcome, every returned code and frame, the stress rows' evidence of start, and a bounded teardown: the whole
+call ends within the deadline plus 10 s, which today's watcher does not check, and no VM service remains. An
+unexpected outcome is diagnosed before any change to PID 1 or its pin. The CLI's exit status and messages for these
+scripts are tested after the switch, in the acceptance sweep.
+
+**Evidence of start.** PID 1 sends frames only after the last step (`init.c:199-214, 266-286`): a setup failure or
+the deadline returns none, not even step 1's, and a signal or overflow in step 2 replaces its logs. So a stress row
+passes only with evidence, surviving its outcome, that its workload started; without it, or on 126, 127 or a setup
+failure, the result is inconclusive and fails until diagnosed. PID 1's `init started` shows only a boot. The kernel
+log goes to `/dev/hvc0` (`vm.swift:66`), but the helper saves it only on a normal finish and does not return it, and
+whether the pinned kernel logs an out-of-memory kill is untested: slice 1 chooses and verifies the mechanism.
 
 **Rejected:**
 
@@ -1028,14 +1040,12 @@ before any change to PID 1 or its pin.
 
 **Migration cost:** no plan, cache, image, PID 1 or protocol change unless a safety row fails. `PROBES`,
 `admitted_script`, `bare_text`, `quoted_text` and `GUEST_COMMANDS` (`run.rs:156-259`) give way to the variable scan;
-their unit tests (`run.rs:1276-1447`) and CLI refusal tests become scan tests or run tests. Users gain scripts; a
-script naming a GitHub variable is still refused, with a new reason. Earlier status entries stay as history.
+their unit tests (`run.rs:1276-1447`) and CLI refusal tests become scan tests or run tests.
 
-**Acceptance (planned behavior):** each row is a one-job `ubuntu-24.04-arm` file run through the `wsr` binary on
-Apple silicon, opt-in. "Fails" means exit 1 within the deadline plus 10 s, never success, and an independent check
-that no helper or VM process remains. In the last four (safety) rows, step 1 is a control that prints `ok` and exits
-0, and step 2 is the script; `start` must print wherever step 2's log survives. Any outcome not listed, including
-success, fails the test.
+**Acceptance (planned behavior, after the switch):** each row is a one-job `ubuntu-24.04-arm` file run through the
+`wsr` binary on Apple silicon, opt-in. "Fails" means exit 1 within the deadline plus 10 s, never success, and an
+independent check that no helper or VM process remains. In the last four (safety) rows, step 1 is a control that
+prints `ok` and exits 0, and step 2 is the script. Any outcome not listed, including success, fails the test.
 
 | Script | Required result | GitHub reference |
 | --- | --- | --- |
@@ -1043,23 +1053,24 @@ success, fails the test.
 | `x=wsr; echo "${x}-$((1 + 2))"` | Exit 0, stdout `wsr-3` | Yes |
 | `wsr-missing-command` | Fails naming step 1 and code 127; the guest's stderr line ends `wsr-missing-command: not found`, followed by the hint | Yes: code 127 and that ending (dash's line names the script path, which differs) |
 | `echo "a=b" >> "$GITHUB_OUTPUT"` | Exit 1 before any VM starts, naming the job, step and `GITHUB_`; no step output | No |
-| `printf '%s%s\n' : ':warning::x' >&2`, then step 2 `exit 3` | Both logs print; fails naming step 1's workflow command and step 2's code 3 | No |
+| `printf '%s%s\n' : ':warning::x' >&2`, then step 2 `echo two; exit 3` | Both logs print, including `two`; fails naming step 1's workflow command and step 2's code 3 | No |
 | `ls /proc/self/fd; stat -c '%U:%G %a' /dev/hvc0 /dev/hvc1 /dev/console; ls /proc/1/fd` | Lists 0-3 (3 is `ls`'s own), prints `root:root 600` three times, then fails naming step 2; `Permission denied` | No |
 | `printf 'WSR\001' > /dev/hvc1` | Fails naming step 2 and code 2 (dash's, to verify in the guest); `Permission denied`; two frames | No |
-| `echo start; perl -e 'push @a, "x" x 1e6 while 1'` | Fails: a nonzero code, a signal, no results or the deadline | No |
-| `echo start; b() { b \| b; }; b` | Fails: a nonzero code, a signal, no results, log overflow or the deadline | No |
+| `echo start; perl -e 'push @a, "x" x 1e6 while 1'` | With evidence that perl started: fails with a code other than 126 or 127, a signal, no results or the deadline | No |
+| `echo start; b() { b \| b; }; b` | With evidence that `b` started: fails with a code other than 126 or 127, a signal, no results, log overflow or the deadline | No |
 
 **Delivery:** PRs of about 100-200 changed lines, each passing CI alone and claiming no milestone; adjacent slices
 may merge where that stays within the limit.
 
-1. Opt-in safety tests through `run_ubuntu` for the four safety rows.
+1. The safety qualification above, through `run_ubuntu`, including the evidence-of-start mechanism.
 2. Safe terminal rendering, with unit tests for both streams.
 3. The workflow-command check, the 127 hint and the notice text in `stage_job`, with stand-in tests seen red first.
 4. The variable scan and its tests, run while the command list is still enforced.
-5. Migration of the existing admission unit and CLI tests to scan or run tests.
-6. The switch, after 1-3: remove the list and update `docs/cli/README.md` and `README.md`. A separate acceptance
-   sweep for the remaining rows if it does not fit.
-7. GitHub reference runs for the marked rows, recorded in [reference runs](../../tests/reference-runs.md).
+5. Migration of the existing admission tests to scan or run tests, unit and CLI parts possibly separate, keeping
+   the CLI check that a refused job never reaches guest setup (`crates/wsr/tests/cli.rs:594-626`).
+6. The switch, after 1-5: remove the list and update `docs/cli/README.md` and `README.md`.
+7. The CLI acceptance sweep for every row above, safety rows included, unless it fits in 6.
+8. GitHub reference runs for the marked rows, recorded in [reference runs](../../tests/reference-runs.md).
 
 This covers `shell: sh` only. Ubuntu milestone 2 still needs Bash defaults, a separate shape change for GitHub's
 `bash -e {0}` and `bash --noprofile --norc -eo pipefail {0}` with its own tests, and APT. These scripts can query
