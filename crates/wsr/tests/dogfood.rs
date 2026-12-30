@@ -91,6 +91,18 @@ Job: steps
     Shell: sh (not selected)
 ";
 
+const VM_BASH: &str = "Workflow: Example VM bash
+Inspection only; execution compatibility is not assessed.
+Trigger: workflow_dispatch (not evaluated)
+Permissions: {} (requested; not granted)
+Job: steps
+  Runner: ubuntu-24.04-arm
+  Timeout minutes: 5 (not applied)
+  Step 1: run (Bash with no shell declared)
+  Step 2: run (Bash declared)
+    Shell: bash (not selected)
+";
+
 const VM_FAIL: &str = "Workflow: Example VM fail
 Inspection only; execution compatibility is not assessed.
 Trigger: workflow_dispatch (not evaluated)
@@ -108,7 +120,7 @@ Job: steps
 
 // Golden table: (file, workflow name, run-name prefix, job report). An empty prefix means no
 // `mode` input or run name; the last field is then the whole report.
-const CASES: [(&str, &str, &str, &str); 7] = [
+const CASES: [(&str, &str, &str, &str); 8] = [
     (
         "example-python.yml",
         "Example Python reference",
@@ -121,6 +133,7 @@ const CASES: [(&str, &str, &str, &str); 7] = [
         "Shell reference",
         SHELL,
     ),
+    ("example-vm-bash.yml", "Example VM bash", "", VM_BASH),
     ("example-vm-fail.yml", "Example VM fail", "", VM_FAIL),
     (
         "example-vm-missing.yml",

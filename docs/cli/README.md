@@ -193,8 +193,14 @@ jobs:
 prints nothing on stdout, and writes `error: wsr run: select exactly one job: wsr run FILE --job ID; list a file's
 jobs with wsr inspect FILE`.
 
-Select one independent job with up to eight literal `sh` steps. WSR does not check which commands a script uses. It
-passes each selected script unchanged to the guest's `sh -e`, including a script of only comments. The guest has only
+Select one independent job with up to eight literal `sh` or Bash steps. WSR does not check which commands a script uses. It
+passes each selected script unchanged to the guest, including a script of only comments. Each step's shell is
+resolved as on GitHub: the step's `shell`, else the job's `defaults.run.shell`, else the workflow's. `sh` runs as
+`sh -e`; a declared `bash` as `bash --noprofile --norc -e -o pipefail`; with no shell declared anywhere, as `bash -e`
+without `pipefail`. Any other shell (`pwsh`, `python`, a custom template, `BASH`, null or an expression) anywhere in
+the file refuses the whole file, even where a nearer `sh` or `bash` overrides it, and `defaults` stay exactly
+`{run: {shell: sh}}` or `{run: {shell: bash}}`. Bash's own messages and `$0` name `/bash.N`, not GitHub's temporary
+path. A comparison with GitHub is still pending. The guest has only
 Ubuntu Base's commands and no checkout, network, `sudo` or GitHub variables. A missing command normally returns 127,
 but the step can still succeed, for example in a pipeline. Programs that a step creates or copies may run in later steps, as UID 1001 in the guest.
 A refusal for `${{`, a NUL byte or a GitHub variable (below) names the job and the 1-based step. No refusal prints
@@ -211,7 +217,7 @@ a block scalar's trailing LF counts.
 Before cache access, WSR scans every script of the selected job as plain bytes. It refuses
 `GITHUB_` or `RUNNER_` not preceded by an ASCII letter, digit or underscore, and `$CI`, `${CI` or `${#CI` not followed by
 one. The error names the job, the 1-based step and `GITHUB_`, `RUNNER_` or `CI`, and says the guest does not set it, never
-the script. Comments and quoted text count. It does not find `printenv CI`, `env | grep` or a name built at run time. Other jobs
+the script. Comments and quoted text count. It does not find `printenv CI`, `[[ -v CI ]]`, `env | grep` or a name built at run time. Other jobs
 and previews are not scanned.
 
 After validation, WSR uses system curl to fetch missing Kata (38,348,343 bytes) and Ubuntu Base 24.04.5
@@ -366,7 +372,7 @@ quoted, fractional or an expression; step timeouts stay refused) and one or more
 an optional `shell: sh` and a literal `run` script (no `${{`, blank text or NUL). Workflow and job
 `defaults` are allowed only as exactly `{run: {shell: sh}}`; every step needs `sh` by step or
 inherited from either. WSR rejects nulls, other shells and extra fields even when a nearer
-`sh` overrides the declaration. The workflow, jobs and steps may each have a literal display `name`:
+`sh` overrides the declaration. Unlike `wsr run FILE --job ID`, it refuses `bash` and steps with no shell. The workflow, jobs and steps may each have a literal display `name`:
 a nonblank string without `${{` or NUL. Null, non-string and dynamic names are refused, as is
 `run-name`. Accepted names are dropped: they are never printed and do not affect `--check-plan`.
 The workflow and jobs may also declare exactly `permissions: {}`. It is dropped: it grants and

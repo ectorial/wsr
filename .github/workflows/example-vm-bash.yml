@@ -1,0 +1,19 @@
+name: "Example VM bash"
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  steps:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: "Bash with no shell declared"
+        run: |
+          arr=(one two three)
+          echo "${arr[1]} of ${#arr[@]}"
+          if shopt -oq pipefail; then echo "pipefail on"; else echo "pipefail off"; fi
+      - name: "Bash declared"
+        shell: bash
+        run: |
+          [[ abc == a* ]] && echo "double brackets"
+          if shopt -oq pipefail; then echo "pipefail on"; else echo "pipefail off"; fi

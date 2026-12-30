@@ -1,7 +1,7 @@
 //! Binary library root for wsr.
 //!
 //! Argument parsing, help/version, dispatch, and static workflow inspection are implemented.
-//! Only `wsr run FILE --job ID` executes: one job of literal `sh` scripts in a VM, experimentally.
+//! Only `wsr run FILE --job ID` executes: one job of literal `sh` or Bash scripts in a VM, experimentally.
 //!
 //! `crates/wsr` is the entry point to the wsr command-line interface.
 //! The Rust API exposed here is not considered public — it exists solely to

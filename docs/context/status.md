@@ -612,6 +612,16 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   `_=/usr/bin/env` beyond what it prints in the `sh` step. Dropping `-o pipefail` made both VM tests
   and the exact-bytes unit test fail (reverted). Not
   hosted CI, not CLI support (`wsr run` still passes only `sh`), not a GitHub comparison; no milestone or gate is closed.
+- [x] `wsr run FILE --job ID` runs Bash steps (December 30, 2026; the D-036 Bash note, CLI slice). A step's shell is its
+  `shell`, else the job's, else the workflow's `defaults.run.shell`: `sh`, declared `bash` (`pipefail`) or none (Bash
+  without `pipefail`); any other shell anywhere refuses the file. `--dry-run --literal-plan` and its
+  `--check-plan` comparison still accept only `sh`, which unit tests pin for both runner labels. Red first: the unit tests failed while the decoder
+  refused Bash, the assembled-image test failed with every step staged as `sh`, and both new `vm_examples` tests were
+  refused with the whole-file message with the CLI entry point made sh-only again (reverted). Then green on one Apple
+  silicon Mac: `cargo xtask ci` passed (509 tests), and all 17 opt-in `vm_examples` tests passed, including
+  `example-vm-bash.yml` (stdout `two of 3`, `pipefail off`, `double brackets`, `pipefail on`) and a `false | true` step that
+  fails with code 1 under `shell: bash` and passes with no shell. Not hosted CI. The GitHub comparison of
+  `example-vm-bash.yml` is still pending; no milestone or gate is closed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and

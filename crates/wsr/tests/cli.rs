@@ -760,6 +760,13 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
     // `c`'s wrong runner outranks both its own refused script and `b`'s, which is earlier in ID order.
     let shape = "wsr run: the whole workflow file, not only the selected job, must have only unconfigured push and workflow_dispatch triggers";
     refuse(jobs("ubuntu-latest", &step(nul)), shape, "github.sha");
+    // Only sh and bash are accepted; the message names them and never echoes the other shell.
+    let pwsh = "      - shell: pwsh\n        run: echo ok\n";
+    refuse(
+        workflow(&(step("echo ok") + pwsh + &tail), ""),
+        "whose shell is sh or bash by step or exact workflow or job defaults.run.shell, or, when none is declared, Bash without pipefail, optional needs",
+        "pwsh",
+    );
     refuse(
         workflow(
             &(step("echo ok") + &tail),
