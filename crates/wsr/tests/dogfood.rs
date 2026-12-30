@@ -240,7 +240,7 @@ fn dogfood_examples_inspect_with_expected_output_and_execute_nothing() {
 }
 
 // `wsr run FILE --job steps` validates the whole file (inspection, `needs`, the 5-minute limit, the
-// step and script limits, the command allowlist) before it checks the host, the helper or HOME. With
+// step and script limits, the variable scan) before it checks the host, the helper or HOME. With
 // a relative HOME it then stops on one of the errors below, before any cache access, download or VM.
 // Seeing one of them therefore means the file was accepted; a refused file gives a different message.
 #[test]

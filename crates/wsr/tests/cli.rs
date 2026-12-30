@@ -692,14 +692,10 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
         "wsr run: job 'a' has 9 steps; at most 8 steps are allowed\n",
         "private",
     );
-    // D-036 step 6 drops the selected job's `; expected ...` ending below.
-    // The trailing newline pins the end: the selected job `a` suggests the supported commands, any
-    // other job says only that no job accepts it, and neither message carries the other's ending.
+    // The trailing newline pins the end: only another job's message adds that no job accepts it.
     let unsupported = |job: &str, n: u32, what: &str| {
         let end = match job {
-            "a" => {
-                ", which is not supported; expected true, false, exit N, export -p, sleep N, echo TEXT, cat /etc/os-release, uname -m, id -u, id -un, ls --version or getconf GNU_LIBC_VERSION"
-            }
+            "a" => ", which is not supported",
             _ => ", which is not supported in any job of the file",
         };
         format!("wsr run: job '{job}' step {n} contains {what}{end}\n")
@@ -767,69 +763,6 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
         "; permissions other than {} are refused",
         "--literal-plan",
     );
-}
-
-// D-036 step 6 deletes this test with the command list. Its "another job's variable" case then
-// becomes a run test: a clean `a` beside a dirty `b` reaches guest setup instead of the list.
-#[test]
-fn command_list_refusals_name_the_step_without_its_text_and_touch_no_cache() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("flow.yml");
-    let refuse = |yaml: &str, job: &str, reason: &str, hidden: &str| {
-        fs::write(&file, yaml).unwrap();
-        let output = run_job_offline(&file, job, dir.path());
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(1), "{output:?}");
-        assert!(output.stdout.is_empty(), "{output:?}");
-        assert!(stderr.contains(reason), "{output:?}");
-        assert!(!stderr.contains(hidden), "{output:?}");
-        assert!(!dir.path().join("Library").exists(), "{output:?}");
-    };
-    let workflow = |steps: &str| {
-        format!(
-            "on: push\ndefaults: {{run: {{shell: sh}}}}\njobs:\n  a:\n    runs-on: ubuntu-24.04-arm\n    steps:\n{steps}"
-        )
-    };
-    let command = "wsr run: job 'a' step 2 uses an unsupported guest command; expected true, false, exit N, export -p, sleep N, echo TEXT, cat /etc/os-release, uname -m, id -u, id -un, ls --version or getconf GNU_LIBC_VERSION";
-    let (ok, private) = ("      - run: echo ok\n", "      - run: ls private\n");
-    refuse(
-        &workflow(&format!("{ok}{private}")),
-        "a",
-        command,
-        "private",
-    );
-    // Another job's variable does not veto the selection: `a` reaches the command list.
-    let other = "  b:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: echo $GITHUB_SHA\n";
-    refuse(
-        &(workflow(&format!("{ok}{private}")) + other),
-        "a",
-        command,
-        "GITHUB_",
-    );
-    // The scan names step 2 though step 1 is unsupported.
-    let steps = format!("{private}      - run: echo $RUNNER_OS\n{private}");
-    refuse(&workflow(&steps), "a", "step 2 names RUNNER_", "RUNNER_OS");
-    let smoke = include_str!("../../../tools/guest-smoke/workflow.yml");
-    refuse(smoke, "passing", "unsupported guest command", "kept");
-    // Exactly eight steps pass the count, so only the script stops the job.
-    for script in [
-        "echo private; true",
-        "true\nprivate",
-        "echo $(private)",
-        "echo \"$(private)\"",
-        "exit 256",
-    ] {
-        let steps = format!(
-            "{}      - run: echo \"Build done!\"\n      - run: {script:?}\n",
-            ok.repeat(6)
-        );
-        refuse(
-            &workflow(&steps),
-            "a",
-            "step 8 uses an unsupported guest command",
-            "private",
-        );
-    }
 }
 
 #[test]

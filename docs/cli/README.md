@@ -193,40 +193,24 @@ jobs:
 prints nothing on stdout, and writes `error: wsr run: select exactly one job: wsr run FILE --job ID; list a file's
 jobs with wsr inspect FILE`.
 
-Select one independent job with up to eight literal `sh` steps. Before cache access, every selected
-script must contain at least one command. Use one command per line, separated by LF. Blank lines and
-outer spaces and tabs are allowed. Use `true`, `false`, `exit N` (0–255 without leading zeros),
-`export -p` (exactly that line, which lists the guest's environment), `sleep N` (0–300 seconds,
-without leading zeros or a suffix), `echo TEXT` with optional ` >&2`, or one of these lines exactly, with
-no other operand, option, redirection or comment: `cat /etc/os-release`, `uname -m`, `id -u`, `id -un`,
-`ls --version` and `getconf GNU_LIBC_VERSION`. TEXT starts with an ASCII letter or digit and may contain ASCII
-letters, digits, spaces, underscores, periods and hyphens. TEXT may instead be one quoted word on
-one line, such as `echo "Build done!"` or `echo 'Cost: $5'`. It may use printable ASCII except
-backslash and its own quote; double quotes also refuse `$` and backticks. It may not be empty,
-start with `-`, start with `::` (even after spaces) or contain `##[` (GitHub workflow commands), or have text after
-the closing quote other than ` >&2`. Use a single space after the command and before redirection.
-A line whose first byte is `#`, after that trim, is a comment. It may hold only tabs and printable ASCII.
-A comment is not a command, so a script of only comments and blank lines is refused.
-A comment on the same line as a command is refused.
-To test time limits, use the exact line `while :; do :; done` with optional outer spaces and tabs.
-The remaining lines must also pass validation.
-Richer scripts such as the smoke harness examples remain previewable.
-A refusal names the job and the 1-based number of the first step that breaks these rules, never the script text.
+Select one independent job with up to eight literal `sh` steps. WSR does not check which commands a script uses. It
+passes each selected script unchanged to the guest's `sh -e`, including a script of only comments. The guest has only
+Ubuntu Base's commands and no checkout, network, `sudo` or GitHub variables. A missing command fails in the guest,
+normally with code 127. Programs that a step creates or copies may run in later steps, as UID 1001 in the guest.
+A refusal names the job and the 1-based step, never the script text.
 A run script with `${{` or a NUL byte anywhere in the file, even in an unselected job, is refused the same way, naming
-the first such job in ID order and its lowest such step, and saying which of the two it contains. For the selected job
-it ends `; expected true, false, exit N, export -p, sleep N, echo TEXT, cat /etc/os-release, uname -m, id -u, id -un, ls --version or getconf GNU_LIBC_VERSION`; for any other job it ends `, which is not supported in any job of
-the file`, because that job may use other literal commands. If any other part of
+the first such job in ID order and its lowest such step, and saying which of the two it contains. For a job other than
+the selected one it ends `, which is not supported in any job of the file`. If any other part of
 the workflow file is outside the supported shape, the whole file is refused, not only the selected job.
 Inspection runs first and reports its own error, which may name the field, such as a blank `run`. If the file
 passes inspection but is still outside the supported shape, the error states that shape, including that permissions
 other than `{}` are refused, and does not say which part broke it.
 WSR counts the selected job's decoded script text, and 1 MiB (1,048,576 bytes) in total is the most it accepts;
 a block scalar's trailing LF counts.
-Before the command check, and before cache access, WSR scans every script of the selected job as plain bytes. It refuses
+Before cache access, WSR scans every script of the selected job as plain bytes. It refuses
 `GITHUB_` or `RUNNER_` not preceded by an ASCII letter, digit or underscore, and `$CI`, `${CI` or `${#CI` not followed by
 one. The error names the job, the 1-based step and `GITHUB_`, `RUNNER_` or `CI`, and says the guest does not set it, never
-the script. It covers all steps first, so a later step's variable is reported even if an earlier step is unsupported.
-Comments and quoted text count. It does not find `printenv CI`, `env | grep` or a name built at run time. Other jobs
+the script. Comments and quoted text count. It does not find `printenv CI`, `env | grep` or a name built at run time. Other jobs
 and previews are not scanned.
 
 After validation, WSR uses system curl to fetch missing Kata (38,348,343 bytes) and Ubuntu Base 24.04.5

@@ -2,17 +2,19 @@
 
 ### Fix failure exit and size warning for `wsr run`
 
+- `wsr run FILE --job ID` no longer limits steps to a list of commands. It passes each literal `sh` script unchanged
+  to the guest, which has only Ubuntu Base's commands and no checkout, network, `sudo` or GitHub variables. A missing
+  command fails the step, normally with code 127. Later steps may run programs that earlier steps created.
 - `wsr run FILE --job ID` now runs the job in WSR's guest built from Ubuntu Base 24.04.5, instead of BusyBox,
   in a 1 GiB VM. It is not GitHub's runner image. The next run downloads about 30 MB, reusing a cached
   kernel, and caches a 101 MB image; later runs work offline.
   `export -p` now lists `HOME`, `PATH` and `PWD=/home/runner`.
 - `wsr run FILE --job ID` now accepts a step line `sleep N`, with N from 0 through 300 seconds.
 - `wsr run FILE --job ID` now also accepts these exact step lines: `cat /etc/os-release`, `uname -m`, `id -u`,
-  `id -un`, `ls --version` and `getconf GNU_LIBC_VERSION`. Other commands are still refused.
-- `wsr run FILE --job ID` now names the job and the step number when a step uses an unsupported command,
-  without echoing the script. It also names the job and step of a `run` script that contains
-  `${{` or a NUL byte, in any job of the file, and says which; it used to get the whole-file message. For the selected
-  job it adds `; expected true, false, exit N, export -p, sleep N, echo TEXT, cat /etc/os-release, uname -m, id -u, id -un, ls --version or getconf GNU_LIBC_VERSION`; for another job, `in any job of the file`.
+  `id -un`, `ls --version` and `getconf GNU_LIBC_VERSION`.
+- `wsr run FILE --job ID` now names the job and step of a `run` script that contains
+  `${{` or a NUL byte, in any job of the file, and says which, without echoing the script; it used to get the
+  whole-file message. For another job it adds `in any job of the file`.
   When the workflow file is otherwise outside the supported shape, it now
   describes that shape and says the rule covers the whole file and refuses permissions other than `{}`, instead of
   blaming the steps and runner. Nothing else changes.
@@ -28,7 +30,7 @@
 - `wsr run FILE --job ID` now escapes step logs written to an interactive terminal: control, format and other
   unprintable characters appear as Rust's `escape_debug` shows them (ESC as `\u{1b}`) and invalid UTF-8 bytes as
   `\xHH`; LF and tab pass. Stdout and stderr are decided separately. Redirected output is unchanged and still
-  untrusted. No command accepted today is known to print such characters.
+  untrusted.
 - `wsr run FILE --job ID` now exits 1 when a step prints a line that GitHub's runner may read as a workflow command
   (starting with `::` after whitespace, or containing `##[`), even if every step exited 0. WSR does not implement
   workflow commands. Logs still print first; the error names the first step that printed one, not the line.
@@ -42,20 +44,17 @@
 - `wsr run FILE --job ID` now says whether it refused a job for having more than 8 steps or for decoded scripts
   totalling more than 1 MiB (1,048,576 bytes), with the count or total, instead of one message for both.
   The size limit is now documented. The limits are unchanged.
-- `wsr run FILE --job ID` now accepts whole-line `#` comments in a job's scripts, such as `# build step`. A comment
-  may hold only tabs and printable ASCII. A script of only comments is still refused, and so is a comment on the
-  same line as a command.
+- `wsr run FILE --job ID` now accepts whole-line `#` comments in a job's scripts, such as `# build step`.
 - `wsr run FILE --job ID` now accepts the exact line `export -p`, which prints the guest's environment. It lists far
-  fewer variables than GitHub sets. Any other line starting with `export` is still refused.
+  fewer variables than GitHub sets.
 - `wsr run FILE --job ID` now accepts the exact line `while :; do :; done` for testing job time limits.
 - `wsr run FILE --job ID` now keeps the logs of finished steps when a signal kills a later step's shell, names that
-  step and exits 1. No accepted command is known to cause this.
+  step and exits 1.
 - `wsr run FILE --job ID` now refuses, before any cache access and with exit 1, a selected job whose script contains
   `GITHUB_` or `RUNNER_` not preceded by an ASCII letter, digit or underscore, or `$CI`, `${CI` or `${#CI` not followed
   by one. The guest sets no GitHub variables, so such a script can expand them empty and succeed with a different
   answer. The error names the job, the step number and `GITHUB_`, `RUNNER_` or `CI`, and says the guest does not set it;
-  it does not print the script. WSR scans every step of the selected job first, so it reports a step 2 variable even if
-  step 1 uses an unsupported command. It scans bytes, not shell syntax: a comment or `echo` text naming one of these
+  it does not print the script. It scans bytes, not shell syntax: a comment or `echo` text naming one of these
   variables, accepted before, is now refused. It does not find `printenv CI`, `env | grep` or a name built at run time.
   Other jobs and `--dry-run` are unchanged.
 

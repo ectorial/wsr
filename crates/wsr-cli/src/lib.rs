@@ -50,7 +50,7 @@ pub enum Cmd {
     /// Set up a repository (not implemented yet)
     Init,
 
-    /// Preview dependencies with --dry-run or run one selected literal-command ARM64 job in a VM on Apple silicon (experimental)
+    /// Preview dependencies with --dry-run or run one selected ARM64 job of literal `sh` scripts in a VM on Apple silicon (experimental)
     Run(RunArgs),
 
     /// Manage workflow watching (not implemented yet)
