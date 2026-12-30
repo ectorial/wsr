@@ -844,7 +844,7 @@ D-025 requires resolution before execution. For the first launcher, admit only a
 language of literal commands implemented by the pinned guest shell. This narrows D-036
 execution input without changing the literal plan, offline previews or the separate smoke
 harness. It grants no exception to D-019 or D-025 beyond the temporary job boundary above.
-For the Ubuntu guest, the December 29, 2026 amendment below replaces this command list once its switch merges.
+For the Ubuntu guest, the December 29, 2026 amendment below replaced this command list with its switch (delivery step 6).
 
 Check every decoded script in the selected job before cache access, acquisition or boot.
 Accept the whole script or refuse the job. Never run a shell to classify input. Start with
@@ -932,8 +932,7 @@ unchanged. The pinned image is the job's declared tool inventory: a command it l
 normally with exit 127, as on a GitHub runner that lacks the tool. For this guest only, this replaces the December
 20 admission amendment and its refinements, and D-025's rule that unresolved tool requirements are refused before
 execution. D-025 still governs everything WSR itself provisions: setup actions, toolchains, packages and downloads.
-It takes effect when the switch below merges; until then `admitted_script` (`crates/wsr/src/commands/run.rs:168`)
-stays enforced.
+It took effect when the switch (delivery step 6) merged.
 
 Unchanged: the literal plan and its shape refusals; offline previews; the decoder's `${{` and NUL refusals
 (`crates/wsr-gha/src/literal.rs:301`); every other refusal before boot (job selection, `needs`, 8 steps, 1 MiB,
@@ -944,9 +943,10 @@ trusted workflows should run until gate 3 passes.
 **Files created by job steps (WSR-29).** Decided December 29, 2026 under the owner's delegated technical
 authority. Once the command-list switch merges, a `wsr run` job may execute files its own steps create or
 copy, only inside the pinned Ubuntu guest, as UID 1001 under the same limits as any other step. Builds need
-this, and [GitHub Actions allows it](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/add-scripts).
-Later steps trust the files earlier steps leave behind. General scripts can already run arbitrary code there
-through `sh` or `perl`. Mounting the root `noexec` would break builds, and permitted interpreters could still
+this. [GitHub's guide](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/add-scripts)
+covers running checked-in scripts after `chmod`, not files a job creates.
+Later steps trust the files earlier steps leave behind. After the switch, general scripts can run arbitrary code there
+through `sh` or `perl` anyway. Mounting the root `noexec` would break builds, and permitted interpreters could still
 evaluate file contents. Scanning scripts cannot reliably identify programs created at run time. D-025 still
 governs everything WSR provisions. D-019 and D-021 remain unmet, so only trusted workflows should run.
 This policy adds no migration cost.
@@ -968,7 +968,7 @@ them and step logs reach the user's terminal. All of it is untrusted. A refusal 
 perform shows the user nothing about compatibility.
 
 **Terminal output.** Control sequences in step logs can hide diagnostics or, on some terminals, change the clipboard.
-Implemented by `shown` (`crates/wsr/src/commands/run.rs:321`) before the list is removed: when stdout or stderr is an
+Implemented by `shown` (`crates/wsr/src/commands/run.rs:317`) before the list is removed: when stdout or stderr is an
 interactive terminal, that stream passes LF, tab and printable characters of valid UTF-8, shows every other
 character as Rust's `escape_debug` does (ESC as `\u{1b}`) and each invalid byte as `\xHH`. Redirected streams stay
 byte-identical and must be treated as untrusted. Unit tests cover both streams, terminal and redirected.
@@ -1001,7 +1001,7 @@ empty `/home/runner`; later steps see files earlier ones left), no network and n
   scan finds every dynamic use. A result is not GitHub-equivalent until compared with a reference run.
 
 **Missing tools.** Exit 127 is an ordinary failed step: logs print, later steps never start and `wsr` exits 1 naming
-the step and code, as `run.rs:432` already does for any nonzero code. For 127, WSR adds one stderr line: the code
+the step and code, as `run.rs:428` already does for any nonzero code. For 127, WSR adds one stderr line: the code
 often means a command was not found, and the guest has Ubuntu Base's packages, not GitHub's runner image. It does not
 claim the cause: a script can `exit 127`, and a missing interpreter or loader gives 127 too. POSIX sets 127 for a
 command not found ([2.8.2](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_08_02)).
@@ -1056,10 +1056,10 @@ script writes 6 bytes before `b`. Only the first names its workload: another scr
   limits admit scripts can never be fully inventoried. The pinned image is already a digest-verified inventory.
 
 **Migration cost:** no plan, cache, image, PID 1 or protocol change unless a safety row fails. `PROBES`,
-`admitted_script`, `bare_text`, `quoted_text` (`run.rs:156-243`) and `GUEST_COMMANDS` (`run.rs:269`) are removed; the
-variable scan (`guest_variable`, `run.rs:248`) stays. Their unit tests (`run.rs:1531-1705`) are deleted with them; the
+`admitted_script`, `bare_text`, `quoted_text` (`run.rs:156-248`) and `GUEST_COMMANDS` are removed; the
+variable scan (`guest_variable`, `run.rs:253`) stays. Their unit tests (`run.rs:1526-1677`) are deleted with them; the
 CLI refusal tests already rely on the scan (delivery step 5). Keep `assembles_only_selected_scripts_in_step_order`
-(`run.rs:1089`), which passes allowed scripts through `admitted_scripts` and checks the assembled bytes for the
+(`run.rs:1067`), which passes allowed scripts through `admitted_scripts` and checks the assembled bytes for the
 selected job's scripts in step order.
 
 **Acceptance (planned behavior, after the switch):** each row is a one-job `ubuntu-24.04-arm` file run through the
@@ -1097,6 +1097,8 @@ may merge where that stays within the limit.
    `; expected ...` ending that `unsupported` in `guest_refusals_name_the_job_and_step_and_touch_no_cache` expects.
 6. The switch, after 1-5: remove the list, retain the selected-job assembly assertion through the remaining
    selection and scan path, and update `docs/cli/README.md` and `README.md`.
+   Delivered December 29, 2026, with the list-only tests above except `guest_command_boundaries`. That test and the
+   list code it uses (`run.rs:156-248`) are now test-only; deleting them is the remaining follow-up.
 7. The CLI acceptance sweep for every row above, safety rows included, unless it fits in 6.
 8. GitHub reference runs for the marked rows, recorded in [reference runs](../../tests/reference-runs.md).
 

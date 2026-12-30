@@ -1,6 +1,6 @@
 [package]
 name        = "wsr"
-description = "A pre-alpha local CI CLI scaffold; runs only literal-command jobs, experimentally, on Apple silicon"
+description = "A pre-alpha local CI CLI scaffold; runs only jobs of literal sh scripts, experimentally, on Apple silicon"
 version.workspace    = true
 edition.workspace    = true
 rust-version.workspace = true

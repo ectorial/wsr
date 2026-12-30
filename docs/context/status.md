@@ -496,7 +496,7 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   For D-036 (WSR-29, December 29, 2026), `ubuntu_job_runs_programs_created_by_an_earlier_step` passed through
   `run_ubuntu` on one Apple silicon Mac. The first step saw exit 126 before `chmod`. The next ran the shebang
   script and copied ELF by path, with the ELF reporting UID 1001. Opt-in, outside hosted CI. Isolation remains
-  unverified.
+  unverified. It passed in 6 observed runs; omitting `chmod` for the script made it fail with 126.
 - [ ] `wsr run FILE --job ID` boots the pinned Ubuntu guest (D-038, December 28, 2026): `ensure_ubuntu_guest` (kernel,
   then Ubuntu image), `append_ubuntu_job` and `run_ubuntu_helper` (1 GiB), with no flag or BusyBox fallback. The
   admitted commands are unchanged. On one Apple M4 Max, opt-in and not run by hosted CI, all 10 `vm_examples` and 5
@@ -534,7 +534,7 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   Both failed first on unescaped bytes, then passed; swapping the stream flags and escaping tab each failed a test.
   On one Mac, real VM runs under a pseudo-terminal (`script`): a temporary build that let `echo` print ESC, BEL and
   byte FF showed `\u{1b}[31mred\u{7} \xffend`, and the raw bytes when redirected; the Ubuntu example, unmodified, showed
-  the same lines as when redirected. No command accepted today is known to print such characters; redirected output
+  the same lines as when redirected. No command accepted then was known to print such characters; redirected output
   stays untrusted, and this is not isolation evidence.
 - [x] `wsr run FILE --job ID` fails a job whose step output has a possible workflow command, and hints at exit 127
   (D-036 "Silent wrong answers" and "Missing tools", December 29, 2026). Unit tests through `stage_job` and a
@@ -544,7 +544,7 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   first on the missing error and hint, then passed. On one Mac, a temporary build without the command list ran three
   jobs in real VMs: `::warning::x` on stderr before a step exiting 3, `##[group]b` with every step exiting 0, and a
   missing command. Each printed its logs and exited 1 with the expected messages. The 11 `vm_examples` tests passed
-  on the normal build. No command accepted today is known to print such a line, and this is not isolation evidence.
+  on the normal build. No command accepted then was known to print such a line, and this is not isolation evidence.
 - [x] `wsr run FILE --job ID` refuses a selected job whose scripts name `GITHUB_`, `RUNNER_` or `$CI`, `${CI`, `${#CI`
   (D-036 "Silent wrong answers", delivery step 4, December 29, 2026), before cache access and while the command list
   is still enforced. Unit tests cover the scan directly (14 matches, 12
@@ -560,6 +560,12 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   list-only tests fail. Forcing `guest_variable` to None as well fails 6 unit and 4 CLI tests; three of the four CLI
   failures were `download failed (exit status: 6)`, the fourth hit its relative `HOME`. Both mutations were reverted.
   Test-only; product behavior is unchanged.
+- [x] `wsr run FILE --job ID` passes every literal `sh` script that passes the remaining checks to the Ubuntu guest
+  unchanged; the command list no longer applies (D-036 delivery step 6, December 29, 2026). Opt-in `vm_examples` tests
+  `general_scripts_run_in_the_guest` (a pipeline, expansions, a program an earlier step created, beside an unselected
+  job naming `$GITHUB_SHA`) and `a_missing_command_fails_with_127_and_the_hint` failed on the list refusal, then passed
+  on one Mac, as did all 13 `vm_examples` and 5 `vm_teardown` tests; not hosted CI. The list code remains for one test until
+  the next PR. Not isolation evidence, a completed Ubuntu milestone or GitHub equivalence.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and
@@ -639,6 +645,7 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   first failure); all pass green. Not isolation evidence. The selected job's message ends `; expected true, false,
   exit N, export -p, sleep N, echo TEXT, cat /etc/os-release, uname -m, id -u, id -un, ls --version or getconf GNU_LIBC_VERSION`; another job's ends `, which is not supported in any job of the file`, since it may use other
   literal commands. The test pins each ending with the trailing newline. Observed red for each ending, then green.
+  D-036 step 6 (December 29, 2026) dropped the selected job's ending.
 - [x] The VM helper no longer stops every job after 20 s (WSR-16, D-036). `run_helper` passes it a watchdog of the deadline
   rounded up to whole seconds plus 5 s, a backstop if `wsr` dies, and refuses deadlines over 300 s; the helper refuses a
   missing, non-integer or out-of-range (1 to 305) value before configuring a VM. The guest smoke passes 20. December 25,

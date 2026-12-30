@@ -295,6 +295,63 @@ jobs:
     assert_eq!(run_file(&file), want);
 }
 
+#[test]
+#[ignore = "boots a real VM"]
+fn general_scripts_run_in_the_guest() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("general.yml");
+    // The unselected job's variable does not veto the selection; step 4 runs what step 3 created.
+    std::fs::write(
+        &file,
+        r#"on: workflow_dispatch
+permissions: {}
+jobs:
+  steps:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - shell: sh
+        run: |
+          printf 'b\na\n' | sort | head -n 1
+      - shell: sh
+        run: |
+          x=wsr; echo "${x}-$((1 + 2))"
+      - shell: sh
+        run: |
+          printf '%s\n' '#!/bin/sh' 'echo created ran' > "$HOME/made"
+          chmod u+x "$HOME/made"
+      - shell: sh
+        run: |
+          "$HOME/made"
+  other:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - shell: sh
+        run: echo "$GITHUB_SHA"
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        run_file(&file),
+        (Some(0), "a\nwsr-3\ncreated ran\n".to_owned(), String::new())
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM"]
+fn a_missing_command_fails_with_127_and_the_hint() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("missing.yml");
+    std::fs::write(
+        &file,
+        "on: workflow_dispatch\npermissions: {}\njobs:\n  steps:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - shell: sh\n        run: wsr-missing-command\n      - shell: sh\n        run: echo never\n",
+    )
+    .unwrap();
+    let stderr = "/script.1: 1: wsr-missing-command: not found\n\
+        warning: wsr run: exit code 127 often means a command was not found; the guest has Ubuntu Base's packages, not GitHub's runner image\n\
+        error: wsr run: step 1 exited with code 127\n";
+    assert_eq!(run_file(&file), (Some(1), String::new(), stderr.to_owned()));
+}
+
 /// The cached Ubuntu Base 24.04.5 image's name: its pinned SHA-256, as a literal.
 const IMAGE: &str = "sha256-09434e87590424f98cab8177e69e5ea0e4692507e590a448dff1430831531561";
 

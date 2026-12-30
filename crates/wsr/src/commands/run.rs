@@ -153,7 +153,9 @@ fn write_timeouts(out: &mut String, job: &JobSummary) -> std::fmt::Result {
     rows.iter().try_for_each(|row| writeln!(out, "  {row}"))
 }
 
+// The old D-036 command list, now used only by `guest_command_boundaries`; the next PR deletes them.
 // Read-only probes of the pinned Ubuntu guest, matched whole; D-036's December 28 refinement.
+#[cfg(test)]
 const PROBES: [&str; 6] = [
     "cat /etc/os-release",
     "uname -m",
@@ -165,6 +167,7 @@ const PROBES: [&str; 6] = [
 
 // D-036 admits complete literal lines only. Never normalize the staged bytes.
 // A whole-line comment is not a command; the guest shell discards it to the end of its line.
+#[cfg(test)]
 fn admitted_script(script: &str) -> bool {
     let mut seen = false;
     for line in script.split('\n') {
@@ -214,6 +217,7 @@ fn admitted_script(script: &str) -> bool {
     seen
 }
 
+#[cfg(test)]
 fn bare_text(text: &str) -> bool {
     text.as_bytes()
         .first()
@@ -226,6 +230,7 @@ fn bare_text(text: &str) -> bool {
 
 // One whole quoted word with nothing to expand. Backslash stays out because dash's echo expands
 // escapes, unlike Bash's or BusyBox's; `-` and runner workflow commands would also print differently.
+#[cfg(test)]
 fn quoted_text(text: &str) -> bool {
     let (quote, inner) = match text.as_bytes() {
         [quote @ (b'"' | b'\''), inner @ .., last] if last == quote => (*quote, inner),
@@ -266,14 +271,11 @@ fn guest_variable(script: &str) -> Option<&'static str> {
     })
 }
 
-const GUEST_COMMANDS: &str = "true, false, exit N, export -p, sleep N, echo TEXT, cat /etc/os-release, uname -m, id -u, id -un, ls --version or getconf GNU_LIBC_VERSION";
-
 fn admitted_scripts(mut plan: wsr_gha::LiteralPlan, id: &str) -> anyhow::Result<Vec<String>> {
     let scripts = plan
         .take_scripts(id)
         .ok_or_else(|| anyhow::anyhow!("wsr run: missing job scripts"))?;
     // Job IDs are validated identifiers; the script text is never echoed.
-    // Every step is scanned first, so a later step's variable is named even if an earlier step is unsupported.
     let named = scripts
         .iter()
         .enumerate()
@@ -281,12 +283,6 @@ fn admitted_scripts(mut plan: wsr_gha::LiteralPlan, id: &str) -> anyhow::Result<
     if let Some((index, name)) = named {
         anyhow::bail!(
             "wsr run: job '{id}' step {} names {name}, which the guest does not set; comments and quoted text count too",
-            index + 1
-        );
-    }
-    if let Some(index) = scripts.iter().position(|script| !admitted_script(script)) {
-        anyhow::bail!(
-            "wsr run: job '{id}' step {} uses an unsupported guest command; expected {GUEST_COMMANDS}",
             index + 1
         );
     }
@@ -492,11 +488,11 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
                     wsr_gha::Construct::Expression => "a ${{ }} expression",
                     wsr_gha::Construct::Nul => "a NUL byte",
                 };
-                // Another job may use other literal commands, so only the selected job gets the list.
+                // Only another job's refusal says that no job accepts it.
                 let end = if job == *id {
-                    format!("; expected {GUEST_COMMANDS}")
+                    ""
                 } else {
-                    " in any job of the file".to_owned()
+                    " in any job of the file"
                 };
                 // Job IDs are validated identifiers (inspection ran first); no script text is echoed.
                 anyhow::anyhow!("wsr run: job '{job}' step {step} contains {what}, which is not supported{end}")
@@ -1527,31 +1523,7 @@ fn failed_guest_preparation_returns_its_error_and_never_runs_the_helper() {
     assert!(ran.exists(), "the control helper did not run");
 }
 
-// D-036 step 6 deletes this test with the command list.
-// The smoke's job-builtins and job-builtin-false modes run these admitted jobs on the pinned guest sh.
-#[test]
-fn guest_smoke_builtin_jobs_are_admitted() {
-    let workflow = include_bytes!("../../../../tools/guest-smoke/workflow.yml");
-    let admitted = |id| admitted_scripts(wsr_gha::literal_plan_arm64(workflow).unwrap(), id);
-    assert_eq!(admitted("builtins").unwrap().len(), 3);
-    assert_eq!(admitted("builtin-false").unwrap().len(), 1);
-    assert!(admitted("unresolved").is_err());
-}
-
-// D-036 step 6 deletes this test with the command list.
-#[test]
-fn guest_command_refusal_names_the_first_bad_step_without_its_text() {
-    let workflow = include_bytes!("../../../../tools/guest-smoke/workflow.yml");
-    let error = admitted_scripts(wsr_gha::literal_plan_arm64(workflow).unwrap(), "passing")
-        .unwrap_err()
-        .to_string();
-    assert_eq!(
-        error,
-        "wsr run: job 'passing' step 1 uses an unsupported guest command; expected true, false, exit N, export -p, sleep N, echo TEXT, cat /etc/os-release, uname -m, id -u, id -un, ls --version or getconf GNU_LIBC_VERSION"
-    );
-}
-
-// D-036 step 6 deletes this test with the command list.
+// The PR after D-036 step 6 deletes this test with the command list.
 #[test]
 fn guest_command_boundaries() {
     for script in [
@@ -1766,22 +1738,5 @@ fn the_variable_scan_names_the_first_step_and_ignores_unselected_jobs() {
             .unwrap()
             .len(),
         2
-    );
-}
-
-// D-036 step 6 deletes this test with the command list.
-#[test]
-fn the_variable_scan_names_the_first_step_before_the_command_list_applies() {
-    let refused = |a: &str| admitted_job_a(a).unwrap_err().to_string();
-    // Step 1 is unsupported, so only the scan can name step 2; the command is never echoed.
-    assert_eq!(
-        refused("{run: ls private}, {run: 'echo $RUNNER_OS'}, {run: 'echo $CI'}"),
-        "wsr run: job 'a' step 2 names RUNNER_, which the guest does not set; comments and quoted text count too"
-    );
-    // Job `b` names a variable but is not selected.
-    let error = refused("{run: echo ok}, {run: ls private}");
-    assert!(
-        error.contains("step 2 uses an unsupported guest command"),
-        "{error}"
     );
 }
