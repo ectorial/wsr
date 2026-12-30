@@ -110,6 +110,43 @@ fn missing_example_fails_with_127_and_the_hint() {
 
 #[test]
 #[ignore = "boots a real VM"]
+fn bash_example_runs_both_bash_forms() {
+    // No `shell:` is Bash without pipefail; `shell: bash` has it.
+    assert_eq!(
+        run("example-vm-bash.yml"),
+        (
+            Some(0),
+            "two of 3\npipefail off\ndouble brackets\npipefail on\n".to_owned(),
+            String::new()
+        )
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM"]
+fn only_declared_bash_fails_a_failing_pipeline() {
+    let dir = tempfile::tempdir().unwrap();
+    let outcome = |shell: &str| {
+        let file = dir.path().join("pipeline.yml");
+        let workflow = format!(
+            "on: workflow_dispatch\npermissions: {{}}\njobs:\n  steps:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - {shell}run: |\n          false | true\n          echo after\n"
+        );
+        std::fs::write(&file, workflow).unwrap();
+        run_file(&file)
+    };
+    assert_eq!(
+        outcome("shell: bash\n        "),
+        (
+            Some(1),
+            String::new(),
+            "error: wsr run: step 1 exited with code 1\n".to_owned()
+        )
+    );
+    assert_eq!(outcome(""), (Some(0), "after\n".to_owned(), String::new()));
+}
+
+#[test]
+#[ignore = "boots a real VM"]
 fn quoted_echo_prints_its_word_unchanged() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("quoted.yml");

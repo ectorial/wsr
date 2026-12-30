@@ -1123,9 +1123,9 @@ This covers `shell: sh` only. Ubuntu milestone 2 still needs Bash defaults, a se
 `bash -e {0}` and `bash --noprofile --norc -eo pipefail {0}` with its own tests, and APT. These scripts can query
 APT and dpkg, but installing needs root and, for downloads, network (gap 5); steps have neither, as D-038 leaves open.
 
-**Bash steps in the guest (December 30, 2026; staging only).** GitHub runs a Linux step in one of three forms:
-`shell: sh` is `sh -e {0}`; no `shell:` is `bash -e {0}`, without `pipefail`; a declared `shell: bash` is
-`bash --noprofile --norc -e -o pipefail {0}`. PID 1 (`init.c`) still runs `/bin/sh -e /script.N` for every step.
+**Bash steps in the guest (December 30, 2026).** GitHub runs a Linux `sh` or Bash step in one of three
+forms (WSR runs no `pwsh`, `python` or custom templates): `shell: sh` is `sh -e {0}`; no `shell:`
+anywhere is `bash -e {0}`, without `pipefail`; a declared `shell: bash` is `bash --noprofile --norc -e -o pipefail {0}`. PID 1 (`init.c`) still runs `/bin/sh -e /script.N` for every step.
 `wsr-sandbox` therefore stages a Bash step's `script.N` as one fixed line, `exec /bin/bash -e /bash.N` or
 `exec /bin/bash --noprofile --norc -e -o pipefail /bash.N`, and puts the user's exact bytes in a second root-owned
 0444 file, `bash.N`. User text is never part of the fixed line, and `sh` steps are staged as before. The 8-script and
@@ -1137,9 +1137,10 @@ and a new argument format for no difference found in the exported variables. Tra
 `exec` per Bash step; Bash starts with `PWD` already set by `/bin/sh`, which it would otherwise set itself; and `$0`
 and Bash's own error text name `/bash.N`, not the temporary path GitHub uses.
 
-`wsr run` still accepts only `sh`; this changes nothing a user can see. The next slice is done when steps with no
-`shell:` and with `shell: bash` run through the CLI and match GitHub, while `--dry-run --literal-plan` and its
-`wsr:plan/sh` schema keep refusing anything but `sh`.
+`wsr run FILE --job ID` now also runs these through the CLI: each step's shell is its own `shell`, else the job's
+`defaults.run.shell`, else the workflow's, else none. Any other shell anywhere in the file still refuses the whole file,
+and `--dry-run --literal-plan` with its `wsr:plan/sh` schema keeps refusing anything but `sh`. The comparison with GitHub
+(`example-vm-bash.yml`) is still pending; until it is recorded, this is not claimed to match.
 
 ### D-037 — Product minimum Rust 1.87
 

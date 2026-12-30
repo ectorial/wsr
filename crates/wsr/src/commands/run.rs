@@ -21,22 +21,26 @@ const LINUX_LABELS: [&str; 3] = ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"
 /// GitHub-hosted arm64 Linux labels accepted only with an explicit `--linux-arch arm64`.
 const ARM64_LABELS: [&str; 2] = ["ubuntu-24.04-arm", "ubuntu-22.04-arm"];
 
-/// The supported workflow shape, the one text behind both refusals; arm64 only with an explicit
-/// `--linux-arch arm64` or for `--job`.
-fn literal_shape(arm64: bool) -> String {
+/// The shells `--literal-plan` accepts, and those `wsr run --job` accepts.
+const SH_ONLY: &str = "sh by step or exact workflow or job defaults.run.shell";
+const SH_OR_BASH: &str = "sh or bash by step or exact workflow or job defaults.run.shell, or, when none is declared, Bash without pipefail";
+
+/// The supported workflow shape behind both refusals, differing only in `shells`; arm64 only with
+/// an explicit `--linux-arch arm64` or for `--job`.
+fn literal_shape(arm64: bool, shells: &str) -> String {
     let runner = if arm64 {
         "ubuntu-24.04-arm"
     } else {
         "ubuntu-24.04"
     };
     format!(
-        "only unconfigured push and workflow_dispatch triggers (a scalar, a nonempty list without repeats or a nonempty mapping to null or {{}}) with {runner} jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names, optional empty workflow and job permissions ({{}}, which grants nothing) and no other fields"
+        "only unconfigured push and workflow_dispatch triggers (a scalar, a nonempty list without repeats or a nonempty mapping to null or {{}}) with {runner} jobs of one or more literal run steps whose shell is {shells}, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names, optional empty workflow and job permissions ({{}}, which grants nothing) and no other fields"
     )
 }
 
 /// The fixed `--literal-plan` refusal.
 fn literal_rule(arm64: bool) -> String {
-    format!("--literal-plan accepts {}", literal_shape(arm64))
+    format!("--literal-plan accepts {}", literal_shape(arm64, SH_ONLY))
 }
 
 /// Canonical built-in shell names; any other declared shell is redacted as custom.
@@ -177,7 +181,13 @@ fn guest_variable(script: &str) -> Option<&'static str> {
     })
 }
 
-fn admitted_scripts(mut plan: wsr_gha::LiteralPlan, id: &str) -> anyhow::Result<Vec<String>> {
+fn admitted_scripts(
+    mut plan: wsr_gha::LiteralPlan,
+    id: &str,
+) -> anyhow::Result<Vec<(wsr_sandbox::StepShell, String)>> {
+    let shells = plan
+        .shells(id)
+        .ok_or_else(|| anyhow::anyhow!("wsr run: missing job scripts"))?;
     let scripts = plan
         .take_scripts(id)
         .ok_or_else(|| anyhow::anyhow!("wsr run: missing job scripts"))?;
@@ -192,17 +202,21 @@ fn admitted_scripts(mut plan: wsr_gha::LiteralPlan, id: &str) -> anyhow::Result<
             index + 1
         );
     }
-    Ok(scripts)
+    let step_shell = |shell| match shell {
+        wsr_gha::RunShell::Sh => wsr_sandbox::StepShell::Sh,
+        wsr_gha::RunShell::BashDefault => wsr_sandbox::StepShell::BashDefault,
+        wsr_gha::RunShell::Bash => wsr_sandbox::StepShell::Bash,
+    };
+    Ok(shells.into_iter().map(step_shell).zip(scripts).collect())
 }
 
-fn assemble_job(scripts: &[String], image: &mut Vec<u8>) -> anyhow::Result<usize> {
-    let steps: Vec<_> = scripts
-        .iter()
-        .map(|s| (wsr_sandbox::StepShell::Sh, s))
-        .collect();
-    wsr_sandbox::append_ubuntu_job(image, &steps)
+fn assemble_job(
+    steps: &[(wsr_sandbox::StepShell, String)],
+    image: &mut Vec<u8>,
+) -> anyhow::Result<usize> {
+    wsr_sandbox::append_ubuntu_job(image, steps)
         .map_err(|error| anyhow::anyhow!("wsr run: guest image assembly failed: {error}"))?;
-    Ok(scripts.len())
+    Ok(steps.len())
 }
 
 #[cfg(unix)]
@@ -409,7 +423,7 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
             }
             wsr_gha::Refusal::Shape => anyhow::anyhow!(
                 "wsr run: the whole workflow file, not only the selected job, must have {}; permissions other than {{}} are refused",
-                literal_shape(true)
+                literal_shape(true, SH_OR_BASH)
             ),
         })?;
         let deadline = plan.timeout(id).unwrap_or(Duration::from_secs(300));
@@ -433,14 +447,14 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
             "wsr run: job '{id}' decoded scripts total {total} bytes; at most {} bytes are allowed",
             wsr_sandbox::MAX_JOB_SCRIPT_BYTES
         );
-        let scripts = admitted_scripts(plan, id)?;
+        let steps = admitted_scripts(plan, id)?;
         anyhow::ensure!(
             cfg!(all(target_os = "macos", target_arch = "aarch64")),
             "wsr run: guest setup requires macOS on Apple silicon"
         );
         let helper = wsr_sandbox::vm_helper();
         let warning = super::inspect::size_warning(file, "run", raw.len());
-        setup_job(&scripts, helper, deadline, &warning, || {
+        setup_job(&steps, helper, deadline, &warning, || {
             let home = std::env::var_os("HOME")
                 .map(std::path::PathBuf::from)
                 .filter(|home| home.is_absolute())
@@ -455,7 +469,7 @@ fn prepare_guest(args: RunArgs) -> anyhow::Result<()> {
 /// Runs after admission and host gates; `prepare` locates the cache and downloads missing files,
 /// so a build without the helper is refused first.
 fn setup_job(
-    scripts: &[String],
+    steps: &[(wsr_sandbox::StepShell, String)],
     helper: Option<&[u8]>,
     deadline: Duration,
     warning: &str,
@@ -465,7 +479,7 @@ fn setup_job(
         anyhow::anyhow!("wsr run: this build has no signed VM helper; build wsr from the repository with Xcode command line tools")
     })?;
     let mut guest = prepare()?;
-    let count = assemble_job(scripts, &mut guest.base_image)?;
+    let count = assemble_job(steps, &mut guest.base_image)?;
     #[cfg(unix)]
     {
         let (out, err) = (&mut std::io::stdout().lock(), &mut std::io::stderr().lock());
@@ -1000,6 +1014,30 @@ jobs:
     assert_eq!(image, expected);
 }
 
+#[test]
+fn assembles_each_step_with_the_shell_github_resolves_for_it() {
+    use wsr_sandbox::StepShell::{Bash, BashDefault, Sh};
+    // No default anywhere: a step with no shell is Bash without pipefail, which only `wsr run` accepts.
+    let plan = wsr_gha::try_literal_plan_arm64(
+        b"on: push
+jobs:
+  a:
+    runs-on: ubuntu-24.04-arm
+    steps: [{run: echo a}, {shell: sh, run: echo b}, {shell: bash, run: echo c}]
+",
+    )
+    .unwrap();
+    let mut image = b"base".to_vec();
+    let mut expected = image.clone();
+    let steps = [(BashDefault, "echo a"), (Sh, "echo b"), (Bash, "echo c")];
+    wsr_sandbox::append_ubuntu_job(&mut expected, &steps).unwrap();
+    assert_eq!(
+        assemble_job(&admitted_scripts(plan, "a").unwrap(), &mut image).unwrap(),
+        3
+    );
+    assert_eq!(image, expected);
+}
+
 #[cfg(all(test, unix))]
 fn frame(code: u8, out: &[u8], err: &[u8]) -> Vec<u8> {
     let len = |log: &[u8]| (log.len() as u32).to_be_bytes();
@@ -1374,8 +1412,9 @@ fn an_unwritable_size_warning_refuses_before_boot() {
 
 #[test]
 fn missing_helper_refuses_before_guest_preparation() {
+    use wsr_sandbox::StepShell::Sh;
     let mut prepared = false;
-    let error = setup_job(&["true".to_owned()], None, Duration::MAX, "", || {
+    let error = setup_job(&[(Sh, "true".to_owned())], None, Duration::MAX, "", || {
         prepared = true;
         anyhow::bail!("cache or network touched")
     })
@@ -1395,7 +1434,7 @@ fn failed_guest_preparation_returns_its_error_and_never_runs_the_helper() {
     let ran = dir.path().join("ran");
     let helper = format!("#!/bin/sh\ntouch '{}'\nexit 1\n", ran.display());
     let setup = |prepare: fn() -> anyhow::Result<wsr_sandbox::PreparedGuest>| {
-        let scripts = ["true".to_owned()];
+        let scripts = [(wsr_sandbox::StepShell::Sh, "true".to_owned())];
         // Linux: a child forked by a concurrent test can briefly hold the new helper open (ETXTBSY).
         for _ in 0..100 {
             let result = setup_job(
@@ -1475,7 +1514,7 @@ fn the_variable_scan_matches_names_the_guest_does_not_set() {
 
 // Job `b` names a variable but is never the selected job.
 #[cfg(test)]
-fn admitted_job_a(steps: &str) -> anyhow::Result<Vec<String>> {
+fn admitted_job_a(steps: &str) -> anyhow::Result<Vec<(wsr_sandbox::StepShell, String)>> {
     let workflow = format!(
         "on: push\ndefaults: {{run: {{shell: sh}}}}\njobs:\n  a:\n    runs-on: ubuntu-24.04-arm\n    steps: [{steps}]\n  b:\n    runs-on: ubuntu-24.04-arm\n    steps: [{{run: 'echo $GITHUB_SHA'}}]\n"
     );
