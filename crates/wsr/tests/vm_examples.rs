@@ -40,6 +40,11 @@ fn run_file_with_env(file: &Path, env: &[(&str, &str)]) -> (Option<i32>, String,
     (output.status.code(), stdout, rest.to_owned())
 }
 
+/// Stderr of a job whose step 1 is `wsr-missing-command`, after WSR's experimental warning.
+const MISSING_STDERR: &str = "/script.1: 1: wsr-missing-command: not found\n\
+    warning: wsr run: exit code 127 often means a command was not found; the guest has Ubuntu Base's packages, not GitHub's runner image\n\
+    error: wsr run: step 1 exited with code 127\n";
+
 #[test]
 #[ignore = "boots a real VM"]
 fn passing_example_runs_every_step() {
@@ -82,6 +87,24 @@ fn failing_example_stops_at_the_failing_step() {
             "first step stdout\nbefore exit\n".to_owned(),
             "first step stderr\nerror: wsr run: step 2 exited with code 29\n".to_owned()
         )
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM"]
+fn scripts_example_runs_a_pipeline_and_expansions() {
+    assert_eq!(
+        run("example-vm-scripts.yml"),
+        (Some(0), "a\nwsr-3\n".to_owned(), String::new())
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM"]
+fn missing_example_fails_with_127_and_the_hint() {
+    assert_eq!(
+        run("example-vm-missing.yml"),
+        (Some(1), String::new(), MISSING_STDERR.to_owned())
     );
 }
 
@@ -300,7 +323,7 @@ jobs:
 fn general_scripts_run_in_the_guest() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("general.yml");
-    // The unselected job's variable does not veto the selection; step 4 runs what step 3 created.
+    // The unselected job's variable does not veto the selection; step 2 runs what step 1 created.
     std::fs::write(
         &file,
         r#"on: workflow_dispatch
@@ -309,12 +332,6 @@ jobs:
   steps:
     runs-on: ubuntu-24.04-arm
     steps:
-      - shell: sh
-        run: |
-          printf 'b\na\n' | sort | head -n 1
-      - shell: sh
-        run: |
-          x=wsr; echo "${x}-$((1 + 2))"
       - shell: sh
         run: |
           printf '%s\n' '#!/bin/sh' 'echo created ran' > "$HOME/made"
@@ -332,7 +349,7 @@ jobs:
     .unwrap();
     assert_eq!(
         run_file(&file),
-        (Some(0), "a\nwsr-3\ncreated ran\n".to_owned(), String::new())
+        (Some(0), "created ran\n".to_owned(), String::new())
     );
 }
 
@@ -346,10 +363,11 @@ fn a_missing_command_fails_with_127_and_the_hint() {
         "on: workflow_dispatch\npermissions: {}\njobs:\n  steps:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - shell: sh\n        run: wsr-missing-command\n      - shell: sh\n        run: echo never\n",
     )
     .unwrap();
-    let stderr = "/script.1: 1: wsr-missing-command: not found\n\
-        warning: wsr run: exit code 127 often means a command was not found; the guest has Ubuntu Base's packages, not GitHub's runner image\n\
-        error: wsr run: step 1 exited with code 127\n";
-    assert_eq!(run_file(&file), (Some(1), String::new(), stderr.to_owned()));
+    // The extra `echo never` step does not run: stdout stays empty.
+    assert_eq!(
+        run_file(&file),
+        (Some(1), String::new(), MISSING_STDERR.to_owned())
+    );
 }
 
 /// The cached Ubuntu Base 24.04.5 image's name: its pinned SHA-256, as a literal.

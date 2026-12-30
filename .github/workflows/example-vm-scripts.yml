@@ -1,0 +1,17 @@
+name: "Example VM scripts"
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  steps:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: "Pipe through sort and head"
+        shell: sh
+        run: |
+          printf 'b\na\n' | sort | head -n 1
+      - name: "Expand a variable and arithmetic"
+        shell: sh
+        run: |
+          x=wsr; echo "${x}-$((1 + 2))"

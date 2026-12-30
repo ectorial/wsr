@@ -78,6 +78,8 @@ its failure correctly. Conversely, a workload passing does not prove that WSR en
   example-vm-pass.yml               # Passing job for both GitHub and wsr run
   example-vm-ubuntu.yml             # Read-only OS facts for both GitHub and wsr run
   example-vm-fail.yml               # Failing job for both GitHub and wsr run
+  example-vm-scripts.yml            # A pipeline and expansions for both GitHub and wsr run
+  example-vm-missing.yml            # A missing command, which fails on purpose, for both
   example-job-outputs.yml            # Future example, added with that feature
   validate-wsr.yml                   # Future host-driven suite orchestration
 examples/
