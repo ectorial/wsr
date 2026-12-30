@@ -191,7 +191,7 @@ pub fn append_job_scripts(
     let steps: Vec<_> = scripts
         .iter()
         .take(MAX_JOB_SCRIPTS + 1)
-        .map(|s| (StepShell::Sh, s.as_ref()))
+        .map(|s| (StepShell::Sh, s))
         .collect();
     append_job(initramfs, None, &steps)
 }
@@ -578,16 +578,16 @@ mod tests {
     }
 
     #[test]
-    fn too_many_scripts_are_refused_before_they_are_collected() {
+    fn too_many_scripts_are_refused_before_any_is_read() {
         #[derive(Clone, Copy)]
-        struct Empty;
-        impl AsRef<str> for Empty {
+        struct Unread;
+        impl AsRef<str> for Unread {
             fn as_ref(&self) -> &str {
-                ""
+                panic!("read a script of a refused job")
             }
         }
         // Takes no memory itself, but a list with one entry per script could not be allocated.
-        let scripts = [Empty; usize::MAX];
+        let scripts = [Unread; usize::MAX];
         let refused = append_job_scripts(&mut Vec::new(), &scripts);
         assert_eq!(refused, Err(JobScriptsError::TooManyScripts));
     }
