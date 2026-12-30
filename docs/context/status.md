@@ -586,7 +586,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   the pinned 18,883,072-byte kernel and 1,660,740-byte image, then a warm call returned identical bytes.
   On Apple silicon macOS, `wsr run FILE --job ID` calls this after validation.
 - Historical: the next seven entries, through the guest smoke one, record the D-036 command grammar as it was. #255
-  (December 29, 2026) stopped applying it and #256 deleted it and its unit tests. Their evidence stands.
+  (December 29, 2026) stopped applying it and removed most of its tests. #256 deleted the last list test and the
+  remaining list code. Their evidence stands.
 - [x] Before guest setup, the CLI checks every selected script against the D-036 command grammar.
   Offline previews still accept richer literal scripts.
 - [x] December 24, 2026: the grammar also admits `echo` with one whole single- or double-quoted word

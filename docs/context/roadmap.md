@@ -92,7 +92,7 @@ in [implementation status](status.md). Gate 3 still governs isolation claims.
 
 1. **Finish the VM launcher.** Pass D-036 through the real CLI on Apple silicon. Check logs,
    exit codes, stop-on-failure, timeouts and cleanup in the Ubuntu guest, which `wsr run` always
-   uses. Retain the BusyBox smoke and `vm_boot` fixtures as cheap boot regressions only.
+   uses. Retain the BusyBox smoke and `vm_boot` fixtures as cheap guest and helper regressions only.
 2. **Boot Ubuntu ARM64.** Run an `ubuntu-24.04-arm` fixture in a pinned Ubuntu guest. Check
    `/etc/os-release`, CPU architecture, runner identity, Bash defaults, GNU utilities, APT
    and a dynamically linked glibc program. Compare with the same job on GitHub.
