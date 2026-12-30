@@ -22,6 +22,8 @@
   When the workflow file is otherwise outside the supported shape, it now
   describes that shape and says the rule covers the whole file and refuses permissions other than `{}`, instead of
   blaming the steps and runner. Nothing else changes.
+- `wsr inspect` and `wsr run` no longer print the string a YAML type error rejects, which could be a `run` script.
+  `run: !!int echo hi` now reports `invalid value: string, expected an integer`, with the same location.
 - `wsr run` with no `--job`, or with several, now exits 1 with `select exactly one job: wsr run FILE --job ID; list a
   file's jobs with wsr inspect FILE` before reading the file. A bare `wsr run` or `wsr run FILE` used to say
   `not implemented yet`.

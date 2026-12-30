@@ -148,6 +148,66 @@ fn inspect_does_not_quote_container_credentials_in_decoder_errors() {
     assert!(!stderr.contains("hunter2"), "{stderr}");
 }
 
+// The YAML decoder's own type errors quote the text they reject, which can be a run script.
+#[test]
+fn decoder_type_errors_do_not_quote_workflow_text() {
+    let directory = tempfile::tempdir().unwrap();
+    let job = |steps: &str| format!("jobs:\n  a:\n    runs-on: linux\n    steps:{steps}\n");
+    for (workflow, detail) in [
+        (
+            job("\n      - run: !!int echo hunter2"),
+            "jobs.a.steps[0].run: invalid value: string, expected an integer at line 5 column 14",
+        ),
+        (
+            job("\n      - run: !!bool |\n          echo hunter2"),
+            "jobs.a.steps[0].run: invalid value: string, expected a boolean at line 5 column 14",
+        ),
+        // Text that imitates the end of the decoder's message is withheld whole.
+        (
+            job("\n      - 'hunter2\", expected hunter2'"),
+            "jobs.a.steps[0]: invalid type: string, expected struct Step at line 5 column 9",
+        ),
+        // A mapping key that imitates the message neither shortens the path nor hides another error.
+        (
+            job("\n      - run: {'é invalid value: string \"key': !!int echo hunter2}"),
+            "jobs.a.steps[0].run.é invalid value: string \"key: invalid value: string, expected an integer at line 5 column 47",
+        ),
+        (
+            job(
+                "\n      - run: {'invalid type: string \"key': {'k\", expected': 1, 'k\", expected': 2}}",
+            ),
+            "jobs.a.steps[0].run.invalid type: string \"key: duplicate entry with key \"k\\\", expected\" at line 5 column 44",
+        ),
+        (
+            job("\n      - run: {'invalid type: string \"key\", expected key': {k: 1, k: 2}}"),
+            "jobs.a.steps[0].run.invalid type: string \"key\", expected key: duplicate entry with key \"k\" at line 5 column 59",
+        ),
+        (
+            job(" echo hunter2"),
+            "jobs.a.steps: invalid type: string, expected a sequence at line 4 column 12",
+        ),
+    ] {
+        fs::write(directory.path().join("ci.yml"), with_on(workflow)).unwrap();
+        for arguments in [
+            &["inspect", "ci.yml"][..],
+            &["run", "ci.yml", "--dry-run"],
+            &["run", "ci.yml", "--job", "a"],
+        ] {
+            let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
+                .args(arguments)
+                .current_dir(directory.path())
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert!(output.stdout.is_empty(), "{output:?}");
+            assert_eq!(
+                String::from_utf8(output.stderr).unwrap(),
+                format!("error: wsr {}: ci.yml: {detail}\n", arguments[0])
+            );
+        }
+    }
+}
+
 // A matrix amplified through YAML aliases is rejected, not rendered (B-30 review P2).
 #[test]
 fn inspect_rejects_alias_amplified_matrices_without_output() {
