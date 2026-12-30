@@ -191,9 +191,24 @@ pub(crate) fn decode<T: de::DeserializeOwned>(raw: &[u8]) -> Result<T, Error> {
             category: Category::Invalid,
             route: None,
             label: None,
-            detail: error.to_string(),
+            detail: without_quoted_text(error.to_string()),
         },
     })
+}
+
+/// Drop the text that serde quotes in a type error, which can be a run script. Quoted text escapes
+/// its own quotes, but the end is matched from the right, since what follows is never file text.
+fn without_quoted_text(message: String) -> String {
+    let start = ["invalid type: string \"", "invalid value: string \""]
+        .iter()
+        .filter_map(|kind| message.find(kind).map(|at| at + kind.len() - 2))
+        .min();
+    match (start, message.rfind("\", expected ")) {
+        (Some(start), Some(end)) if start < end => {
+            format!("{}{}", &message[..start], &message[end + 1..])
+        }
+        _ => message,
+    }
 }
 
 /// A source mapping level whose unknown keys are classified against the pinned schema.
