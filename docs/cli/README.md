@@ -203,8 +203,9 @@ the file refuses the whole file, even where a nearer `sh` or `bash` overrides it
 path. One two-step example [matched GitHub](../../tests/reference-runs.md). The guest has only
 Ubuntu Base's commands and no checkout, network, `sudo` or GitHub variables. A missing command normally returns 127,
 but the step can still succeed, for example in a pipeline. Programs that a step creates or copies may run in later steps, as UID 1001 in the guest.
-A refusal for `${{`, a NUL byte or a GitHub variable (below) names the job and the 1-based step. No refusal prints
-a `run` value, but an error that names an unknown shell, key or action prints that text, even if it repeats a script.
+A refusal for `${{`, a NUL byte or a GitHub variable (below) names the job and the 1-based step. A refusal of a
+`run` value that is a string never prints that string. Errors about anything else, such as a `run` value that is not a string,
+an unknown shell or a bad step `id`, can print what the file holds there, even if it repeats a script.
 A run script with `${{` or a NUL byte anywhere in the file, even in an unselected job, is refused the same way, naming
 the first such job in ID order and its lowest such step, and saying which of the two it contains. For a job other than
 the selected one it ends `, which is not supported in any job of the file`. If any other part of
@@ -969,7 +970,7 @@ escaped once (`jobs.b\u{1}: invalid job identifier 'b\u{1}'`); a duplicate job n
 identifier, and one repeated ignoring case also names the first spelling (`jobs.Build: duplicate
 job identifier 'Build'; already defined as 'build'`). Errors raised by the YAML parser or decoder itself (syntax, a scalar where a step
 mapping belongs, duplicate keys inside a value, recursion/alias limits) keep the decoder's wording
-and zero-based path, but a type error omits the text it rejects (`invalid value: string, expected an integer`). Successful static validation does not establish scheduling, conditions,
+and zero-based path, but a type error omits the string it rejects (`invalid value: string, expected an integer`). Successful static validation does not establish scheduling, conditions,
 matrix expansion, skipped-job behavior or workflow execution.
 
 Inspection does not read `wsr.toml`, discover repositories, install providers, execute commands,
