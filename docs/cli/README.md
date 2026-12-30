@@ -200,7 +200,7 @@ resolved as on GitHub: the step's `shell`, else the job's `defaults.run.shell`, 
 without `pipefail`. Any other shell (`pwsh`, `python`, a custom template, `BASH`, null or an expression) anywhere in
 the file refuses the whole file, even where a nearer `sh` or `bash` overrides it, and `defaults` stay exactly
 `{run: {shell: sh}}` or `{run: {shell: bash}}`. Bash's own messages and `$0` name `/bash.N`, not GitHub's temporary
-path. A comparison with GitHub is still pending. The guest has only
+path. One two-step example [matched GitHub](../../tests/reference-runs.md). The guest has only
 Ubuntu Base's commands and no checkout, network, `sudo` or GitHub variables. A missing command normally returns 127,
 but the step can still succeed, for example in a pipeline. Programs that a step creates or copies may run in later steps, as UID 1001 in the guest.
 A refusal for `${{`, a NUL byte or a GitHub variable (below) names the job and the 1-based step. No refusal prints

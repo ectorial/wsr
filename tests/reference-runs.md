@@ -135,3 +135,23 @@ included) changes, or a step is added, so a new reference run is needed before i
 
 This covers three short scripts. It does not establish general GitHub compatibility, Bash defaults, a matching runner
 image, timing or isolation.
+
+## GitHub and `wsr run` comparison, Bash steps — December 30, 2026
+
+`example-vm-bash.yml` (blob `4065d19c6b52012626598c1d2cc7b27882803bb0`) ran, unchanged, at revision
+`9f2251809a675fa1b868a238d883164ac9374069` (PR #263) on GitHub by manual dispatch and in WSR. WSR was a release build of
+that revision on one Apple silicon Mac (macOS 27.3.1).
+
+| | [example-vm-bash.yml](../.github/workflows/example-vm-bash.yml) |
+| --- | --- |
+| GitHub run | [Success](https://github.com/ectorial/wsr/actions/runs/52770205268): image `ubuntu-24.04-arm` version 20261213.212.1; both steps succeeded |
+| Job result | GitHub: success. WSR: exit 0, stderr only the experimental notice |
+| Step 1, no `shell:` | GitHub logged `/usr/bin/bash -e {0}`. Both: `two of 3`, `pipefail off` |
+| Step 2, `shell: bash` | GitHub logged `/usr/bin/bash --noprofile --norc -e -o pipefail {0}`. Both: `double brackets`, `pipefail on` |
+
+The step output is identical, byte for byte, after removing GitHub's timestamps and command/shell header groups. The test
+`compared_scripts_match_the_recorded_github_reference_runs` now also covers this file's scripts.
+
+This covers two short steps that succeed. A failing pipeline under each form was tested only in WSR, and shells set by job
+or workflow `defaults` were not compared. It does not establish general GitHub compatibility, a matching runner image,
+timing or isolation.

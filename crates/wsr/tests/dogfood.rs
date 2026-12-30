@@ -328,13 +328,13 @@ fn shipped_vm_examples_pass_wsr_run_validation() {
 // The decoded scripts of job `steps`, complete and in step order, as `wsr run` would receive them.
 fn steps_scripts(name: &str) -> Vec<String> {
     let raw = fs::read(example(name)).unwrap();
-    wsr_gha::literal_plan_arm64(&raw)
-        .unwrap_or_else(|| panic!("{name} is not a literal plan"))
+    wsr_gha::try_literal_plan_arm64(&raw)
+        .unwrap_or_else(|_| panic!("{name} is not a literal plan"))
         .take_scripts("steps")
         .unwrap_or_else(|| panic!("{name} has no job `steps`"))
 }
 
-// D-036's table scripts, as compared with GitHub in tests/reference-runs.md (December 30, 2026).
+// D-036's table scripts and the Bash example, as compared with GitHub in tests/reference-runs.md (December 30, 2026).
 // Changing any of these needs a new reference run, recorded there, before this test is updated.
 #[test]
 fn compared_scripts_match_the_recorded_github_reference_runs() {
@@ -348,5 +348,14 @@ fn compared_scripts_match_the_recorded_github_reference_runs() {
     assert_eq!(
         steps_scripts("example-vm-missing.yml"),
         ["wsr-missing-command\n"]
+    );
+    let pipefail =
+        "if shopt -oq pipefail; then echo \"pipefail on\"; else echo \"pipefail off\"; fi\n";
+    assert_eq!(
+        steps_scripts("example-vm-bash.yml"),
+        [
+            format!("arr=(one two three)\necho \"${{arr[1]}} of ${{#arr[@]}}\"\n{pipefail}"),
+            format!("[[ abc == a* ]] && echo \"double brackets\"\n{pipefail}"),
+        ]
     );
 }

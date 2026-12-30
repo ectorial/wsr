@@ -1119,8 +1119,8 @@ may merge where that stays within the limit.
    found no mismatch beyond the expected differences. `dogfood`'s `compared_scripts_match_the_recorded_github_reference_runs`
    pins the three scripts. This closes step 8 only.
 
-This covers `shell: sh` only. Ubuntu milestone 2 still needs Bash defaults, a separate shape change for GitHub's
-`bash -e {0}` and `bash --noprofile --norc -eo pipefail {0}` with its own tests, and APT. These scripts can query
+These steps cover `shell: sh` only; the note below adds both Bash forms. Ubuntu milestone 2 stays open: it still needs
+a GitHub comparison of shells set by job or workflow defaults and of failing Bash steps, and APT. These scripts can query
 APT and dpkg, but installing needs root and, for downloads, network (gap 5); steps have neither, as D-038 leaves open.
 
 **Bash steps in the guest (December 30, 2026).** GitHub runs a Linux `sh` or Bash step in one of three
@@ -1139,8 +1139,8 @@ and Bash's own error text name `/bash.N`, not the temporary path GitHub uses.
 
 `wsr run FILE --job ID` now also runs these through the CLI: each step's shell is its own `shell`, else the job's
 `defaults.run.shell`, else the workflow's, else none. Any other shell anywhere in the file still refuses the whole file,
-and `--dry-run --literal-plan` with its `wsr:plan/sh` schema keeps refusing anything but `sh`. The comparison with GitHub
-(`example-vm-bash.yml`) is still pending; until it is recorded, this is not claimed to match.
+and `--dry-run --literal-plan` with its `wsr:plan/sh` schema keeps refusing anything but `sh`. On December 30, 2026
+`example-vm-bash.yml` gave the same output on GitHub, which logged these same two Bash commands ([record](../../tests/reference-runs.md)).
 
 ### D-037 — Product minimum Rust 1.87
 
