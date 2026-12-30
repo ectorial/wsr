@@ -70,8 +70,9 @@ WSR must reproduce supported Linux jobs locally on both macOS and Linux without 
 Verify the same pinned success and failure cases on hosts without Docker Engine, Docker Desktop
 or assets supplied by either. Check exit status and expected logs on both hosts. The current
 [guest smoke](../sandbox/README.md#current-scaffold) boots one fixed synthetic guest without Docker,
-on ARM64 macOS only; it can run one fixed step or one fixed job of one committed workflow, not an arbitrary job or workflow, and
-Docker-free workflow execution on macOS and Linux remains unproven.
+on ARM64 macOS only; it can run one fixed step or one fixed job of one committed workflow. `wsr run FILE --job ID` runs
+one supported job in the pinned Ubuntu guest on Apple silicon macOS without Docker. Linux hosts remain unproven, and the
+same pinned cases have not been verified on both hosts.
 [D-036](decisions.md#d-036--execute-jobs-through-wsr-run-next) defines the first `wsr run` execution and its acceptance.
 
 Combine compilation, validation, verified tool provisioning, qualified execution paths, job supervision, and results for a small tested
@@ -90,8 +91,8 @@ requires evidence from real jobs. Record the tested host, image revision, archit
 in [implementation status](status.md). Gate 3 still governs isolation claims.
 
 1. **Finish the VM launcher.** Pass D-036 through the real CLI on Apple silicon. Check logs,
-   exit codes, stop-on-failure, timeouts and cleanup with the BusyBox fixtures. Retain those
-   fixtures for cheap boot regressions.
+   exit codes, stop-on-failure, timeouts and cleanup in the Ubuntu guest, which `wsr run` always
+   uses. Retain the BusyBox smoke and `vm_boot` fixtures as cheap boot regressions only.
 2. **Boot Ubuntu ARM64.** Run an `ubuntu-24.04-arm` fixture in a pinned Ubuntu guest. Check
    `/etc/os-release`, CPU architecture, runner identity, Bash defaults, GNU utilities, APT
    and a dynamically linked glibc program. Compare with the same job on GitHub.

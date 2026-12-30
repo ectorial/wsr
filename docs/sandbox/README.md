@@ -208,8 +208,8 @@ overflows, even when `SIGXFSZ` kills it, PID 1 sends the finished steps' frames,
 stdout bytes and no payload. If any other signal kills a later step, the 13-byte marker `WSR-SIGNAL-v1` replaces that header. The host
 splits the stream by length fields, checks each frame's exit code and compares every byte. `job` stops at the
 second step's exit 29, so the third sends nothing; `job-pass` runs to its last step; `job-overflow` keeps its
-first step's frame, then that header. `job-builtins`, `job-builtin-false` and `job-unresolved` run only D-036 guest
-commands (`true`, `false`, `exit N`, `echo TEXT`, ` >&2`) and check that they are shell builtins: `/bin`
+first step's frame, then that header. `job-builtins`, `job-builtin-false` and `job-unresolved` run only these builtin
+lines (`true`, `false`, `exit N`, `echo TEXT`, ` >&2`) and check that they are shell builtins: `/bin`
 holds only `busybox` and `sh`, and the control `id` exits 127 as not found. The host's refusal of a missing or truncated frame, an extra frame, a trailing byte and a changed byte is
 tested only against a stand-in VM that returns a chosen stream, not a real guest. Steps share no workspace,
 environment or outputs, and background processes a step leaves are not stopped before the next step, which has

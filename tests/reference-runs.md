@@ -106,4 +106,5 @@ kernel, installed packages, environment, timing, Bash defaults, APT or isolation
 The offline test `shipped_vm_examples_pass_wsr_run_validation` runs the `wsr` binary on each shipped `example-vm-*.yml`
 file and fails if `wsr run` refuses it before the host checks. That guards only that `wsr run` accepts the files, not that
 its results still match GitHub's. It starts no VM.
-Changing the Ubuntu file to `timeout-minutes: 6`, or to `uname -a` in place of `uname -m`, made it fail.
+Changing the Ubuntu file to `timeout-minutes: 6`, or to `uname -a` in place of `uname -m`, made it fail then. #255
+later removed the command check, so the `uname -a` change is now accepted.

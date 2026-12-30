@@ -564,8 +564,12 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   unchanged; the command list no longer applies (D-036 delivery step 6, December 29, 2026). Opt-in `vm_examples` tests
   `general_scripts_run_in_the_guest` (a pipeline, expansions, a program an earlier step created, beside an unselected
   job naming `$GITHUB_SHA`) and `a_missing_command_fails_with_127_and_the_hint` failed on the list refusal, then passed
-  on one Mac, as did all 13 `vm_examples` and 5 `vm_teardown` tests; not hosted CI. The list code remains for one test until
-  the next PR. Not isolation evidence, a completed Ubuntu milestone or GitHub equivalence.
+  on one Mac, as did all 13 `vm_examples` and 5 `vm_teardown` tests; not hosted CI. #256 then deleted the list code.
+  Not isolation evidence, a completed Ubuntu milestone or GitHub equivalence.
+- [x] #256 deleted the unused command list (`PROBES`, `admitted_script`, `bare_text`, `quoted_text`) and its last test,
+  `guest_command_boundaries` (D-036 delivery step 6). `assembles_only_selected_scripts_in_step_order` now stages
+  `echo z | sort`. With the list check temporarily restored, that test failed on the refused pipeline; with the list
+  gone it passed (default CI, December 30, 2026). No product behavior changed. Not isolation evidence.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and
@@ -581,6 +585,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   verified reuse and refusal of damaged files. A manual cold download into a temporary directory returned
   the pinned 18,883,072-byte kernel and 1,660,740-byte image, then a warm call returned identical bytes.
   On Apple silicon macOS, `wsr run FILE --job ID` calls this after validation.
+- Historical: the next seven entries, through the guest smoke one, record the D-036 command grammar as it was. #255
+  (December 29, 2026) stopped applying it and #256 deleted it and its unit tests. Their evidence stands.
 - [x] Before guest setup, the CLI checks every selected script against the D-036 command grammar.
   Offline previews still accept richer literal scripts.
 - [x] December 24, 2026: the grammar also admits `echo` with one whole single- or double-quoted word
@@ -652,7 +658,7 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   2026, one Apple M4 Max: stand-in and signed-helper unit tests red, then green. Opt-in `vm_boot.rs`: a looping step under
   a 25 s deadline timed out between 25 and 27 s, and the helper run directly with 3 on a looping step exited 124 within
   6 s, each leaving no VM service; both were red against the fixed 20 s watchdog (exit 124 after about 21.7 s).
-  These runs used `run_helper` directly. The CLI now admits the exact loop used to exercise the job deadline
+  These runs used `run_helper` directly. The CLI then admitted the exact loop used to exercise the job deadline
   in the `hang` and `timeout` rows below. Not isolation evidence.
 - [x] On Apple silicon, `wsr-sandbox`'s build script compiles `crates/wsr-sandbox/helper/vm.swift`, ad hoc signs it
   with only the virtualization entitlement and embeds it; `wsr run` stages it as mode 0500 beside the boot files
