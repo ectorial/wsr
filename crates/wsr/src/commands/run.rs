@@ -153,100 +153,6 @@ fn write_timeouts(out: &mut String, job: &JobSummary) -> std::fmt::Result {
     rows.iter().try_for_each(|row| writeln!(out, "  {row}"))
 }
 
-// The old D-036 command list, now used only by `guest_command_boundaries`; the next PR deletes them.
-// Read-only probes of the pinned Ubuntu guest, matched whole; D-036's December 28 refinement.
-#[cfg(test)]
-const PROBES: [&str; 6] = [
-    "cat /etc/os-release",
-    "uname -m",
-    "id -u",
-    "id -un",
-    "ls --version",
-    "getconf GNU_LIBC_VERSION",
-];
-
-// D-036 admits complete literal lines only. Never normalize the staged bytes.
-// A whole-line comment is not a command; the guest shell discards it to the end of its line.
-#[cfg(test)]
-fn admitted_script(script: &str) -> bool {
-    let mut seen = false;
-    for line in script.split('\n') {
-        let line = line.trim_matches([' ', '\t']);
-        if line.is_empty() {
-            continue;
-        }
-        if line.starts_with('#') {
-            if line
-                .bytes()
-                .all(|b| b == b'\t' || (b' '..=b'~').contains(&b))
-            {
-                continue;
-            }
-            return false;
-        }
-        seen = true;
-        if matches!(line, "true" | "false" | "export -p" | "while :; do :; done")
-            || PROBES.contains(&line)
-        {
-            continue;
-        }
-        if let Some(code) = line.strip_prefix("exit ") {
-            if code.parse::<u8>().is_ok_and(|n| n.to_string() == code) {
-                continue;
-            }
-            return false;
-        }
-        // `sleep` is GNU `/usr/bin/sleep` in the Ubuntu guest; 300 s is the longest job deadline.
-        if let Some(seconds) = line.strip_prefix("sleep ") {
-            if seconds
-                .parse::<u16>()
-                .is_ok_and(|n| n <= 300 && n.to_string() == seconds)
-            {
-                continue;
-            }
-            return false;
-        }
-        let Some(text) = line.strip_prefix("echo ") else {
-            return false;
-        };
-        let text = text.strip_suffix(" >&2").unwrap_or(text);
-        if !(bare_text(text) || quoted_text(text)) {
-            return false;
-        }
-    }
-    seen
-}
-
-#[cfg(test)]
-fn bare_text(text: &str) -> bool {
-    text.as_bytes()
-        .first()
-        .is_some_and(u8::is_ascii_alphanumeric)
-        && !text.ends_with(' ')
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b" _.-".contains(&b))
-}
-
-// One whole quoted word with nothing to expand. Backslash stays out because dash's echo expands
-// escapes, unlike Bash's or BusyBox's; `-` and runner workflow commands would also print differently.
-#[cfg(test)]
-fn quoted_text(text: &str) -> bool {
-    let (quote, inner) = match text.as_bytes() {
-        [quote @ (b'"' | b'\''), inner @ .., last] if last == quote => (*quote, inner),
-        _ => return false,
-    };
-    let refused: &[u8] = if quote == b'"' { b"\"$`\\" } else { b"'\\" };
-    let start = inner.iter().position(|&b| b != b' ').unwrap_or(inner.len());
-    !inner.is_empty()
-        && inner[0] != b'-'
-        && inner
-            .iter()
-            .all(|&b| (b' '..=b'~').contains(&b) && !refused.contains(&b))
-        && !inner[start..].starts_with(b"::")
-        && !inner.windows(3).any(|w| w == b"##[")
-}
-
 // D-036: the guest sets no GitHub variables, so a script naming one would expand empty and succeed
 // with another answer. A plain byte scan, with no shell parsing: comments and quoted text count, and
 // `printenv CI` or a name built at run time is not found. Returns the first match in byte order.
@@ -1074,13 +980,13 @@ jobs:
     steps: [{run: echo excluded}]
   chosen:
     runs-on: ubuntu-24.04-arm
-    steps: [{run: echo z}, {run: echo a}]
+    steps: [{run: 'echo z | sort'}, {run: echo a}]
 ",
     )
     .unwrap();
     let mut image = b"base".to_vec();
     let mut expected = image.clone();
-    wsr_sandbox::append_ubuntu_job(&mut expected, &["echo z", "echo a"]).unwrap();
+    wsr_sandbox::append_ubuntu_job(&mut expected, &["echo z | sort", "echo a"]).unwrap();
     assert_eq!(
         assemble_job(&admitted_scripts(plan, "chosen").unwrap(), &mut image).unwrap(),
         2
@@ -1521,159 +1427,6 @@ fn failed_guest_preparation_returns_its_error_and_never_runs_the_helper() {
         Err("wsr run: the VM helper failed with exit code 1".to_owned())
     );
     assert!(ran.exists(), "the control helper did not run");
-}
-
-// The PR after D-036 step 6 deletes this test with the command list.
-#[test]
-fn guest_command_boundaries() {
-    for script in [
-        "true",
-        "false",
-        "exit 0",
-        "exit 255",
-        "export -p",
-        " \texport -p \t\ntrue",
-        "while :; do :; done",
-        " \twhile :; do :; done \t",
-        "echo ready\nwhile :; do :; done\necho never",
-        "sleep 0",
-        "sleep 300",
-        " \tsleep 1 \t\necho after",
-        "cat /etc/os-release",
-        "uname -m",
-        "id -u",
-        "id -un",
-        "ls --version",
-        "getconf GNU_LIBC_VERSION",
-        " \tuname -m \t\nid -u\n\n# note\nls --version",
-        "\t echo 1_a.-  b >&2 \t\n\ntrue\n",
-        "echo 'x'",
-        "echo \"=== Build: 50% (a/b) [x], 'ok'! ===\"",
-        "echo '=== Build: 50% (a/b) [x], \"ok\"! ==='",
-        "echo '$HOME `id` \"q\"'",
-        "echo \"it's\" >&2",
-        "echo 'a >&2'",
-        "echo \" a b \"",
-        "echo '# ; | & > * ~'",
-        "echo \"# ; | & > * ~\"",
-        "echo \"a::b\"\necho 'x ::y ##z'",
-        "# note\ntrue",
-        "true\n \t# indented\n",
-        "#\ntrue",
-        "#!/bin/sh\necho a",
-        "# \"q\" 'q' $(id) `id` ; | & > \t x\ntrue",
-        "# ends with a backslash \\\necho a",
-    ] {
-        assert!(admitted_script(script), "{script:?}");
-    }
-    for script in [
-        "",
-        " \t\n",
-        "true\r\n",
-        "false #",
-        "exit +1",
-        "exit 00",
-        "exit  2",
-        "export",
-        "export  -p",
-        "export -p >&2",
-        "export -p A",
-        "export A=1",
-        "export -n A",
-        "export -p; id",
-        "export -p #x",
-        "while",
-        "while :; do :; done >&2",
-        "while :; do :; done; id",
-        "while :; do id; done",
-        "while true; do :; done",
-        "while :;do :;done",
-        "while :; do :; done #x",
-        "while :; do :; done\nid",
-        "sleep",
-        "sleep 301",
-        "sleep 65536",
-        "sleep 1s",
-        "sleep 0.5",
-        "sleep infinity",
-        "sleep 01",
-        "sleep +1",
-        "sleep -1",
-        "sleep 1 2",
-        "sleep  1",
-        "sleep\t1",
-        "sleep 1 >&2",
-        "sleep 1 #x",
-        "sleep 1; id",
-        "cat /etc/passwd",
-        "cat  /etc/os-release",
-        "cat /etc/os-release /etc/passwd",
-        "uname",
-        "uname -a",
-        "id",
-        "id -u root",
-        "ls",
-        "ls --version; id",
-        "uname -m # x",
-        "uname -m >&2",
-        "/bin/uname -m",
-        "getconf -a",
-        ":",
-        "exit 256",
-        "echo",
-        "echo  a",
-        "echo -n",
-        "echo x  >&2",
-        "echo x >&1",
-        "echo é",
-        "echo x\ty",
-        "echo x\\",
-        "echo \"$HOME\"",
-        "echo \"`id`\"",
-        "echo \"a\\nb\"",
-        "echo 'a\\nb'",
-        "echo \"a",
-        "echo 'a",
-        "echo \"a'",
-        "echo 'a\"",
-        "echo \"a\"; id",
-        "echo \"a\" #x",
-        "echo \"a\">&2",
-        "echo \"a\"b",
-        "echo \"a\" \"b\"",
-        "echo 'a' 'b'",
-        "echo 'a'$HOME'b'",
-        "echo a\"b\"",
-        "echo \"\"",
-        "echo ''",
-        "echo  \"a\"",
-        "echo \"-n\"",
-        "echo '-e x'",
-        "echo \"::error::x\"",
-        "echo ' ::error::x'",
-        "echo \"x ##[error]y\"",
-        "echo 'x ##[error]y'",
-        "echo '::error::x'",
-        "echo \" ::error::x\"",
-        "echo \"a\tb\"",
-        "echo 'a\x7fb'",
-        "echo \"a\rb\"",
-        "echo 'é'",
-        "echo \"a\nb\"",
-        "echo 'a'\nls",
-        "echo a\0b",
-        "true\nfalse\nls",
-        "# note",
-        "# a\n\n \t\n# b\n",
-        "# a\rb\ntrue",
-        "# é\ntrue",
-        "# a\x7fb\ntrue",
-        "# note\nls",
-        "true # x",
-        "echo a # x",
-    ] {
-        assert!(!admitted_script(script), "{script:?}");
-    }
 }
 
 #[test]
