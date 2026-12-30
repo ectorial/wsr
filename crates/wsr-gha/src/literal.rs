@@ -20,11 +20,12 @@ use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 /// but never rendered, so the type has no `Debug`, `Clone` or serialization.
 pub struct LiteralPlan {
     jobs: BTreeMap<String, Vec<String>>,
+    shells: BTreeMap<String, Vec<RunShell>>,
     timeouts: BTreeMap<String, Duration>,
 }
 
 impl LiteralPlan {
-    /// The planned shell; the only one this plan accepts.
+    /// The shell of every step, as the public entry points accept only `sh`; see also [`Self::shells`].
     pub fn shell(&self) -> &'static str {
         "sh"
     }
@@ -39,10 +40,24 @@ impl LiteralPlan {
         self.timeouts.get(job).copied()
     }
 
+    /// Each of a job's step shells in step order; None for an unknown job.
+    pub fn shells(&self, job: &str) -> Option<Vec<RunShell>> {
+        self.shells.get(job).cloned()
+    }
+
     /// Each of a job's decoded script lengths in bytes, in step order; None for an unknown job.
     pub fn script_lens(&self, job: &str) -> Option<Vec<usize>> {
         Some(self.jobs.get(job)?.iter().map(String::len).collect())
     }
+}
+
+/// How GitHub runs a Linux run step, from the nearest shell declared by step, job or workflow:
+/// `sh -e`; `bash -e` when none is declared; or `bash --noprofile --norc -e -o pipefail`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunShell {
+    Sh,
+    BashDefault,
+    Bash,
 }
 
 // Fixed values are matched as exact strings after a typed decode; no generic YAML `Value`.
@@ -53,7 +68,7 @@ struct Workflow {
     _name: Option<Name>,
     #[serde(rename = "on")]
     _on: Triggers,
-    // Absent means None; null, extra fields or any shell but sh fail the decode.
+    // Absent means None; null, extra fields or any shell but sh and bash fail the decode.
     #[serde(default, deserialize_with = "present")]
     defaults: Option<Defaults>,
     // Absent or exactly `{}`; it grants nothing and is dropped.
@@ -65,15 +80,13 @@ struct Workflow {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Defaults {
-    #[serde(rename = "run")]
-    _run: RunDefaults,
+    run: RunDefaults,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RunDefaults {
-    #[serde(rename = "shell")]
-    _shell: Shell,
+    shell: Shell,
 }
 
 #[derive(Deserialize)]
@@ -112,11 +125,36 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(d).map(Some)
 }
 
-// A unit enum rejects any other shell without retaining its text.
-#[derive(Deserialize)]
+// Any other shell is rejected without retaining its text.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Shell {
-    #[serde(rename = "sh")]
     Sh,
+    Bash,
+}
+
+// Not a derived enum: serde_yaml would also read the tag in `!bash` as a variant.
+impl<'de> Deserialize<'de> for Shell {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(ShellVisitor)
+    }
+}
+
+struct ShellVisitor;
+
+impl Visitor<'_> for ShellVisitor {
+    type Value = Shell;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("sh or bash")
+    }
+
+    fn visit_str<E: Error>(self, text: &str) -> Result<Shell, E> {
+        match text {
+            "sh" => Ok(Shell::Sh),
+            "bash" => Ok(Shell::Bash),
+            _ => Err(E::custom("unsupported shell")),
+        }
+    }
 }
 
 // Proof of a literal display name; its text is checked in place and never retained.
@@ -324,32 +362,37 @@ pub enum Refusal {
 /// Decode `raw` into a [`LiteralPlan`], or None for any other shape in any job. Callers inspect the
 /// same bytes first; the decode error is discarded so no source text can be echoed.
 pub fn literal_plan(raw: &[u8]) -> Option<LiteralPlan> {
-    decode(raw, "ubuntu-24.04").ok()
+    decode(raw, "ubuntu-24.04", false).ok()
 }
 
 /// [`literal_plan`] with exact scalar `runs-on: ubuntu-24.04-arm` in place of `ubuntu-24.04` on
 /// every job. The caller must have declared the arm64 target; nothing detects or emulates it.
 pub fn literal_plan_arm64(raw: &[u8]) -> Option<LiteralPlan> {
-    decode(raw, "ubuntu-24.04-arm").ok()
+    decode(raw, "ubuntu-24.04-arm", false).ok()
 }
 
 /// [`literal_plan_arm64`] that reports which step stopped an otherwise supported file.
 pub fn try_literal_plan_arm64(raw: &[u8]) -> Result<LiteralPlan, Refusal> {
-    decode(raw, "ubuntu-24.04-arm")
+    decode(raw, "ubuntu-24.04-arm", false)
 }
 
-// Only the two fixed labels above reach `runner`; no caller-supplied label is accepted.
-fn decode(raw: &[u8], runner: &'static str) -> Result<LiteralPlan, Refusal> {
+// Only the two fixed labels above reach `runner`; no caller-supplied label is accepted. `bash` also
+// accepts declared `bash` and steps with no shell; every entry point still passes false.
+fn decode(raw: &[u8], runner: &'static str, bash: bool) -> Result<LiteralPlan, Refusal> {
     let workflow: Workflow = serde_yaml::from_slice(raw).map_err(|_| Refusal::Shape)?;
-    let inherited = workflow.defaults.is_some();
+    let inherited = workflow.defaults.map(|defaults| defaults.run.shell);
     let timeouts = (workflow.jobs.iter())
         .filter_map(|(id, job)| Some((id.clone(), job.timeout?)))
         .map(|(id, minutes)| (id, Duration::from_secs(u64::from(minutes.get()) * 60)))
         .collect();
-    let (mut jobs, mut first) = (BTreeMap::new(), None);
+    let (mut jobs, mut shells, mut first) = (BTreeMap::new(), BTreeMap::new(), None);
     for (id, job) in workflow.jobs {
-        match scripts(&id, job, inherited, runner) {
-            Ok(scripts) => drop(jobs.insert(id, scripts)),
+        match scripts(&id, job, inherited, runner, bash) {
+            Ok(steps) => {
+                let (resolved, scripts) = steps.into_iter().unzip();
+                shells.insert(id.clone(), resolved);
+                jobs.insert(id, scripts);
+            }
             Err(Refusal::Shape) => return Err(Refusal::Shape),
             // Jobs come in ID order, so the first is kept; any shape problem still outranks it.
             Err(script) => drop(first.get_or_insert(script)),
@@ -358,25 +401,45 @@ fn decode(raw: &[u8], runner: &'static str) -> Result<LiteralPlan, Refusal> {
     match first {
         Some(script) => Err(script),
         None if jobs.is_empty() => Err(Refusal::Shape),
-        None => Ok(LiteralPlan { jobs, timeouts }),
+        None => Ok(LiteralPlan {
+            jobs,
+            shells,
+            timeouts,
+        }),
     }
 }
 
-fn scripts(id: &str, job: Job, inherited: bool, runner: &str) -> Result<Vec<String>, Refusal> {
-    // Every declared shell is already sh; each step still needs one by step or defaults.
-    let inherited = inherited || job.defaults.is_some();
-    let scripts: Vec<String> = (job.steps.into_iter())
-        .map(|step| (inherited || step.shell.is_some()).then_some(step.run))
+fn scripts(
+    id: &str,
+    job: Job,
+    workflow: Option<Shell>,
+    runner: &str,
+    bash: bool,
+) -> Result<Vec<(RunShell, String)>, Refusal> {
+    // Every declared shell is already sh or bash; the nearest one wins, as on GitHub.
+    let inherited = job.defaults.map(|defaults| defaults.run.shell).or(workflow);
+    let declared = [workflow, inherited].into_iter().flatten();
+    let mut declared = declared.chain(job.steps.iter().filter_map(|step| step.shell));
+    // The sh-only entry points refuse a bash anywhere, even one a nearer sh overrides.
+    if !bash && declared.any(|shell| shell == Shell::Bash) {
+        return Err(Refusal::Shape);
+    }
+    let steps: Vec<(RunShell, String)> = (job.steps.into_iter())
+        .map(|step| match step.shell.or(inherited) {
+            Some(Shell::Sh) => Some((RunShell::Sh, step.run)),
+            Some(Shell::Bash) => Some((RunShell::Bash, step.run)),
+            None => bash.then_some((RunShell::BashDefault, step.run)),
+        })
         .collect::<Option<_>>()
         .ok_or(Refusal::Shape)?;
-    if job.runner != runner || scripts.is_empty() {
+    if job.runner != runner || steps.is_empty() {
         return Err(Refusal::Shape);
     }
     // A blank script is another shape problem, so it outranks a refused construct.
-    if scripts.iter().any(|script| script.trim().is_empty()) {
+    if steps.iter().any(|(_, script)| script.trim().is_empty()) {
         return Err(Refusal::Shape);
     }
-    let refused = scripts.iter().enumerate().find_map(|(index, script)| {
+    let refused = steps.iter().enumerate().find_map(|(index, (_, script))| {
         let (job, step) = (id.to_owned(), index + 1);
         Some(Refusal::Script {
             job,
@@ -384,7 +447,7 @@ fn scripts(id: &str, job: Job, inherited: bool, runner: &str) -> Result<Vec<Stri
             construct: construct(script)?,
         })
     });
-    refused.map_or(Ok(scripts), Err)
+    refused.map_or(Ok(steps), Err)
 }
 
 #[cfg(test)]
@@ -653,5 +716,116 @@ mod tests {
         for raw in refused {
             assert!(literal_plan(raw.as_bytes()).is_none(), "{raw}");
         }
+    }
+
+    // Declares `wf` and `job` defaults (whole lines) around `steps`, on an arm64 job `a`.
+    fn flow(wf: &str, job: &str, steps: &str) -> String {
+        format!(
+            "on: push\n{wf}jobs:\n  a:\n    runs-on: ubuntu-24.04-arm\n{job}    steps:\n{steps}"
+        )
+    }
+
+    fn with_bash(raw: &[u8]) -> Result<LiteralPlan, Refusal> {
+        decode(raw, "ubuntu-24.04-arm", true)
+    }
+
+    #[test]
+    fn resolves_each_steps_shell_by_step_then_job_then_workflow() {
+        use RunShell::{Bash, BashDefault, Sh};
+        let default = |shell: &str| format!("defaults: {{run: {{shell: {shell}}}}}\n");
+        let job = |shell: &str| format!("    {}", default(shell));
+        let steps = "      - run: echo a\n      - shell: sh\n        run: echo b\n      - shell: bash\n        run: echo c\n";
+        let none = String::new();
+        for (wf, job, want) in [
+            (&none, &none, [BashDefault, Sh, Bash]),
+            (&default("sh"), &none, [Sh, Sh, Bash]),
+            (&default("bash"), &none, [Bash, Sh, Bash]),
+            (&none, &job("bash"), [Bash, Sh, Bash]),
+            (&none, &job("sh"), [Sh, Sh, Bash]),
+            (&default("bash"), &job("sh"), [Sh, Sh, Bash]),
+            (&default("sh"), &job("bash"), [Bash, Sh, Bash]),
+        ] {
+            let mut plan =
+                with_bash(flow(wf, job, steps).as_bytes()).unwrap_or_else(|_| panic!("{wf}{job}"));
+            assert_eq!(plan.shells("a"), Some(want.to_vec()), "{wf}{job}");
+            let scripts = ["echo a", "echo b", "echo c"].map(String::from);
+            assert_eq!(plan.take_scripts("a"), Some(scripts.to_vec()));
+        }
+        let plan = with_bash(flow("", "", steps).as_bytes()).unwrap();
+        assert_eq!(plan.shells("missing"), None);
+    }
+
+    #[test]
+    fn refuses_any_other_shell_declared_anywhere_even_when_overridden() {
+        let step = |shell: &str| format!("      - shell: {shell}\n        run: echo a\n");
+        for bad in [
+            "BASH",
+            "pwsh",
+            "python",
+            "cmd",
+            "null",
+            "'bash {0}'",
+            "'${{ x }}'",
+            "!sh ",
+            "!bash ",
+            "!x bash",
+        ] {
+            let default = format!("defaults: {{run: {{shell: {bad}}}}}\n");
+            for raw in [
+                flow(&default, "", &step("sh")),
+                flow("", &format!("    {default}"), &step("bash")),
+                flow("", "", &step(bad)),
+                flow("", "", &(step("sh") + &step(bad))),
+            ] {
+                let refusal = with_bash(raw.as_bytes()).err();
+                assert_eq!(refusal, Some(Refusal::Shape), "{raw}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_entry_point_still_refuses_bash_and_missing_shells() {
+        let sh = "      - shell: sh\n        run: echo a\n";
+        let default = |shell: &str| format!("defaults: {{run: {{shell: {shell}}}}}\n");
+        let overridden = |wf: &str, job: &str| flow(wf, job, sh);
+        let bash_job = format!("    {}", default("bash"));
+        let sh_job = format!("    {}", default("sh"));
+        let refused = [
+            flow("", "", "      - shell: bash\n        run: echo a\n"),
+            flow("", "", "      - run: echo a\n"),
+            overridden(&default("bash"), ""),
+            overridden("", &bash_job),
+            overridden(&default("bash"), &sh_job),
+            flow(&default("bash"), "", "      - run: echo a\n"),
+        ];
+        let control = [overridden("", ""), overridden(&default("sh"), &sh_job)];
+        for raw in refused.iter().chain(&control) {
+            let x64 = raw.replace("ubuntu-24.04-arm", "ubuntu-24.04");
+            let accepted = control.contains(raw);
+            assert_eq!(
+                literal_plan_arm64(raw.as_bytes()).is_some(),
+                accepted,
+                "{raw}"
+            );
+            assert_eq!(literal_plan(x64.as_bytes()).is_some(), accepted, "{raw}");
+            let run = try_literal_plan_arm64(raw.as_bytes());
+            assert_eq!(run.is_ok(), accepted, "{raw}");
+        }
+        // A bash default in another job is also refused, even though this job is all sh.
+        let other = overridden("", "")
+            + "  b:\n    runs-on: ubuntu-24.04-arm\n    defaults: {run: {shell: bash}}\n    steps:\n"
+            + sh;
+        assert!(literal_plan_arm64(other.as_bytes()).is_none());
+        assert!(with_bash(other.as_bytes()).is_ok());
+        // That shape problem outranks the refused script in the earlier job.
+        let mixed = other.replacen("echo a", "echo ${{ x }}", 1);
+        let refusal = try_literal_plan_arm64(mixed.as_bytes()).err();
+        assert_eq!(refusal, Some(Refusal::Shape));
+        let script = Refusal::Script {
+            job: "a".to_owned(),
+            step: 1,
+            construct: Construct::Expression,
+        };
+        assert_eq!(with_bash(mixed.as_bytes()).err(), Some(script));
     }
 }

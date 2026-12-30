@@ -26,7 +26,8 @@ mod strategy;
 use diagnostic::Fields;
 pub use diagnostic::{Category, Error};
 pub use literal::{
-    Construct, LiteralPlan, Refusal, literal_plan, literal_plan_arm64, try_literal_plan_arm64,
+    Construct, LiteralPlan, Refusal, RunShell, literal_plan, literal_plan_arm64,
+    try_literal_plan_arm64,
 };
 use needs::Needs;
 
