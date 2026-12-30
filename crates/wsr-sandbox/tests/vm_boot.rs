@@ -15,7 +15,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
-use wsr_sandbox::{BootFiles, HelperOutcome, KERNEL_SHA256, UBUNTU_IMAGE_SHA256};
+use wsr_sandbox::StepShell::{Bash, BashDefault, Sh};
+use wsr_sandbox::{BootFiles, HelperOutcome, KERNEL_SHA256, StepShell, UBUNTU_IMAGE_SHA256};
 
 /// One VM at a time, so each test can tell its own VM service from the other's.
 static VM: Mutex<()> = Mutex::new(());
@@ -414,6 +415,16 @@ fn run_ubuntu(scripts: &[&str]) -> HelperOutcome {
 /// [`run_ubuntu`], also returning the guest's kernel console, which the helper writes beside its results
 /// when it finishes; `None` if it did not, as after a deadline kill.
 fn run_ubuntu_with_console(scripts: &[&str]) -> (HelperOutcome, Option<String>) {
+    let steps: Vec<_> = scripts.iter().map(|script| (Sh, *script)).collect();
+    run_ubuntu_steps(&steps)
+}
+
+/// [`run_ubuntu`] for steps that each name their shell.
+fn run_ubuntu_shells(steps: &[(StepShell, &str)]) -> HelperOutcome {
+    run_ubuntu_steps(steps).0
+}
+
+fn run_ubuntu_steps(steps: &[(StepShell, &str)]) -> (HelperOutcome, Option<String>) {
     let cache = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/guest-smoke/cache");
     let kernel = cache.join("kata-4.4.0-vmlinux-6.18.62-211");
     let kernel =
@@ -421,15 +432,15 @@ fn run_ubuntu_with_console(scripts: &[&str]) -> (HelperOutcome, Option<String>) 
             panic!("guest kernel: {error}; run tools/guest-smoke/run.sh prepare")
         });
     let mut image = wsr_sandbox::ensure_ubuntu_image(&cache).unwrap();
-    wsr_sandbox::append_ubuntu_job(&mut image, scripts).unwrap();
+    wsr_sandbox::append_ubuntu_job(&mut image, steps).unwrap();
     let helper = wsr_sandbox::vm_helper().expect("no signed VM helper in this build");
     let files = BootFiles::stage(&kernel, &image, helper).unwrap();
-    let (steps, deadline) = (
-        NonZeroUsize::new(scripts.len()).unwrap(),
+    let (count, deadline) = (
+        NonZeroUsize::new(steps.len()).unwrap(),
         Duration::from_secs(60),
     );
     let run = watch(deadline, || {
-        files.run_ubuntu_helper(steps, deadline).unwrap()
+        files.run_ubuntu_helper(count, deadline).unwrap()
     });
     // D-036's bounded teardown; `elapsed` is the helper call alone, from before boot to its return.
     assert!(
@@ -633,4 +644,81 @@ fn ubuntu_fork_bomb_overflows_its_log() {
         run_ubuntu(&["echo ok\n", step]),
         HelperOutcome::Stopped(bytes)
     );
+}
+
+/// Bash's `$-`, `$BASH_VERSION`, pipefail and an array, then `env`, which is the last section.
+const BASH_PROBE: &str = "echo \"version=[$BASH_VERSION]\"\na=(x y)\n[[ ${a[1]} == y ]] && echo array\n\
+    echo \"opts=$-\"\nif shopt -qo pipefail; then echo pipefail=on; else echo pipefail=off; fi\n\
+    echo --env--\nenv | sort\n";
+
+/// A script of quotes, `$`, backslashes and no final newline.
+const VERBATIM: &str = "echo 'it'\\''s $HOME `id` \"q\" \\\\ \\n'\necho \"dq \\\"$HOME\\\" \\\\ \\$x\"\nprintf '%s' last";
+
+#[test]
+#[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
+fn ubuntu_bash_steps_run_beside_sh_steps() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    let sh_probe = "echo \"version=[$BASH_VERSION]\"\necho \"opts=$-\"\necho --env--\nenv | sort\n";
+    let steps = [
+        (Sh, sh_probe),
+        (BashDefault, BASH_PROBE),
+        (Bash, BASH_PROBE),
+        // No `pipefail` here, so `false | true` passes.
+        (BashDefault, "false | true\necho survived\n"),
+        (Bash, VERBATIM),
+    ];
+    let frames = frames(run_ubuntu_shells(&steps));
+    assert_eq!(frames.len(), 5);
+    assert!(
+        frames.iter().all(|f| f.0 == 0 && f.2.is_empty()),
+        "{frames:?}"
+    );
+    let split = |out: &str| {
+        let (head, env) = out.split_once("--env--\n").unwrap();
+        let env: std::collections::BTreeSet<_> = env.lines().map(str::to_owned).collect();
+        (head.to_owned(), env)
+    };
+    let ((sh, sh_env), (default, default_env), (bash, bash_env)) = (
+        split(&frames[0].1),
+        split(&frames[1].1),
+        split(&frames[2].1),
+    );
+    assert_eq!(sh, "version=[]\nopts=e\n");
+    let head =
+        |pipefail| format!("version=[5.2.21(1)-release]\narray\nopts=ehB\npipefail={pipefail}\n");
+    assert_eq!((default, bash), (head("off"), head("on")));
+    // Bash adds only what it sets itself; both forms see the same environment.
+    let added: Vec<_> = default_env.difference(&sh_env).collect();
+    assert_eq!(added, ["SHLVL=1", "_=/usr/bin/env"]);
+    assert_eq!(sh_env.difference(&default_env).count(), 0);
+    assert_eq!(default_env, bash_env);
+    assert_eq!(frames[3].1, "survived\n");
+    let verbatim = "it's $HOME `id` \"q\" \\\\ \\n\ndq \"/home/runner\" \\ $x\nlast";
+    assert_eq!(frames[4].1, verbatim);
+}
+
+#[test]
+#[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
+fn ubuntu_bash_steps_stop_on_errors_and_report_exit_codes() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    // A failing step ends its job, so each case boots separately.
+    let cases = [
+        (Bash, "echo before\nfalse | true\necho after\n", 1, ""),
+        (Bash, "echo before\nfalse\necho after\n", 1, ""),
+        (BashDefault, "echo before\nfalse\necho after\n", 1, ""),
+        (
+            Bash,
+            "echo before\nnosuchcmd\necho after\n",
+            127,
+            "/bash.1: line 2: nosuchcmd: command not found\n",
+        ),
+    ];
+    for (shell, script, code, err) in cases {
+        let expected = vec![(code, "before\n".to_string(), err.to_string())];
+        assert_eq!(
+            frames(run_ubuntu_shells(&[(shell, script)])),
+            expected,
+            "{script:?}"
+        );
+    }
 }

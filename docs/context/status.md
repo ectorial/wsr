@@ -600,6 +600,17 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   files. It was red under each of a blank line added before `wsr-missing-command`, a changed `head` count and an added
   `- {shell: sh, run: echo extra}` step (each reverted; blobs checked), and now pins the three scripts. Three short scripts on one Mac: not general GitHub
   compatibility, Bash defaults, a matching runner image, timing or isolation evidence; no milestone or gate is closed.
+- [x] `wsr-sandbox::append_ubuntu_job` stages Bash steps (December 30, 2026; the D-036 Bash note, staging only). Each
+  step carries a `StepShell` (`Sh`, `BashDefault`, `Bash`); a Bash step's `script.N` is a fixed `exec /bin/bash ...
+  /bash.N` line and `bash.N` holds the exact script. Unit tests pin the entry names, order, modes and bytes for a job
+  mixing all three, and the limits with Bash steps. Two opt-in `vm_boot` tests ran through the real guest on one Apple
+  silicon Mac (all 21 `vm_boot` tests passed in 61 s). They were red with the shells ignored (`false | true` passed under
+  `Bash`; the probe step failed under dash) and green after. Seen in the guest: Bash 5.2.21 with `$-` `ehB`, `pipefail`
+  off for no `shell:` and on for `shell: bash`, `sh` with `BASH_VERSION` empty, `false` and `false | true` (declared)
+  ending the step with code 1, a missing command giving 127 with `/bash.1: line 2: nosuchcmd: command not found`, a script
+  with quotes, `$`, backslashes and no final newline run verbatim, and Bash adding only `SHLVL=1` and `_=/usr/bin/env` to
+  the `sh` step's environment. Dropping `-o pipefail` made both VM tests and the exact-bytes unit test fail (reverted). Not
+  hosted CI, not CLI support (`wsr run` still passes only `sh`), not a GitHub comparison; no milestone or gate is closed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and
