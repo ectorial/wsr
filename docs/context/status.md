@@ -594,10 +594,11 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
 - [x] GitHub reference runs of those two files (December 30, 2026, D-036 delivery step 8), by manual dispatch from
   `main` at `4bcfeea`, recorded in [reference runs](../../tests/reference-runs.md). `example-vm-scripts.yml`: GitHub
   succeeded with `a` then `wsr-3`; WSR exited 0 with stdout exactly `a\nwsr-3\n`. `example-vm-missing.yml`: GitHub
-  failed at step 1 with code 127 and `wsr-missing-command: not found`; WSR exited 1 with the same line, its hint and the
+  failed at step 1 with code 127 and `wsr-missing-command: not found`; WSR exited 1 with the same `not found` diagnostic (the script paths differ), its hint and the
   step 1 / code 127 error. No mismatch beyond the expected differences (script path, WSR's own lines, merged log,
-  step numbering). The default test `compared_scripts_match_the_recorded_github_reference_runs` was red under a changed
-  script and an added `run:` step, and now pins the three scripts. Three short scripts on one Mac: not general GitHub
+  step numbering). The default test `compared_scripts_match_the_recorded_github_reference_runs` compares the complete decoded scripts, from `wsr_gha::literal_plan_arm64`, of the two
+  files. It was red under each of a blank line added before `wsr-missing-command`, a changed `head` count and an added
+  `- {shell: sh, run: echo extra}` step (each reverted; blobs checked), and now pins the three scripts. Three short scripts on one Mac: not general GitHub
   compatibility, Bash defaults, a matching runner image, timing or isolation evidence; no milestone or gate is closed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file

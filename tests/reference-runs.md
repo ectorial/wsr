@@ -130,8 +130,8 @@ No mismatch was found in these fields. The expected differences:
 - GitHub merges its streams into one log and numbers "Set up job" step 1.
 
 All 15 `vm_examples` tests passed at that revision. The test `compared_scripts_match_the_recorded_github_reference_runs`
-fails if any of the three scripts, or the set of `run:` steps in either file, changes, so a new reference run is needed
-before it is updated; it starts no VM.
+decodes both files with WSR's own plan parser and fails if any step's complete script (blank lines and trailing newline
+included) changes, or a step is added, so a new reference run is needed before it is updated; it starts no VM.
 
 This covers three short scripts. It does not establish general GitHub compatibility, Bash defaults, a matching runner
 image, timing or isolation.

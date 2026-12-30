@@ -312,46 +312,28 @@ fn shipped_vm_examples_pass_wsr_run_validation() {
     }
 }
 
-// The `run:` block-scalar lines of each step, in order. Only `run: |` is accepted, so a step in
-// another form, or an added one, changes the result instead of passing unseen.
-fn run_scripts(name: &str) -> Vec<Vec<String>> {
-    let text = fs::read_to_string(example(name)).unwrap();
-    let mut scripts: Vec<Vec<String>> = Vec::new();
-    let mut in_script = false;
-    for line in text.lines() {
-        if line
-            .trim_start()
-            .trim_start_matches("- ")
-            .starts_with("run:")
-        {
-            assert_eq!(line, "        run: |", "{name}: unexpected run form");
-            scripts.push(Vec::new());
-            in_script = true;
-        } else if let Some(script_line) = line.strip_prefix("          ").filter(|_| in_script) {
-            scripts.last_mut().unwrap().push(script_line.to_owned());
-        } else if !line.trim().is_empty() {
-            // A blank line does not end a block scalar, so later script lines still count.
-            in_script = false;
-        }
-    }
-    scripts
+// The decoded scripts of job `steps`, complete and in step order, as `wsr run` would receive them.
+fn steps_scripts(name: &str) -> Vec<String> {
+    let raw = fs::read(example(name)).unwrap();
+    wsr_gha::literal_plan_arm64(&raw)
+        .unwrap_or_else(|| panic!("{name} is not a literal plan"))
+        .take_scripts("steps")
+        .unwrap_or_else(|| panic!("{name} has no job `steps`"))
 }
 
 // D-036's table scripts, as compared with GitHub in tests/reference-runs.md (December 30, 2026).
 // Changing any of these needs a new reference run, recorded there, before this test is updated.
 #[test]
 fn compared_scripts_match_the_recorded_github_reference_runs() {
-    let script = |line: &str| vec![vec![line.to_owned()]];
     assert_eq!(
-        run_scripts("example-vm-scripts.yml"),
+        steps_scripts("example-vm-scripts.yml"),
         [
-            script("printf 'b\\na\\n' | sort | head -n 1"),
-            script("x=wsr; echo \"${x}-$((1 + 2))\""),
+            "printf 'b\\na\\n' | sort | head -n 1\n",
+            "x=wsr; echo \"${x}-$((1 + 2))\"\n",
         ]
-        .concat()
     );
     assert_eq!(
-        run_scripts("example-vm-missing.yml"),
-        script("wsr-missing-command")
+        steps_scripts("example-vm-missing.yml"),
+        ["wsr-missing-command\n"]
     );
 }
