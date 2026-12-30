@@ -1,0 +1,13 @@
+name: "Example VM missing command"
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  steps:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: "Run a missing command on purpose (fails)"
+        shell: sh
+        run: |
+          wsr-missing-command

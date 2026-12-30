@@ -67,6 +67,30 @@ Job: steps
     Shell: sh (not selected)
 ";
 
+const VM_MISSING: &str = "Workflow: Example VM missing command
+Inspection only; execution compatibility is not assessed.
+Trigger: workflow_dispatch (not evaluated)
+Permissions: {} (requested; not granted)
+Job: steps
+  Runner: ubuntu-24.04-arm
+  Timeout minutes: 5 (not applied)
+  Step 1: run (Run a missing command on purpose (fails))
+    Shell: sh (not selected)
+";
+
+const VM_SCRIPTS: &str = "Workflow: Example VM scripts
+Inspection only; execution compatibility is not assessed.
+Trigger: workflow_dispatch (not evaluated)
+Permissions: {} (requested; not granted)
+Job: steps
+  Runner: ubuntu-24.04-arm
+  Timeout minutes: 5 (not applied)
+  Step 1: run (Pipe through sort and head)
+    Shell: sh (not selected)
+  Step 2: run (Expand a variable and arithmetic)
+    Shell: sh (not selected)
+";
+
 const VM_FAIL: &str = "Workflow: Example VM fail
 Inspection only; execution compatibility is not assessed.
 Trigger: workflow_dispatch (not evaluated)
@@ -84,7 +108,7 @@ Job: steps
 
 // Golden table: (file, workflow name, run-name prefix, job report). An empty prefix means no
 // `mode` input or run name; the last field is then the whole report.
-const CASES: [(&str, &str, &str, &str); 5] = [
+const CASES: [(&str, &str, &str, &str); 7] = [
     (
         "example-python.yml",
         "Example Python reference",
@@ -98,7 +122,19 @@ const CASES: [(&str, &str, &str, &str); 5] = [
         SHELL,
     ),
     ("example-vm-fail.yml", "Example VM fail", "", VM_FAIL),
+    (
+        "example-vm-missing.yml",
+        "Example VM missing command",
+        "",
+        VM_MISSING,
+    ),
     ("example-vm-pass.yml", "Example VM pass", "", VM_PASS),
+    (
+        "example-vm-scripts.yml",
+        "Example VM scripts",
+        "",
+        VM_SCRIPTS,
+    ),
     ("example-vm-ubuntu.yml", "Example VM Ubuntu", "", VM_UBUNTU),
 ];
 

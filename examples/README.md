@@ -14,6 +14,8 @@ local-only workflow or catalog registration is required.
 | [example-vm-pass.yml](../.github/workflows/example-vm-pass.yml) | Two shell steps that pass, on `ubuntu-24.04-arm` | `cargo test -p wsr --test vm_examples -- --ignored` (Apple silicon; boots a real VM) |
 | [example-vm-ubuntu.yml](../.github/workflows/example-vm-ubuntu.yml) | Two shell steps that print the guest's OS release, CPU, user, GNU `ls` version and glibc version | Same as above |
 | [example-vm-fail.yml](../.github/workflows/example-vm-fail.yml) | The second of three shell steps exits 29, so the third must not run | Same as above |
+| [example-vm-scripts.yml](../.github/workflows/example-vm-scripts.yml) | Two shell steps: a `sort \| head` pipeline and a variable with arithmetic | Same as above |
+| [example-vm-missing.yml](../.github/workflows/example-vm-missing.yml) | One step runs a command that does not exist and fails with 127 on purpose | Same as above |
 
 The VM examples take no inputs and use only what `wsr run FILE --job steps` supports, so the same
 unchanged files run on GitHub and in WSR. See the comparisons for
