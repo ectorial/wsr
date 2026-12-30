@@ -179,6 +179,10 @@ fn decoder_type_errors_do_not_quote_workflow_text() {
             "jobs.a.steps[0].run.invalid type: string \"key: duplicate entry with key \"k\\\", expected\" at line 5 column 44",
         ),
         (
+            job("\n      - run: {'invalid type: string \"key\", expected key': {k: 1, k: 2}}"),
+            "jobs.a.steps[0].run.invalid type: string \"key\", expected key: duplicate entry with key \"k\" at line 5 column 59",
+        ),
+        (
             job(" echo hunter2"),
             "jobs.a.steps: invalid type: string, expected a sequence at line 4 column 12",
         ),

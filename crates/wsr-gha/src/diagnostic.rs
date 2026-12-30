@@ -198,6 +198,7 @@ pub(crate) fn decode<T: de::DeserializeOwned>(raw: &[u8]) -> Result<T, Error> {
 
 /// Drop the text that serde quotes in a type error, which can be a run script. Quoted text escapes
 /// its own quotes, so the last marker is serde's even when a key in the message's path imitates it.
+/// A path ends in `: `, which serde's text after the quote never holds, so a key is left alone.
 fn without_quoted_text(message: String) -> String {
     let Some(open) = ["invalid type: string \"", "invalid value: string \""]
         .iter()
@@ -213,7 +214,7 @@ fn without_quoted_text(message: String) -> String {
         closes
     });
     match close.map(|length| &message[open + 1 + length + 1..]) {
-        Some(rest) if rest.starts_with(", expected ") => {
+        Some(rest) if rest.starts_with(", expected ") && !rest.contains(": ") => {
             format!("{}{rest}", message[..open].trim_end())
         }
         _ => message,
