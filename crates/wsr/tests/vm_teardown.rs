@@ -191,7 +191,9 @@ fn a_result_port_write_leaves_no_helper_or_vm() {
 }
 
 /// Through the CLI there is no kernel console, so the evidence that perl ran is `start` plus dash's
-/// `Killed` and 137; `vm_boot` reads the kernel's out-of-memory line for perl.
+/// `Killed` and 137; `vm_boot` reads the kernel's out-of-memory line for perl. D-036 allows other failures
+/// with evidence of start; this pins the one seen in this guest, so another legitimate outcome would fail
+/// here and need diagnosis.
 #[test]
 #[ignore = "boots a real VM"]
 fn a_memory_hog_leaves_no_helper_or_vm() {
@@ -203,7 +205,9 @@ fn a_memory_hog_leaves_no_helper_or_vm() {
     );
 }
 
-/// The log overflow is the evidence that `b` ran: step 2 writes 6 bytes before it.
+/// The log overflow is the evidence that `b` ran: step 2 writes 6 bytes before it. D-036 allows other
+/// failures with evidence of start; this pins the overflow seen in this guest, so another legitimate
+/// outcome would fail here and need diagnosis.
 #[test]
 #[ignore = "boots a real VM"]
 fn a_fork_bomb_leaves_no_helper_or_vm() {
@@ -230,12 +234,14 @@ fn check_steps(job: &str, scripts: &[&str], stdout: &str, errors: &str) {
     let workflow = format!(
         "on: workflow_dispatch\npermissions: {{}}\njobs:\n  {job}:\n    runs-on: ubuntu-24.04-arm\n    timeout-minutes: 1\n    steps:\n{steps}"
     );
-    run_and_check_teardown(
-        job,
-        &workflow,
-        Duration::from_secs(70),
-        stdout,
-        &format!("{NOTICE}\n{errors}"),
+    let cap = Duration::from_secs(70);
+    // The harness polls `try_wait` before it checks the cap, so an exit just after it could pass there.
+    let (elapsed, teardown) =
+        run_and_check_teardown(job, &workflow, cap, stdout, &format!("{NOTICE}\n{errors}"));
+    assert!(elapsed < cap, "{job}: exited after {elapsed:?}");
+    assert!(
+        teardown < cap,
+        "{job}: teardown took {teardown:?} from spawn"
     );
 }
 

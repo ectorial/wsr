@@ -1030,12 +1030,12 @@ the step; the result can then differ silently from GitHub's.
   only descriptors 0-3 in a step (not what 0-2 open), and refusals to list `/proc/1/fd` and open `/dev/hvc1`.
   Log text can imitate any message. The result is `wsr`'s process exit status; there is no final success message.
 
-**Safety qualification, before the switch.** Today's admission refuses the four safety rows below, so opt-in tests
-run their scripts through `run_ubuntu` (`crates/wsr-sandbox/tests/vm_boot.rs:410`), below the CLI. Each asserts the
+**Safety qualification, before the switch.** Admission then refused the four safety rows below, so opt-in tests
+ran their scripts through `run_ubuntu` (`crates/wsr-sandbox/tests/vm_boot.rs:410`), below the CLI. Each asserted the
 helper outcome, every returned code and frame, the stress rows' evidence of start, and a bounded teardown: the whole
-call ends within the deadline plus 10 s, which today's watcher does not check, and no VM service remains. An
-unexpected outcome is diagnosed before any change to PID 1 or its pin. The CLI's exit status and messages for these
-scripts are tested after the switch, in the acceptance sweep.
+call ended within the deadline plus 10 s, which `run_ubuntu` checks, and no VM service remained. An
+unexpected outcome was to be diagnosed before any change to PID 1 or its pin. The CLI's exit status and messages for
+these scripts are tested after the switch, in the acceptance sweep (step 7).
 
 **Evidence of start.** PID 1 sends frames only after the last step (`init.c:199-214, 266-286`): a setup failure or
 the deadline returns none, not even step 1's, and a signal or overflow in step 2 replaces its logs. So a stress row
@@ -1101,13 +1101,14 @@ may merge where that stays within the limit.
    deleted that test and the list code. `assembles_only_selected_scripts_in_step_order` now stages `echo z | sort`, so
    default CI fails if the list returns.
 7. The CLI acceptance sweep for every row above, safety rows included, unless it fits in 6.
-   Delivered December 30, 2026. Rows 1-2 are `vm_examples::general_scripts_run_in_the_guest`; row 3 is
+   Delivered December 30, 2026. Rows 1-2 are steps 1-2 of one selected job in a two-job file,
+   `vm_examples::general_scripts_run_in_the_guest`, not a file per row; row 3 is
    `a_missing_command_fails_with_127_and_the_hint` and, with the teardown check, `vm_teardown`'s
    `a_missing_command_leaves_no_helper_or_vm`; row 4 is the `GITHUB_OUTPUT` case in
    `cli.rs::guest_refusals_name_the_job_and_step_and_touch_no_cache`. Rows 5-9 are `vm_teardown`'s
    `a_workflow_command_`, `device_access_`, `a_result_port_write_`, `a_memory_hog_` and `a_fork_bomb_leaves_no_helper_or_vm`,
    each requiring exit 1, the exact output, no helper, staged directory or VM service left, and the job deadline
-   (one minute) plus 10 s. They passed on one Apple silicon Mac, opt-in. Through the CLI row 8's evidence that perl
+   (one minute) plus 10 s. The VM tests are opt-in and passed on one Apple silicon Mac. Through the CLI row 8's evidence that perl
    ran is `start` plus 137 and `Killed`; the kernel log line stays in `vm_boot`. Step 8 is not done.
 8. GitHub reference runs for the marked rows, recorded in [reference runs](../../tests/reference-runs.md).
 

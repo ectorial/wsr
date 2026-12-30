@@ -582,7 +582,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   the kernel's perl line stays in `vm_boot`, and the fork bomb's evidence is the overflow. Each new test failed
   under a temporary product edit, reverted: dropping the workflow-command check, rewording the 127 hint,
   treating exits 2 and 137 as success (three tests), ignoring an overflow, and a scan that skips `GITHUB_OUTPUT`
-  (the `cli` test). Test-only; not hosted CI, not isolation evidence and not a closed gate. Step 8 is not done.
+  (the `cli` test). Test-only. The VM tests are opt-in and not hosted CI; row 4's refusal is in the default suite. Not isolation
+  evidence and not a closed gate. Step 8 is not done.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and
@@ -728,7 +729,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   result; `partial` means some of it has evidence at the required layer; `open` means only lower layers do. A stand-in is a host `/bin/sh` in place of the helper: no VM boots. Since December 28 `wsr run` boots the Ubuntu
   guest, and every `vm_examples` and `vm_teardown` test cited below passed on it that day; the times in rows, the
   December 23 and 27 GitHub pass/fail comparisons, `vm_boot` tests at the `run_helper` layer and the guest smoke are
-  from the BusyBox guest.
+  from the BusyBox guest. This table tracks the original launcher acceptance; the delivery step 7 entry covers the
+  general-script table.
 
   | Row | State | Evidence | Missing |
   | --- | --- | --- | --- |
