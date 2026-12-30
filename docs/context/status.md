@@ -583,15 +583,22 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   under a temporary product edit, reverted: dropping the workflow-command check, rewording the 127 hint,
   treating exits 2 and 137 as success (three tests), ignoring an overflow, and a scan that skips `GITHUB_OUTPUT`
   (the `cli` test). Test-only. The VM tests are opt-in and not hosted CI; row 4's refusal is in the default suite. Not isolation
-  evidence and not a closed gate. Step 8 is not done.
+  evidence and not a closed gate. (Step 8 was later delivered; see the December 30, 2026 reference-run entry.)
 - [x] Two shipped examples carry D-036 rows 1-3 (December 30, 2026, delivery step 8, first part):
   `example-vm-scripts.yml` (`sort | head` and `${x}-$((1 + 2))`) and `example-vm-missing.yml` (`wsr-missing-command`, fails
   on purpose). The dogfood guard failed (`every_dogfood_example_has_a_golden_case` and its twin) until each had a golden
   case; `shipped_vm_examples_pass_wsr_run_validation` accepts both. On one Apple silicon Mac, the opt-in
   `vm_examples::scripts_example_runs_a_pipeline_and_expansions` and `missing_example_fails_with_127_and_the_hint`
   gave stdout `a` and `wsr-3`, and exit 1 with the 127 line and hint, and all 15 `vm_examples` tests passed; not hosted CI.
-  The GitHub runs of these files have not been done, so there is no GitHub comparison, and step 8 is not done.
-  Not isolation evidence.
+  The GitHub runs followed; see the next entry. Not isolation evidence.
+- [x] GitHub reference runs of those two files (December 30, 2026, D-036 delivery step 8), by manual dispatch from
+  `main` at `4bcfeea`, recorded in [reference runs](../../tests/reference-runs.md). `example-vm-scripts.yml`: GitHub
+  succeeded with `a` then `wsr-3`; WSR exited 0 with stdout exactly `a\nwsr-3\n`. `example-vm-missing.yml`: GitHub
+  failed at step 1 with code 127 and `wsr-missing-command: not found`; WSR exited 1 with the same line, its hint and the
+  step 1 / code 127 error. No mismatch beyond the expected differences (script path, WSR's own lines, merged log,
+  step numbering). The default test `compared_scripts_match_the_recorded_github_reference_runs` was red under a changed
+  script and an added `run:` step, and now pins the three scripts. Three short scripts on one Mac: not general GitHub
+  compatibility, Bash defaults, a matching runner image, timing or isolation evidence; no milestone or gate is closed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and

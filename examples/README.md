@@ -20,8 +20,9 @@ local-only workflow or catalog registration is required.
 The VM examples take no inputs and use only what `wsr run FILE --job steps` supports, so the same
 unchanged files run on GitHub and in WSR. See the comparisons for
 [pass and fail](../tests/reference-runs.md#github-and-wsr-run-comparison--december-23-2026),
-[fail with exit 29](../tests/reference-runs.md#github-and-wsr-run-comparison-exit-29--december-27-2026) and
-[Ubuntu](../tests/reference-runs.md#github-and-wsr-run-comparison-ubuntu-example--december-29-2026).
+[fail with exit 29](../tests/reference-runs.md#github-and-wsr-run-comparison-exit-29--december-27-2026),
+[Ubuntu](../tests/reference-runs.md#github-and-wsr-run-comparison-ubuntu-example--december-29-2026) and
+[general scripts and a missing command](../tests/reference-runs.md#github-and-wsr-run-comparison-general-scripts-and-a-missing-command--december-30-2026).
 
 The first two accept `mode=pass` or `mode=fail`. A native fail-mode run must conclude failed
 because of the controlled workload error, not setup problems. The shell failure
