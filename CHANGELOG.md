@@ -8,8 +8,7 @@
 - `wsr run FILE --job ID` now also runs Bash steps, resolving each step's shell as GitHub does: the step's `shell`,
   else the job's `defaults.run.shell`, else the workflow's. `sh` runs as before; a declared `bash` runs with `pipefail`;
   a step with no shell runs as Bash without `pipefail`. Other shells are still refused, and the refusal now says
-  `sh` or Bash are accepted. `wsr run --dry-run --literal-plan` is unchanged and still accepts only `sh`. Not yet
-  compared with GitHub.
+  `sh` or Bash are accepted. `wsr run --dry-run --literal-plan` is unchanged and still accepts only `sh`.
 - `wsr run FILE --job ID` now runs the job in WSR's guest built from Ubuntu Base 24.04.5, instead of BusyBox,
   in a 1 GiB VM. It is not GitHub's runner image. The next run downloads about 30 MB, reusing a cached
   kernel, and caches a 101 MB image; later runs work offline.

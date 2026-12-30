@@ -1139,8 +1139,8 @@ and Bash's own error text name `/bash.N`, not the temporary path GitHub uses.
 
 `wsr run FILE --job ID` now also runs these through the CLI: each step's shell is its own `shell`, else the job's
 `defaults.run.shell`, else the workflow's, else none. Any other shell anywhere in the file still refuses the whole file,
-and `--dry-run --literal-plan` with its `wsr:plan/sh` schema keeps refusing anything but `sh`. The comparison with GitHub
-(`example-vm-bash.yml`) is still pending; until it is recorded, this is not claimed to match.
+and `--dry-run --literal-plan` with its `wsr:plan/sh` schema keeps refusing anything but `sh`. On December 30, 2026
+`example-vm-bash.yml` gave the same output on GitHub, which logged these same two Bash commands ([record](../../tests/reference-runs.md)).
 
 ### D-037 — Product minimum Rust 1.87
 

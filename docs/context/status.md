@@ -620,8 +620,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   refused with the whole-file message with the CLI entry point made sh-only again (reverted). Then green on one Apple
   silicon Mac: `cargo xtask ci` passed (509 tests), and all 17 opt-in `vm_examples` tests passed, including
   `example-vm-bash.yml` (stdout `two of 3`, `pipefail off`, `double brackets`, `pipefail on`) and a `false | true` step that
-  fails with code 1 under `shell: bash` and passes with no shell. Not hosted CI. The GitHub comparison of
-  `example-vm-bash.yml` is still pending; no milestone or gate is closed.
+  fails with code 1 under `shell: bash` and passes with no shell. Not hosted CI. `example-vm-bash.yml`
+  later matched GitHub's output ([record](../../tests/reference-runs.md)); no milestone or gate is closed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and
