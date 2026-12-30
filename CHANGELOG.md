@@ -52,12 +52,12 @@
   step and exits 1. No accepted command is known to cause this.
 - `wsr run FILE --job ID` now refuses, before any cache access and with exit 1, a selected job whose script contains
   `GITHUB_` or `RUNNER_` not preceded by an ASCII letter, digit or underscore, or `$CI`, `${CI` or `${#CI` not followed
-  by one. The guest sets no GitHub variables, so such a script would expand them empty and succeed with a different
-  answer. The error names the job, the step number and `GITHUB_`, `RUNNER_` or `CI`, and says the guest does not set it;
-  it does not print the script. WSR scans every step of the selected job first, so it reports a step 2 variable even if
-  step 1 uses an unsupported command. It scans bytes, not shell syntax: a comment or `echo` text naming one of these
-  variables, accepted before, is now refused. It does not find `printenv CI`, `env | grep` or a name built at run time.
-  Other jobs and `--dry-run` are unchanged.
+  by one. The guest sets no GitHub variables, so such a script can expand them empty and succeed with a different
+  answer, though not always. The error names the job, the step number and `GITHUB_`, `RUNNER_` or `CI`, and says
+  the guest does not set it; it does not print the script. WSR scans every step of the selected job first, so it
+  reports a step 2 variable even if step 1 uses an unsupported command. It scans bytes, not shell syntax: a comment
+  or `echo` text naming one of these variables, accepted before, is now refused. It does not find `printenv CI`,
+  `env | grep` or a name built at run time. Other jobs and `--dry-run` are unchanged.
 
 ### Bound repeated environment, input and secret values
 
