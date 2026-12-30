@@ -608,8 +608,9 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   `Bash`; the probe step failed under dash) and green after. Seen in the guest: Bash 5.2.21 with `$-` `ehB`, `pipefail`
   off for no `shell:` and on for `shell: bash`, `sh` with `BASH_VERSION` empty, `false` and `false | true` (declared)
   ending the step with code 1, a missing command giving 127 with `/bash.1: line 2: nosuchcmd: command not found`, a script
-  with quotes, `$`, backslashes and no final newline run verbatim, and Bash adding only `SHLVL=1` and `_=/usr/bin/env` to
-  the `sh` step's environment. Dropping `-o pipefail` made both VM tests and the exact-bytes unit test fail (reverted). Not
+  with quotes, `$`, backslashes and no final newline run verbatim, and `env` in Bash printing only `SHLVL=1` and
+  `_=/usr/bin/env` beyond what it prints in the `sh` step. Dropping `-o pipefail` made both VM tests
+  and the exact-bytes unit test fail (reverted). Not
   hosted CI, not CLI support (`wsr run` still passes only `sh`), not a GitHub comparison; no milestone or gate is closed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file

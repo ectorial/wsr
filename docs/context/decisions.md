@@ -1133,8 +1133,9 @@ APT and dpkg, but installing needs root and, for downloads, network (gap 5); ste
 
 Why: the guest's PID 1, the pinned binaries and digests, the helper and the result protocol stay as they are, and exit
 codes and signals pass through `exec`. Rejected: teaching PID 1 each step's shell, which needs a new pinned guest binary
-and a new argument format for no difference in behavior. Tradeoffs: one extra `exec` per Bash step, and `$0` and
-Bash's own error text name `/bash.N`, not the temporary path GitHub uses.
+and a new argument format for no difference found in the exported variables. Tradeoffs: one extra
+`exec` per Bash step; Bash starts with `PWD` already set by `/bin/sh`, which it would otherwise set itself; and `$0`
+and Bash's own error text name `/bash.N`, not the temporary path GitHub uses.
 
 `wsr run` still accepts only `sh`; this changes nothing a user can see. The next slice is done when steps with no
 `shell:` and with `shell: bash` run through the CLI and match GitHub, while `--dry-run --literal-plan` and its
