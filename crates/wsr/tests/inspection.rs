@@ -167,6 +167,17 @@ fn decoder_type_errors_do_not_quote_workflow_text() {
             job("\n      - 'hunter2\", expected hunter2'"),
             "jobs.a.steps[0]: invalid type: string, expected struct Step at line 5 column 9",
         ),
+        // A mapping key that imitates the message neither shortens the path nor hides another error.
+        (
+            job("\n      - run: {'é invalid value: string \"key': !!int echo hunter2}"),
+            "jobs.a.steps[0].run.é invalid value: string \"key: invalid value: string, expected an integer at line 5 column 47",
+        ),
+        (
+            job(
+                "\n      - run: {'invalid type: string \"key': {'k\", expected': 1, 'k\", expected': 2}}",
+            ),
+            "jobs.a.steps[0].run.invalid type: string \"key: duplicate entry with key \"k\\\", expected\" at line 5 column 44",
+        ),
         (
             job(" echo hunter2"),
             "jobs.a.steps: invalid type: string, expected a sequence at line 4 column 12",

@@ -197,15 +197,24 @@ pub(crate) fn decode<T: de::DeserializeOwned>(raw: &[u8]) -> Result<T, Error> {
 }
 
 /// Drop the text that serde quotes in a type error, which can be a run script. Quoted text escapes
-/// its own quotes, but the end is matched from the right, since what follows is never file text.
+/// its own quotes, so the last marker is serde's even when a key in the message's path imitates it.
 fn without_quoted_text(message: String) -> String {
-    let start = ["invalid type: string \"", "invalid value: string \""]
+    let Some(open) = ["invalid type: string \"", "invalid value: string \""]
         .iter()
-        .filter_map(|kind| message.find(kind).map(|at| at + kind.len() - 2))
-        .min();
-    match (start, message.rfind("\", expected ")) {
-        (Some(start), Some(end)) if start < end => {
-            format!("{}{}", &message[..start], &message[end + 1..])
+        .filter_map(|marker| message.rfind(marker).map(|at| at + marker.len() - 1))
+        .max()
+    else {
+        return message;
+    };
+    let mut escaped = false;
+    let close = message[open + 1..].find(|c| {
+        let closes = c == '"' && !escaped;
+        escaped = c == '\\' && !escaped;
+        closes
+    });
+    match close.map(|length| &message[open + 1 + length + 1..]) {
+        Some(rest) if rest.starts_with(", expected ") => {
+            format!("{}{rest}", message[..open].trim_end())
         }
         _ => message,
     }

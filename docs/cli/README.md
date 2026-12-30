@@ -204,7 +204,7 @@ path. One two-step example [matched GitHub](../../tests/reference-runs.md). The 
 Ubuntu Base's commands and no checkout, network, `sudo` or GitHub variables. A missing command normally returns 127,
 but the step can still succeed, for example in a pipeline. Programs that a step creates or copies may run in later steps, as UID 1001 in the guest.
 A refusal for `${{`, a NUL byte or a GitHub variable (below) names the job and the 1-based step. No refusal prints
-script text.
+a `run` value, but an error that names an unknown shell, key or action prints that text, even if it repeats a script.
 A run script with `${{` or a NUL byte anywhere in the file, even in an unselected job, is refused the same way, naming
 the first such job in ID order and its lowest such step, and saying which of the two it contains. For a job other than
 the selected one it ends `, which is not supported in any job of the file`. If any other part of
