@@ -217,7 +217,7 @@ a block scalar's trailing LF counts.
 Before cache access, WSR scans every script of the selected job as plain bytes. It refuses
 `GITHUB_` or `RUNNER_` not preceded by an ASCII letter, digit or underscore, and `$CI`, `${CI` or `${#CI` not followed by
 one. The error names the job, the 1-based step and `GITHUB_`, `RUNNER_` or `CI`, and says the guest does not set it, never
-the script. Comments and quoted text count. It does not find `printenv CI`, `env | grep` or a name built at run time. Other jobs
+the script. Comments and quoted text count. It does not find `printenv CI`, `[[ -v CI ]]`, `env | grep` or a name built at run time. Other jobs
 and previews are not scanned.
 
 After validation, WSR uses system curl to fetch missing Kata (38,348,343 bytes) and Ubuntu Base 24.04.5

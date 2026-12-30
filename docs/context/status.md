@@ -614,8 +614,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   hosted CI, not CLI support (`wsr run` still passes only `sh`), not a GitHub comparison; no milestone or gate is closed.
 - [x] `wsr run FILE --job ID` runs Bash steps (December 30, 2026; the D-036 Bash note, CLI slice). A step's shell is its
   `shell`, else the job's, else the workflow's `defaults.run.shell`: `sh`, declared `bash` (`pipefail`) or none (Bash
-  without `pipefail`); any other shell anywhere refuses the file. `--literal-plan` and the other `--dry-run` outputs still
-  refuse all but `sh`, which unit tests pin for both runner labels. Red first: the unit tests failed while the decoder
+  without `pipefail`); any other shell anywhere refuses the file. `--dry-run --literal-plan` and its
+  `--check-plan` comparison still accept only `sh`, which unit tests pin for both runner labels. Red first: the unit tests failed while the decoder
   refused Bash, the assembled-image test failed with every step staged as `sh`, and both new `vm_examples` tests were
   refused with the whole-file message with the CLI entry point made sh-only again (reverted). Then green on one Apple
   silicon Mac: `cargo xtask ci` passed (509 tests), and all 17 opt-in `vm_examples` tests passed, including
