@@ -21,6 +21,25 @@ fn invoke(args: &[&str], directory: &Path) -> Output {
         .expect("run wsr")
 }
 
+/// Runs `wsr run FILE --job JOB` with an absolute HOME. On macOS the network is denied, so a check that
+/// fails to stop a job before guest setup fails with `download failed` instead of downloading.
+fn run_job_offline(file: &Path, job: &str, home: &Path) -> Output {
+    let wsr = env!("CARGO_BIN_EXE_wsr");
+    let deny = ["-p", "(version 1)(allow default)(deny network*)", wsr];
+    let (program, prefix) = match cfg!(target_os = "macos") {
+        true => ("/usr/bin/sandbox-exec", &deny[..]),
+        false => (wsr, &[][..]),
+    };
+    Command::new(program)
+        .args(prefix)
+        .args(["run"])
+        .arg(file)
+        .args(["--job", job])
+        .env("HOME", home)
+        .output()
+        .unwrap()
+}
+
 fn assert_placeholder(output: &Output, command: &str) {
     assert_eq!(output.status.code(), Some(1), "{command}: {output:?}");
     assert!(output.stdout.is_empty(), "{command}: {output:?}");
@@ -501,15 +520,7 @@ fn failed_download_on_a_cache_miss_names_the_asset_and_starts_no_vm() {
     let home = tempfile::tempdir().unwrap();
     let file = home.path().join("flow.yml");
     fs::write(&file, "on: push\ndefaults:\n  run:\n    shell: sh\njobs:\n  one:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: echo ok\n").unwrap();
-    let output = Command::new("/usr/bin/sandbox-exec")
-        .args(["-p", "(version 1)(allow default)(deny network*)"])
-        .arg(env!("CARGO_BIN_EXE_wsr"))
-        .arg("run")
-        .arg(&file)
-        .args(["--job", "one"])
-        .env("HOME", home.path())
-        .output()
-        .unwrap();
+    let output = run_job_offline(&file, "one", home.path());
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     // The status text after "download failed" is curl's exit code, which depends on the sandbox.
@@ -601,13 +612,7 @@ fn guest_setup_follows_validation_and_skips_previews() {
         fs::create_dir_all(&cache).unwrap();
         let kernel = cache.join(format!("sha256-{}", wsr_sandbox::KERNEL_SHA256));
         fs::write(&kernel, "damaged").unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
-            .arg("run")
-            .arg(&file)
-            .args(job)
-            .env("HOME", dir.path())
-            .output()
-            .unwrap();
+        let output = run_job_offline(&file, "simple", dir.path());
         assert_eq!(output.status.code(), Some(1));
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains(setup[1]), "{output:?}");
@@ -659,13 +664,7 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
     };
     let refuse = |yaml: String, reason: &str, hidden: &str| {
         fs::write(&file, yaml).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
-            .arg("run")
-            .arg(&file)
-            .args(["--job", "a"])
-            .env("HOME", dir.path())
-            .output()
-            .unwrap();
+        let output = run_job_offline(&file, "a", dir.path());
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
@@ -778,13 +777,7 @@ fn command_list_refusals_name_the_step_without_its_text_and_touch_no_cache() {
     let file = dir.path().join("flow.yml");
     let refuse = |yaml: &str, job: &str, reason: &str, hidden: &str| {
         fs::write(&file, yaml).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
-            .arg("run")
-            .arg(&file)
-            .args(["--job", job])
-            .env("HOME", dir.path())
-            .output()
-            .unwrap();
+        let output = run_job_offline(&file, job, dir.path());
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
@@ -852,13 +845,7 @@ fn guest_refuses_decoded_scripts_over_one_mebibyte_and_admits_the_exact_limit() 
             "a".repeat(total - last.len() - "echo ".len())
         );
         fs::write(&file, yaml).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
-            .arg("run")
-            .arg(&file)
-            .args(["--job", "a"])
-            .env("HOME", dir.path())
-            .output()
-            .unwrap();
+        let output = run_job_offline(&file, "a", dir.path());
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
         // Refused before the host check, so no guest cache and no download.

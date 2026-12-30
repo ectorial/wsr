@@ -551,9 +551,10 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   passed on one Mac. The scan does not find `printenv CI` or a name built at run time. Not isolation evidence.
 - [x] Guest admission tests no longer rely on the command list as their backstop (D-036 delivery step 5, December 29,
   2026). Backstop steps such as `ls private` and `git status` are now variable-scan refusals; the tests only the list
-  satisfies are marked for deletion in step 6. With `admitted_script` forced true and `HTTPS_PROXY` pointing at a closed
-  port, 4 unit and 3 CLI tests failed before the change and only the 4 unit and 1 CLI list-only tests fail now. With
-  `guest_variable` forced to None and the list restored, 3 unit and 4 CLI tests fail. Both mutations were reverted.
+  satisfies are marked for deletion in step 6. The CLI tests run `wsr` under `sandbox-exec` with the network denied.
+  With `admitted_script` forced true, 4 unit and 3 CLI tests failed before the change; now only the 4 unit and 1 CLI
+  list-only tests fail. Forcing `guest_variable` to None as well fails 6 unit and 4 CLI tests; three of the four CLI
+  failures were `download failed (exit status: 6)`, the fourth hit its relative `HOME`. Both mutations were reverted.
   Test-only; product behavior is unchanged.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file

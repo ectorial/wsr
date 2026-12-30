@@ -249,7 +249,7 @@ invalid byte as `\xHH`. This applies to step output only. WSR's own messages, pr
 or `error: wsr run:`, go only to stderr. A failing step stops the job, stderr names the 1-based step and its code, and `wsr` exits 1.
 For code 127, stderr also says that the code often means a command was not found and that the guest has Ubuntu
 Base's packages, not GitHub's runner image; WSR does not check the cause. The hint starts on a new line, except when
-the failing step wrote no stderr and an earlier step's stderr ended without a newline; then it follows that text.
+the failing step wrote no stderr and the stderr written before it ends without a newline; then it follows that text.
 WSR does not implement GitHub's workflow commands. After printing all returned logs, WSR checks the raw bytes of each
 step's stdout and stderr, after one leading UTF-8 BOM, split at CR and LF and decoded lossily. A line that starts
 with `::` after Unicode whitespace, or contains `##[`, makes `wsr` exit 1 naming the first step that printed one,
