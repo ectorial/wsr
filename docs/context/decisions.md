@@ -1111,10 +1111,13 @@ may merge where that stays within the limit.
    `a_workflow_command_`, `device_access_`, `a_result_port_write_`, `a_memory_hog_` and `a_fork_bomb_leaves_no_helper_or_vm`,
    each requiring exit 1, the exact output, no helper, staged directory or VM service left, and the job deadline
    (one minute) plus 10 s. The VM tests are opt-in and passed on one Apple silicon Mac. Through the CLI row 8's evidence that perl
-   ran is `start` plus 137 and `Killed`; the kernel log line stays in `vm_boot`. Step 8 is not done.
+   ran is `start` plus 137 and `Killed`; the kernel log line stays in `vm_boot`.
 8. GitHub reference runs for the marked rows, recorded in [reference runs](../../tests/reference-runs.md).
-   `example-vm-scripts.yml` (rows 1-2) and `example-vm-missing.yml` (row 3) now exist and run through `wsr run`; the
-   GitHub runs remain to be done, after the files reach `main`.
+   `example-vm-scripts.yml` (rows 1-2) and `example-vm-missing.yml` (row 3) run through `wsr run`.
+   Delivered December 30, 2026: both ran on GitHub from `main` at `4bcfeea`, and
+   [the comparison](../../tests/reference-runs.md#github-and-wsr-run-comparison-general-scripts-and-a-missing-command--december-30-2026)
+   found no mismatch beyond the expected differences. `dogfood`'s `compared_scripts_match_the_recorded_github_reference_runs`
+   pins the three scripts. This closes step 8 only.
 
 This covers `shell: sh` only. Ubuntu milestone 2 still needs Bash defaults, a separate shape change for GitHub's
 `bash -e {0}` and `bash --noprofile --norc -eo pipefail {0}` with its own tests, and APT. These scripts can query

@@ -108,3 +108,30 @@ file and fails if `wsr run` refuses it before the host checks. That guards only 
 its results still match GitHub's. It starts no VM.
 Changing the Ubuntu file to `timeout-minutes: 6`, or to `uname -a` in place of `uname -m`, made it fail then. #255
 later removed the command check, so the `uname -a` change is now accepted.
+
+## GitHub and `wsr run` comparison, general scripts and a missing command — December 30, 2026
+
+`example-vm-scripts.yml` (blob `9d2d30f1dd278d2288c79ea4e088f2fbb4288427`) and `example-vm-missing.yml` (blob
+`dd22f3a856ecc50756e8468f72eda8b28c01f21d`) ran, unchanged, at revision `4bcfeea2c4717c8f54e36f04fa02ff47b9bbf973` (PR #259)
+on GitHub by manual dispatch and in WSR. Same GitHub image (`ubuntu-24.04-arm` version 20261213.212.1) and shell
+(`/usr/bin/sh -e {0}`); WSR was a debug build of that revision on one Apple silicon Mac (macOS 27.3.1).
+
+| | [example-vm-scripts.yml](../.github/workflows/example-vm-scripts.yml) | [example-vm-missing.yml](../.github/workflows/example-vm-missing.yml) |
+| --- | --- | --- |
+| GitHub run | [Success](https://github.com/ectorial/wsr/actions/runs/52709889568) | [Failure, as intended](https://github.com/ectorial/wsr/actions/runs/52709893579) |
+| Job result | GitHub: success, both steps. WSR: exit 0, stderr only the experimental notice | GitHub: failure. WSR: exit 1 |
+| Failing step and code (workflow numbering) | None | Both: step 1, exit code 127 |
+| Output | Both: `a`, then `wsr-3`; WSR's stdout is exactly `a\nwsr-3\n` | Both: `wsr-missing-command: not found`; WSR has no stdout |
+
+No mismatch was found in these fields. The expected differences:
+
+- dash's line names the script path (GitHub: `/home/runner/work/_temp/<id>.sh: 1:`; WSR: `/script.1: 1:`).
+- WSR adds its own 127 hint and `error: wsr run: step 1 exited with code 127`; `wsr` exits 1 for any failed step.
+- GitHub merges its streams into one log and numbers "Set up job" step 1.
+
+All 15 `vm_examples` tests passed at that revision. The test `compared_scripts_match_the_recorded_github_reference_runs`
+decodes both files with WSR's own plan parser and fails if any step's complete script (blank lines and trailing newline
+included) changes, or a step is added, so a new reference run is needed before it is updated; it starts no VM.
+
+This covers three short scripts. It does not establish general GitHub compatibility, Bash defaults, a matching runner
+image, timing or isolation.
