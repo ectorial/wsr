@@ -25,7 +25,7 @@ pub struct LiteralPlan {
 }
 
 impl LiteralPlan {
-    /// The planned shell; the only one this plan accepts.
+    /// The shell of every step, as the public entry points accept only `sh`; see also [`Self::shells`].
     pub fn shell(&self) -> &'static str {
         "sh"
     }
@@ -51,8 +51,8 @@ impl LiteralPlan {
     }
 }
 
-/// How GitHub runs a Linux run step: `sh -e`, `bash -e` when no shell is declared anywhere, or
-/// `bash -e -o pipefail` when `bash` is declared by step, job or workflow.
+/// How GitHub runs a Linux run step, from the nearest shell declared by step, job or workflow:
+/// `sh -e`; `bash -e` when none is declared; or `bash --noprofile --norc -e -o pipefail`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunShell {
     Sh,
@@ -125,13 +125,36 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(d).map(Some)
 }
 
-// A unit enum rejects any other shell without retaining its text.
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+// Any other shell is rejected without retaining its text.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Shell {
-    #[serde(rename = "sh")]
     Sh,
-    #[serde(rename = "bash")]
     Bash,
+}
+
+// Not a derived enum: serde_yaml would also read the tag in `!bash` as a variant.
+impl<'de> Deserialize<'de> for Shell {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(ShellVisitor)
+    }
+}
+
+struct ShellVisitor;
+
+impl Visitor<'_> for ShellVisitor {
+    type Value = Shell;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("sh or bash")
+    }
+
+    fn visit_str<E: Error>(self, text: &str) -> Result<Shell, E> {
+        match text {
+            "sh" => Ok(Shell::Sh),
+            "bash" => Ok(Shell::Bash),
+            _ => Err(E::custom("unsupported shell")),
+        }
+    }
 }
 
 // Proof of a literal display name; its text is checked in place and never retained.
@@ -722,9 +745,11 @@ mod tests {
             (&default("bash"), &job("sh"), [Sh, Sh, Bash]),
             (&default("sh"), &job("bash"), [Bash, Sh, Bash]),
         ] {
-            let plan =
+            let mut plan =
                 with_bash(flow(wf, job, steps).as_bytes()).unwrap_or_else(|_| panic!("{wf}{job}"));
             assert_eq!(plan.shells("a"), Some(want.to_vec()), "{wf}{job}");
+            let scripts = ["echo a", "echo b", "echo c"].map(String::from);
+            assert_eq!(plan.take_scripts("a"), Some(scripts.to_vec()));
         }
         let plan = with_bash(flow("", "", steps).as_bytes()).unwrap();
         assert_eq!(plan.shells("missing"), None);
@@ -741,6 +766,9 @@ mod tests {
             "null",
             "'bash {0}'",
             "'${{ x }}'",
+            "!sh ",
+            "!bash ",
+            "!x bash",
         ] {
             let default = format!("defaults: {{run: {{shell: {bad}}}}}\n");
             for raw in [
@@ -789,5 +817,11 @@ mod tests {
             + sh;
         assert!(literal_plan_arm64(other.as_bytes()).is_none());
         assert!(with_bash(other.as_bytes()).is_ok());
+        // That shape problem outranks the refused script in the earlier job.
+        let mixed = other.replacen("echo a", "echo ${{ x }}", 1);
+        let refusal = try_literal_plan_arm64(mixed.as_bytes()).err();
+        assert_eq!(refusal, Some(Refusal::Shape));
+        let refusal = with_bash(mixed.as_bytes()).err();
+        assert!(matches!(refusal, Some(Refusal::Script { step: 1, .. })));
     }
 }
