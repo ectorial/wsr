@@ -137,6 +137,17 @@ pub fn base_image(busybox: &[u8], musl_loader: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The shell a step's script runs in, as in GitHub Actions on Linux.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepShell {
+    /// `shell: sh`: `sh -e {0}`.
+    Sh,
+    /// No `shell:` declared: `bash -e {0}`, without `pipefail`.
+    BashDefault,
+    /// `shell: bash` declared: `bash --noprofile --norc -e -o pipefail {0}`.
+    Bash,
+}
+
 /// A fixed refusal from [`append_job_scripts`]; `Display` gives each variant's meaning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JobScriptsError {
@@ -176,44 +187,71 @@ pub fn append_job_scripts(
     initramfs: &mut Vec<u8>,
     scripts: &[impl AsRef<str>],
 ) -> Result<(), JobScriptsError> {
-    append_job(initramfs, None, scripts)
+    // One past the limit is enough for `append_job` to refuse the job.
+    let steps: Vec<_> = scripts
+        .iter()
+        .take(MAX_JOB_SCRIPTS + 1)
+        .map(|s| (StepShell::Sh, s))
+        .collect();
+    append_job(initramfs, None, &steps)
 }
 
 /// Appends an Ubuntu job to a prepared initramfs: [`append_job_scripts`]'s archive, but with
 /// [`guest_init_ubuntu`] first as `init`, a root-owned regular file with mode 0555 and one link.
-/// The scripts and refusals are the same, and nothing is written for a refused job.
+/// The refusals are the same, counting only the user's scripts and their bytes, and nothing is
+/// written for a refused job. A [`StepShell::Sh`] step is staged as in [`append_job_scripts`]. A Bash
+/// step's `script.N` is instead one fixed line, `exec /bin/bash` with that shell's flags on
+/// `/bash.N`, and `bash.N` (right after it, same mode) holds the exact script.
 ///
 /// The base must be an Ubuntu image from [`ensure_ubuntu_image`], which has no `init`; this does not
 /// check that. It only builds bytes; `wsr run` calls it.
 pub fn append_ubuntu_job(
     initramfs: &mut Vec<u8>,
-    scripts: &[impl AsRef<str>],
+    steps: &[(StepShell, impl AsRef<str>)],
 ) -> Result<(), JobScriptsError> {
-    append_job(initramfs, Some(guest_init_ubuntu()), scripts)
+    append_job(initramfs, Some(guest_init_ubuntu()), steps)
 }
 
 /// Validates the job, then appends one archive of `init` (if any), the scripts and the trailer.
 fn append_job(
     initramfs: &mut Vec<u8>,
     init: Option<&[u8]>,
-    scripts: &[impl AsRef<str>],
+    steps: &[(StepShell, impl AsRef<str>)],
 ) -> Result<(), JobScriptsError> {
-    if scripts.is_empty() {
+    if steps.is_empty() {
         return Err(JobScriptsError::NoScripts);
     }
-    if scripts.len() > MAX_JOB_SCRIPTS {
+    if steps.len() > MAX_JOB_SCRIPTS {
         return Err(JobScriptsError::TooManyScripts);
     }
-    if scripts.iter().map(|s| s.as_ref().len()).sum::<usize>() > MAX_JOB_SCRIPT_BYTES {
+    if steps.iter().map(|(_, s)| s.as_ref().len()).sum::<usize>() > MAX_JOB_SCRIPT_BYTES {
         return Err(JobScriptsError::TooLarge);
     }
     pad(initramfs);
     if let Some(init) = init {
         append_entry(initramfs, "init", 0o100_555, 1, init);
     }
-    for (i, script) in scripts.iter().enumerate() {
-        let name = format!("script.{}", i + 1);
-        append_entry(initramfs, &name, 0o100_444, 1, script.as_ref().as_bytes());
+    for (i, (shell, script)) in steps.iter().enumerate() {
+        let (n, script) = (i + 1, script.as_ref().as_bytes());
+        let flags = match shell {
+            StepShell::Sh => {
+                append_entry(initramfs, &format!("script.{n}"), 0o100_444, 1, script);
+                continue;
+            }
+            StepShell::BashDefault => "-e",
+            StepShell::Bash => "--noprofile --norc -e -o pipefail",
+        };
+        // PID 1 runs `/bin/sh -e /script.N`. A Bash step's `script.N` is this fixed line, which execs
+        // Bash on `bash.N`, the exact script, so no user text is interpolated into the line.
+        let exec = format!("exec /bin/bash {flags} /bash.{n}\n");
+        append_entry(
+            initramfs,
+            &format!("script.{n}"),
+            0o100_444,
+            1,
+            exec.as_bytes(),
+        );
+        append_entry(initramfs, &format!("bash.{n}"), 0o100_444, 1, script);
     }
     append_entry(initramfs, "TRAILER!!!", 0, 0, b"");
     Ok(())
@@ -445,10 +483,11 @@ mod tests {
     #[test]
     fn an_ubuntu_job_stages_its_pid_1_then_the_scripts_after_an_unchanged_base() {
         let scripts = ["echo one\n", "exit 2\n"];
+        let steps = scripts.map(|script| (StepShell::Sh, script));
         // One base is already a multiple of 4 bytes long, the other is not.
         for base in [vec![7; 8], vec![7; 6]] {
             let mut image = base.clone();
-            append_ubuntu_job(&mut image, &scripts).unwrap();
+            append_ubuntu_job(&mut image, &steps).unwrap();
             assert!(image.starts_with(&base), "base bytes changed");
             let entries = read_archive(&image, base.len());
             let names: Vec<&str> = entries.iter().map(|e| e.0.as_str()).collect();
@@ -466,6 +505,91 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn an_ubuntu_job_stages_bash_steps_as_a_fixed_exec_of_their_exact_script() {
+        let user = "echo \"$1\" 'x' \\ $((1+1))\nfalse | true";
+        let steps = [
+            (StepShell::Sh, user),
+            (StepShell::BashDefault, user),
+            (StepShell::Bash, "echo hi\n"),
+            (StepShell::Sh, ""),
+        ];
+        let mut image = vec![7; 6];
+        append_ubuntu_job(&mut image, &steps).unwrap();
+        let entries = read_archive(&image, 6);
+        assert!(
+            entries[0].3 == guest_init_ubuntu(),
+            "init is not guest_init_ubuntu"
+        );
+        let list: Vec<_> = entries[1..]
+            .iter()
+            .map(|(name, mode, nlink, data)| {
+                (
+                    name.as_str(),
+                    *mode,
+                    *nlink,
+                    std::str::from_utf8(data).unwrap(),
+                )
+            })
+            .collect();
+        let file = 0o100_444;
+        let default = "exec /bin/bash -e /bash.2\n";
+        let declared = "exec /bin/bash --noprofile --norc -e -o pipefail /bash.3\n";
+        #[rustfmt::skip]
+        let expected = [
+            ("script.1", file, 1, user),
+            ("script.2", file, 1, default),
+            ("bash.2", file, 1, user),
+            ("script.3", file, 1, declared),
+            ("bash.3", file, 1, "echo hi\n"),
+            ("script.4", file, 1, ""),
+        ];
+        assert_eq!(list, expected);
+    }
+
+    #[test]
+    fn bash_steps_count_their_scripts_and_user_bytes_only() {
+        for shell in [StepShell::BashDefault, StepShell::Bash] {
+            let mut image = Vec::new();
+            append_ubuntu_job(&mut image, &[(shell, "x"); 8]).unwrap();
+            assert_eq!(read_archive(&image, 0).len(), 1 + 16);
+
+            // Exactly 1 MiB of user text passes, whatever the fixed lines add.
+            let big = vec![(shell, "a".repeat(MAX_JOB_SCRIPT_BYTES / 2)); 2];
+            append_ubuntu_job(&mut Vec::new(), &big).unwrap();
+            let base = vec![3; 5];
+            for (steps, error) in [
+                (
+                    vec![(shell, "x".to_string()); 9],
+                    JobScriptsError::TooManyScripts,
+                ),
+                (
+                    vec![(shell, "a".repeat(MAX_JOB_SCRIPT_BYTES + 1))],
+                    JobScriptsError::TooLarge,
+                ),
+            ] {
+                let mut image = base.clone();
+                assert_eq!(append_ubuntu_job(&mut image, &steps), Err(error));
+                assert_eq!(image, base);
+            }
+        }
+    }
+
+    #[test]
+    fn too_many_scripts_are_refused_before_any_is_read() {
+        #[derive(Clone, Copy)]
+        struct Unread;
+        impl AsRef<str> for Unread {
+            fn as_ref(&self) -> &str {
+                panic!("read a script of a refused job")
+            }
+        }
+        // Takes no memory itself, but a list with one entry per script could not be allocated.
+        let scripts = [Unread; usize::MAX];
+        let refused = append_job_scripts(&mut Vec::new(), &scripts);
+        assert_eq!(refused, Err(JobScriptsError::TooManyScripts));
     }
 
     #[test]
@@ -487,8 +611,11 @@ mod tests {
             let mut image = base.clone();
             assert_eq!(append_job_scripts(&mut image, &scripts), Err(error));
             assert_eq!(image, base);
-            assert_eq!(append_ubuntu_job(&mut image, &scripts), Err(error));
-            assert_eq!(image, base);
+            for shell in [StepShell::Sh, StepShell::BashDefault, StepShell::Bash] {
+                let steps: Vec<_> = scripts.iter().map(|script| (shell, script)).collect();
+                assert_eq!(append_ubuntu_job(&mut image, &steps), Err(error));
+                assert_eq!(image, base);
+            }
         }
     }
 
