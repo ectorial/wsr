@@ -196,29 +196,25 @@ pub(crate) fn decode<T: de::DeserializeOwned>(raw: &[u8]) -> Result<T, Error> {
     })
 }
 
-/// Drop the text that serde quotes in a type error, which can be a run script. Quoted text escapes
-/// its own quotes, so the last marker is serde's even when a key in the message's path imitates it.
-/// A path ends in `: `, which serde's text after the quote never holds, so a key is left alone.
+/// Drop the string that serde quotes in a type error, which can be a run script. The fixed text after
+/// it holds no quote or `: `, unlike the rest of a message whose path merely imitates a type error.
+/// Serde escapes quotes in the string, so its marker is the one with no bare quote before the end.
 fn without_quoted_text(message: String) -> String {
-    let Some(open) = ["invalid type: string \"", "invalid value: string \""]
-        .iter()
-        .filter_map(|marker| message.rfind(marker).map(|at| at + marker.len() - 1))
-        .max()
-    else {
+    let Some((start, rest)) = message.rsplit_once('"') else {
         return message;
     };
-    let mut escaped = false;
-    let close = message[open + 1..].find(|c| {
-        let closes = c == '"' && !escaped;
-        escaped = c == '\\' && !escaped;
-        closes
-    });
-    match close.map(|length| &message[open + 1 + length + 1..]) {
-        Some(rest) if rest.starts_with(", expected ") && !rest.contains(": ") => {
-            format!("{}{rest}", message[..open].trim_end())
-        }
-        _ => message,
+    if !rest.starts_with(", expected ") || rest.contains(": ") {
+        return message;
     }
+    ["invalid type: string \"", "invalid value: string \""]
+        .iter()
+        .flat_map(|marker| start.match_indices(marker).map(|(at, _)| at + marker.len()))
+        .find(|&open| {
+            let bare = start[open..].replace(r"\\", "").replace(r#"\""#, "");
+            !bare.contains('"')
+        })
+        .map(|open| format!("{}{rest}", start[..open - 1].trim_end()))
+        .unwrap_or(message)
 }
 
 /// A source mapping level whose unknown keys are classified against the pinned schema.
@@ -412,5 +408,46 @@ impl<'de, V: Visitor<'de>, T: Level> Visitor<'de> for KeyVisitor<'_, V, T> {
 
     fn visit_bytes<E: de::Error>(self, key: &[u8]) -> Result<V::Value, E> {
         self.0.visit_bytes(key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_quoted_text;
+
+    // Keys and rejected text built from the message's own parts neither leak nor lose anything.
+    #[test]
+    fn only_the_rejected_string_leaves_a_decoder_message() {
+        let parts = [
+            "invalid type: string \"",
+            "invalid value: string ",
+            "\", expected a key",
+            "\"",
+            "\\",
+            ": ",
+            "é\n",
+        ];
+        let mut texts = vec![String::new()];
+        for _ in 0..3 {
+            let longer = texts
+                .iter()
+                .flat_map(|text| parts.map(|part| format!("{text}{part}")));
+            texts = longer.chain([String::new()]).collect();
+        }
+        let short: Vec<_> = texts.iter().filter(|text| text.len() < 45).collect();
+        for path in &short {
+            for text in &texts {
+                for kind in ["invalid type", "invalid value"] {
+                    assert_eq!(
+                        without_quoted_text(format!(
+                            "{path}: {kind}: string {text:?}, expected an integer at line 1 column 2"
+                        )),
+                        format!("{path}: {kind}: string, expected an integer at line 1 column 2")
+                    );
+                }
+                let other = format!("{path}: duplicate entry with key {text:?} at line 1 column 2");
+                assert_eq!(without_quoted_text(other.clone()), other);
+            }
+        }
     }
 }
