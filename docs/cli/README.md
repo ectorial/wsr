@@ -195,8 +195,8 @@ jobs with wsr inspect FILE`.
 
 Select one independent job with up to eight literal `sh` steps. WSR does not check which commands a script uses. It
 passes each selected script unchanged to the guest's `sh -e`, including a script of only comments. The guest has only
-Ubuntu Base's commands and no checkout, network, `sudo` or GitHub variables. A missing command fails in the guest,
-normally with code 127. Programs that a step creates or copies may run in later steps, as UID 1001 in the guest.
+Ubuntu Base's commands and no checkout, network, `sudo` or GitHub variables. A missing command normally returns 127,
+but the step can still succeed, for example in a pipeline. Programs that a step creates or copies may run in later steps, as UID 1001 in the guest.
 A refusal names the job and the 1-based step, never the script text.
 A run script with `${{` or a NUL byte anywhere in the file, even in an unselected job, is refused the same way, naming
 the first such job in ID order and its lowest such step, and saying which of the two it contains. For a job other than

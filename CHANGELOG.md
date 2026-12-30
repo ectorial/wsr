@@ -4,7 +4,7 @@
 
 - `wsr run FILE --job ID` no longer limits steps to a list of commands. It passes each literal `sh` script unchanged
   to the guest, which has only Ubuntu Base's commands and no checkout, network, `sudo` or GitHub variables. A missing
-  command fails the step, normally with code 127. Later steps may run programs that earlier steps created.
+  command normally returns 127, but the step can still succeed, for example in a pipeline. Later steps may run programs that earlier steps created.
 - `wsr run FILE --job ID` now runs the job in WSR's guest built from Ubuntu Base 24.04.5, instead of BusyBox,
   in a 1 GiB VM. It is not GitHub's runner image. The next run downloads about 30 MB, reusing a cached
   kernel, and caches a 101 MB image; later runs work offline.
