@@ -198,7 +198,7 @@ pub(crate) fn decode<T: de::DeserializeOwned>(raw: &[u8]) -> Result<T, Error> {
 
 /// Drop the string that serde quotes in a type error, which can be a run script. The fixed text after
 /// it holds no quote or `: `, unlike the rest of a message whose path merely imitates a type error.
-/// Serde escapes quotes in the string, so its marker is the one with no bare quote before the end.
+/// Serde escapes quotes in the string, so its opening quote is the last without a backslash before it.
 fn without_quoted_text(message: String) -> String {
     let Some((start, rest)) = message.rsplit_once('"') else {
         return message;
@@ -206,15 +206,19 @@ fn without_quoted_text(message: String) -> String {
     if !rest.starts_with(", expected ") || rest.contains(": ") {
         return message;
     }
-    ["invalid type: string \"", "invalid value: string \""]
-        .iter()
-        .flat_map(|marker| start.match_indices(marker).map(|(at, _)| at + marker.len()))
-        .find(|&open| {
-            let bare = start[open..].replace(r"\\", "").replace(r#"\""#, "");
-            !bare.contains('"')
-        })
-        .map(|open| format!("{}{rest}", start[..open - 1].trim_end()))
-        .unwrap_or(message)
+    let opening = start
+        .rmatch_indices('"')
+        .map(|(at, _)| &start[..at])
+        .find(|before| !before.ends_with('\\'));
+    match opening.and_then(|before| before.strip_suffix(' ')) {
+        Some(before)
+            if before.ends_with("invalid type: string")
+                || before.ends_with("invalid value: string") =>
+        {
+            format!("{before}{rest}")
+        }
+        _ => message,
+    }
 }
 
 /// A source mapping level whose unknown keys are classified against the pinned schema.
