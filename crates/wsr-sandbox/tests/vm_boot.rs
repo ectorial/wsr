@@ -501,6 +501,25 @@ fn ubuntu_job_runs_as_runner_on_a_root_its_steps_share() {
 
 #[test]
 #[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
+fn ubuntu_job_runs_programs_created_by_an_earlier_step() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    let create = "umask 077\n\
+        printf '%s\\n' '#!/bin/sh' 'echo script ran' > \"$HOME/job-script\"\n\
+        cp /usr/bin/id \"$HOME/job-id\"\n\
+        if \"$HOME/job-script\"; then exit 1; else printf 'before chmod: %s\\n' \"$?\"; fi\n\
+        chmod u+x \"$HOME/job-script\" \"$HOME/job-id\"\n";
+    let run = "\"$HOME/job-script\"\n\"$HOME/job-id\" -u\n";
+    let refused = "/script.1: 4: /home/runner/job-script: Permission denied\n";
+    let expected = [
+        (0, "before chmod: 126\n", refused),
+        (0, "script ran\n1001\n", ""),
+    ];
+    let expected = expected.map(|(code, out, err)| (code, out.to_string(), err.to_string()));
+    assert_eq!(frames(run_ubuntu(&[create, run])), expected);
+}
+
+#[test]
+#[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
 fn ubuntu_logs_take_65536_bytes_per_stream_and_refuse_one_more() {
     let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
     let log = "x".repeat(65_536);

@@ -493,6 +493,10 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   `sh -c 'kill -9 $$'` passed with identical frames. `head -c 65537 /dev/zero >&2` passes the fork-bomb test: its
   evidence holds only for its fixed script. Fixed cases on one Mac, not exhaustion in general and not isolation.
   The later entry below covers what the Ubuntu guest then showed; no Ubuntu support or milestone 2 is claimed.
+  For D-036 (WSR-29, December 29, 2026), `ubuntu_job_runs_programs_created_by_an_earlier_step` passed through
+  `run_ubuntu` on one Apple silicon Mac. The first step saw exit 126 before `chmod`. The next ran the shebang
+  script and copied ELF by path, with the ELF reporting UID 1001. Opt-in, outside hosted CI. Isolation remains
+  unverified.
 - [ ] `wsr run FILE --job ID` boots the pinned Ubuntu guest (D-038, December 28, 2026): `ensure_ubuntu_guest` (kernel,
   then Ubuntu image), `append_ubuntu_job` and `run_ubuntu_helper` (1 GiB), with no flag or BusyBox fallback. The
   admitted commands are unchanged. On one Apple M4 Max, opt-in and not run by hosted CI, all 10 `vm_examples` and 5

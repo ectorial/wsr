@@ -554,6 +554,7 @@ an explicit execution policy and are not automatically unsupported catalog tools
 installation/replay follows a failed side-effecting command. Exact interfaces remain open.
 December 29, 2026: once the switch in D-036's December 29 amendment merges, for `wsr run` in the pinned Ubuntu
 guest the image is the declared tool inventory and an unresolved command fails in the guest. Provisioning is unchanged.
+The [D-036 amendment](#december-29-2026-amendment--general-literal-scripts-in-the-ubuntu-guest) also sets the policy for files a job creates or copies there.
 
 **Initial admission boundary:** requirements dependent on unavailable job/step outputs are
 rejected before any workload executes unless all possible required tools/targets can be resolved
@@ -921,6 +922,8 @@ commands for the host marker and timeout cases. See [implementation status](stat
 the guest evidence.
 A refusal or skipped fixture never counts as a successful guest test.
 
+<a id="december-29-2026-amendment--general-literal-scripts-in-the-ubuntu-guest"></a>
+
 **December 29, 2026 amendment — general literal scripts in the Ubuntu guest**
 
 **Choice:** in the pinned Ubuntu Base 24.04.5 ARM64 guest (D-038), which `wsr run` now always uses, stop matching
@@ -938,10 +941,21 @@ Unchanged: the literal plan and its shape refusals; offline previews; the decode
 and the BusyBox smoke and `vm_boot` fixtures. This is no isolation claim: D-019 and D-021 stay unmet, and only
 trusted workflows should run until gate 3 passes.
 
+**Files created by job steps (WSR-29).** Decided December 29, 2026 under the owner's delegated technical
+authority. Once the command-list switch merges, a `wsr run` job may execute files its own steps create or
+copy, only inside the pinned Ubuntu guest, as UID 1001 under the same limits as any other step. Builds need
+this, and [GitHub Actions allows it](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/add-scripts).
+Later steps trust the files earlier steps leave behind. General scripts can already run arbitrary code there
+through `sh` or `perl`. Mounting the root `noexec` would break builds, and permitted interpreters could still
+evaluate file contents. Scanning scripts cannot reliably identify programs created at run time. D-025 still
+governs everything WSR provisions. D-019 and D-021 remain unmet, so only trusted workflows should run.
+This policy adds no migration cost.
+
 **Why the guest can take general scripts.** Checked in code and opt-in tests on one Mac:
 
 - The VM has two serial ports and no network, disk or shared-directory device (`crates/wsr-sandbox/helper/vm.swift:98-100`;
-  `tests/vm_helper_config.rs` refuses each added kind). Its root is a RAM copy that disappears when the VM stops.
+  `crates/wsr-sandbox/tests/vm_helper_config.rs` refuses each added kind). Its root is a RAM copy that disappears
+  when the VM stops.
 - Each step runs `/bin/sh -e SCRIPT` (dash) as UID and GID 1001 with no supplementary groups, `no_new_privs`, an
   environment of only `HOME` and `PATH`, stdin `/dev/null` and no descriptor above 2 (`tools/guest-smoke/init.c:129-144`).
   `ubuntu_proc_works_for_runner_but_refuses_kernel_settings` observes `CapEff` zero and `NoNewPrivs: 1`.
@@ -1044,7 +1058,9 @@ script writes 6 bytes before `b`. Only the first names its workload: another scr
 **Migration cost:** no plan, cache, image, PID 1 or protocol change unless a safety row fails. `PROBES`,
 `admitted_script`, `bare_text`, `quoted_text` (`run.rs:156-243`) and `GUEST_COMMANDS` (`run.rs:269`) are removed; the
 variable scan (`guest_variable`, `run.rs:248`) stays. Their unit tests (`run.rs:1531-1705`) are deleted with them; the
-CLI refusal tests already rely on the scan (delivery step 5).
+CLI refusal tests already rely on the scan (delivery step 5). Keep `assembles_only_selected_scripts_in_step_order`
+(`run.rs:1089`), which passes allowed scripts through `admitted_scripts` and checks the assembled bytes for the
+selected job's scripts in step order.
 
 **Acceptance (planned behavior, after the switch):** each row is a one-job `ubuntu-24.04-arm` file run through the
 `wsr` binary on Apple silicon, opt-in. "Fails" means exit 1 within the deadline plus 10 s, never success, and an
@@ -1071,14 +1087,16 @@ may merge where that stays within the limit.
 3. The workflow-command check, the 127 hint and the notice text in `stage_job`, with stand-in tests seen red first.
 4. The variable scan and its tests, run while the command list is still enforced.
 5. Migration of the existing admission tests to scan or run tests, unit and CLI parts possibly separate, keeping
-   the CLI check that a refused job never touches the guest cache (`crates/wsr/tests/cli.rs:657-686`).
-   Delivered December 29, 2026. Those tests now end in a scan refusal, so they pass with `admitted_script` forced
-   true. Step 6 deletes the list-only tests: `guest_smoke_builtin_jobs_are_admitted`,
+   the CLI check that a refused job never touches the guest cache (`crates/wsr/tests/cli.rs:657-686`) and the
+   selected-job assembly test, which checks job selection and script order.
+   Delivered December 29, 2026. The CLI admission cases now use a scan refusal as their backstop, so they pass
+   with `admitted_script` forced true. Step 6 deletes the list-only tests: `guest_smoke_builtin_jobs_are_admitted`,
    `guest_command_refusal_names_the_first_bad_step_without_its_text`, `guest_command_boundaries`,
    `the_variable_scan_names_the_first_step_before_the_command_list_applies` (`run.rs:1531-1705`, `1772-1787`) and
    `command_list_refusals_name_the_step_without_its_text_and_touch_no_cache` (`cli.rs:772-833`). It also drops the
    `; expected ...` ending that `unsupported` in `guest_refusals_name_the_job_and_step_and_touch_no_cache` expects.
-6. The switch, after 1-5: remove the list and update `docs/cli/README.md` and `README.md`.
+6. The switch, after 1-5: remove the list, retain the selected-job assembly assertion through the remaining
+   selection and scan path, and update `docs/cli/README.md` and `README.md`.
 7. The CLI acceptance sweep for every row above, safety rows included, unless it fits in 6.
 8. GitHub reference runs for the marked rows, recorded in [reference runs](../../tests/reference-runs.md).
 
@@ -1185,7 +1203,7 @@ hashing about 102 MB, staging it under `/tmp` and unpacking it; [status](status.
 **Migration cost:** a second pinned asset in `store.rs`, which caps base images at 2 MiB today; tar reading
 that accepts pax headers with only the three time keys and hard links, refusing every other key; a
 converter keeping numeric owners, modes, setuid bits, symlink targets and hard links, which needs the inode,
-UID and GID fields that `append_entry` (`crates/wsr-sandbox/src/lib.rs:177`) sets to zero; a new derived
+UID and GID fields that `append_entry` (`crates/wsr-sandbox/src/lib.rs:227`) sets to zero; a new derived
 digest; a memory setting in the helper; and staging that appends PID 1 with the scripts. `newc` cannot
 carry xattrs or file capabilities. PID 1 (`tools/guest-smoke/init.c`) needs a separately pinned variant
 that keeps `/` writable (it remounts it read-only today), creates the runner account before dropping

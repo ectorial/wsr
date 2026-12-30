@@ -65,6 +65,7 @@ Arbitrary scripts may compute commands or create tools. Define supported declara
 and produced-tool execution policy before admitting such cases. No generic replay of a failed
 command after installing guessed dependencies is permitted. Unknown actions cannot be admitted
 merely because their sources are downloadable.
+The [D-036 amendment](../context/decisions.md#december-29-2026-amendment--general-literal-scripts-in-the-ubuntu-guest) sets the policy for files a `wsr run` job creates or copies in the pinned Ubuntu guest.
 
 The scheduler consumes environment readiness and resource requirements. Provisioning reports
 progress/failure and supports cancellation. How preparation capacity is limited, when job slots
