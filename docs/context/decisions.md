@@ -1101,6 +1101,14 @@ may merge where that stays within the limit.
    deleted that test and the list code. `assembles_only_selected_scripts_in_step_order` now stages `echo z | sort`, so
    default CI fails if the list returns.
 7. The CLI acceptance sweep for every row above, safety rows included, unless it fits in 6.
+   Delivered December 30, 2026. Rows 1-2 are `vm_examples::general_scripts_run_in_the_guest`; row 3 is
+   `a_missing_command_fails_with_127_and_the_hint` and, with the teardown check, `vm_teardown`'s
+   `a_missing_command_leaves_no_helper_or_vm`; row 4 is the `GITHUB_OUTPUT` case in
+   `cli.rs::guest_refusals_name_the_job_and_step_and_touch_no_cache`. Rows 5-9 are `vm_teardown`'s
+   `a_workflow_command_`, `device_access_`, `a_result_port_write_`, `a_memory_hog_` and `a_fork_bomb_leaves_no_helper_or_vm`,
+   each requiring exit 1, the exact output, no helper, staged directory or VM service left, and the job deadline
+   (one minute) plus 10 s. They passed on one Apple silicon Mac, opt-in. Through the CLI row 8's evidence that perl
+   ran is `start` plus 137 and `Killed`; the kernel log line stays in `vm_boot`. Step 8 is not done.
 8. GitHub reference runs for the marked rows, recorded in [reference runs](../../tests/reference-runs.md).
 
 This covers `shell: sh` only. Ubuntu milestone 2 still needs Bash defaults, a separate shape change for GitHub's

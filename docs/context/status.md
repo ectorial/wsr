@@ -482,7 +482,7 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   `/script.2: 1: cannot create /dev/hvc1: Permission denied`. `run_ubuntu` now also requires the helper call to end
   within the deadline plus 10 s. Each passed in 3 runs and 1 run of the whole opt-in suite. Temporary mutations each
   failed: writing to `/tmp` (step 2 exit 0), expecting mode 660, an extra open descriptor 4 and a 100 ms bound. This is
-  no isolation evidence; the CLI acceptance rows remain.
+  no isolation evidence; the CLI acceptance rows were still to do (the delivery step 7 entry below covers them).
   D-036's two exhaustion rows (December 29, 2026, same Mac, opt-in, not run by hosted CI), the same way:
   `ubuntu_memory_hog_is_killed_by_the_guest_kernel` sees step 2 exit 137 with stdout `start` and stderr `Killed`
   (dash reporting perl's SIGKILL), and the console log the helper writes holds `Out of memory: Killed process N (perl)
@@ -570,6 +570,19 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   `guest_command_boundaries` (D-036 delivery step 6). `assembles_only_selected_scripts_in_step_order` now stages
   `echo z | sort`. With the list check temporarily restored, that test failed on the refused pipeline; with the list
   gone it passed (default CI, December 30, 2026). No product behavior changed. Not isolation evidence.
+- [x] D-036 delivery step 7, the CLI acceptance sweep (December 30, 2026): the table's rows now each have an
+  opt-in or default CLI test. New: six `vm_teardown` tests, one per failing row (a missing command, a workflow
+  command, device access, a result port write, the memory hog, the fork bomb), each running the table's script
+  through the `wsr` binary with `timeout-minutes: 1` and asserting exit 1, the exact stdout and stderr, no helper,
+  staged directory or new VM service afterwards, and exit within 70 s. Row 4's exact `echo "a=b" >> "$GITHUB_OUTPUT"`
+  is one more case in `guest_refusals_name_the_job_and_step_and_touch_no_cache`. The `vm_teardown` tests and the two
+  `vm_examples` tests for rows 1-3 passed on one Apple silicon Mac; the nine non-timeout `vm_teardown` tests passed
+  in 12.7 s together, the new ones in 0.5-0.8 s each except memory (5.8-6.0 s) and fork (1.9-2.1 s). Their output
+  matched the table with no difference. Through the CLI the memory row's evidence is `start`, exit 137 and `Killed`;
+  the kernel's perl line stays in `vm_boot`, and the fork bomb's evidence is the overflow. Each new test failed
+  under a temporary product edit, reverted: dropping the workflow-command check, rewording the 127 hint,
+  treating exits 2 and 137 as success (three tests), ignoring an overflow, and a scan that skips `GITHUB_OUTPUT`
+  (the `cli` test). Test-only; not hosted CI, not isolation evidence and not a closed gate. Step 8 is not done.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and

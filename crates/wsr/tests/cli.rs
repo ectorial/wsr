@@ -721,6 +721,11 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
     // The backstop follows step 2, so a scan that missed step 2 would name step 3 instead.
     for (script, name, hidden) in [
         ("echo \"$GITHUB_SHA\"", "GITHUB_", "GITHUB_SHA"),
+        (
+            "echo \"a=b\" >> \"$GITHUB_OUTPUT\"",
+            "GITHUB_",
+            "GITHUB_OUTPUT",
+        ),
         ("echo $RUNNER_OS", "RUNNER_", "RUNNER_OS"),
         ("if [ \"$CI\" = true ]; then true; fi", "CI", "$CI"),
     ] {
