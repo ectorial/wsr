@@ -740,7 +740,7 @@ first executable plan, and temporarily relaxes per-step grants for `wsr run`.
 ### D-036 — Execute jobs through `wsr run` next
 
 **Decision (December 19, 2026):** the next deliveries make `wsr run FILE --job ID` execute one job in one
-disposable Linux VM. A supported literal-command job now runs on Apple silicon, but the acceptance table below is
+disposable Linux VM. A supported literal `sh` job now runs on Apple silicon, but the acceptance table below is
 not yet passed in full. Pause new dry-run flags and new
 [guest smoke](../sandbox/README.md#current-scaffold) modes unless they unblock this path or fix a defect.
 This refines D-035 and keeps its VM boundary. For this path only, it supersedes D-031's "no execution rights"
@@ -845,6 +845,7 @@ language of literal commands implemented by the pinned guest shell. This narrows
 execution input without changing the literal plan, offline previews or the separate smoke
 harness. It grants no exception to D-019 or D-025 beyond the temporary job boundary above.
 For the Ubuntu guest, the December 29, 2026 amendment below replaced this command list with its switch (delivery step 6).
+Read the rest of this amendment as history.
 
 Check every decoded script in the selected job before cache access, acquisition or boot.
 Accept the whole script or refuse the job. Never run a shell to classify input. Start with
@@ -909,7 +910,7 @@ There is no plan or cache migration. Users can preview richer scripts and must s
 them for initial execution. Expand the grammar only with reviewed resolution and guest
 tests. Ubuntu images under D-038 still require their own tool qualification.
 
-**Next CLI step:** enforce this check in non-preview `wsr run FILE --job ID`. Test that
+**Next CLI step (done; replaced below):** enforce this check in non-preview `wsr run FILE --job ID`. Test that
 `echo ready`, `echo failed >&2`, `true`, `false` and `exit 29` reach setup. With an empty
 cache, refuse `echo ready` followed by a later step containing `git status`, a second line
 with an external command, `echo $(id)`, `echo ok; id`, `exit 256` and a NUL. Exit 1, identify
@@ -968,7 +969,7 @@ them and step logs reach the user's terminal. All of it is untrusted. A refusal 
 perform shows the user nothing about compatibility.
 
 **Terminal output.** Control sequences in step logs can hide diagnostics or, on some terminals, change the clipboard.
-Implemented by `shown` (`crates/wsr/src/commands/run.rs:317`) before the list is removed: when stdout or stderr is an
+Implemented by `shown` (`crates/wsr/src/commands/run.rs:223`): when stdout or stderr is an
 interactive terminal, that stream passes LF, tab and printable characters of valid UTF-8, shows every other
 character as Rust's `escape_debug` does (ESC as `\u{1b}`) and each invalid byte as `\xHH`. Redirected streams stay
 byte-identical and must be treated as untrusted. Unit tests cover both streams, terminal and redirected.
@@ -1001,7 +1002,7 @@ empty `/home/runner`; later steps see files earlier ones left), no network and n
   scan finds every dynamic use. A result is not GitHub-equivalent until compared with a reference run.
 
 **Missing tools.** Exit 127 is an ordinary failed step: logs print, later steps never start and `wsr` exits 1 naming
-the step and code, as `run.rs:428` already does for any nonzero code. For 127, WSR adds one stderr line: the code
+the step and code, as `run.rs:334` already does for any nonzero code. For 127, WSR adds one stderr line: the code
 often means a command was not found, and the guest has Ubuntu Base's packages, not GitHub's runner image. It does not
 claim the cause: a script can `exit 127`, and a missing interpreter or loader gives 127 too. POSIX sets 127 for a
 command not found ([2.8.2](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_08_02)).
@@ -1056,10 +1057,9 @@ script writes 6 bytes before `b`. Only the first names its workload: another scr
   limits admit scripts can never be fully inventoried. The pinned image is already a digest-verified inventory.
 
 **Migration cost:** no plan, cache, image, PID 1 or protocol change unless a safety row fails. `PROBES`,
-`admitted_script`, `bare_text`, `quoted_text` (`run.rs:156-248`) and `GUEST_COMMANDS` are removed; the
-variable scan (`guest_variable`, `run.rs:253`) stays. Their unit tests (`run.rs:1526-1677`) are deleted with them; the
-CLI refusal tests already rely on the scan (delivery step 5). Keep `assembles_only_selected_scripts_in_step_order`
-(`run.rs:1067`), which passes allowed scripts through `admitted_scripts` and checks the assembled bytes for the
+`admitted_script`, `bare_text`, `quoted_text` and `GUEST_COMMANDS` are removed; the variable scan
+(`guest_variable`, `run.rs:159`) stays. Their unit tests are deleted with them; the CLI refusal tests already rely
+on the scan (delivery step 5). Keep `assembles_only_selected_scripts_in_step_order` (`run.rs:973`), which passes allowed scripts through `admitted_scripts` and checks the assembled bytes for the
 selected job's scripts in step order.
 
 **Acceptance (planned behavior, after the switch):** each row is a one-job `ubuntu-24.04-arm` file run through the
@@ -1092,13 +1092,14 @@ may merge where that stays within the limit.
    Delivered December 29, 2026. The CLI admission cases now use a scan refusal as their backstop, so they pass
    with `admitted_script` forced true. Step 6 deletes the list-only tests: `guest_smoke_builtin_jobs_are_admitted`,
    `guest_command_refusal_names_the_first_bad_step_without_its_text`, `guest_command_boundaries`,
-   `the_variable_scan_names_the_first_step_before_the_command_list_applies` (`run.rs:1531-1705`, `1772-1787`) and
-   `command_list_refusals_name_the_step_without_its_text_and_touch_no_cache` (`cli.rs:772-833`). It also drops the
+   `the_variable_scan_names_the_first_step_before_the_command_list_applies` and
+   `command_list_refusals_name_the_step_without_its_text_and_touch_no_cache`. It also drops the
    `; expected ...` ending that `unsupported` in `guest_refusals_name_the_job_and_step_and_touch_no_cache` expects.
 6. The switch, after 1-5: remove the list, retain the selected-job assembly assertion through the remaining
    selection and scan path, and update `docs/cli/README.md` and `README.md`.
-   Delivered December 29, 2026, with the list-only tests above except `guest_command_boundaries`. That test and the
-   list code it uses (`run.rs:156-248`) are now test-only; deleting them is the remaining follow-up.
+   Delivered December 29, 2026 (#255), with the list-only tests above except `guest_command_boundaries`. #256 then
+   deleted that test and the list code. `assembles_only_selected_scripts_in_step_order` now stages `echo z | sort`, so
+   default CI fails if the list returns.
 7. The CLI acceptance sweep for every row above, safety rows included, unless it fits in 6.
 8. GitHub reference runs for the marked rows, recorded in [reference runs](../../tests/reference-runs.md).
 

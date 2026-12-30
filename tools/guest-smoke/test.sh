@@ -97,7 +97,7 @@ stdout bytes: 0
 stderr bytes: 11
 frame: exact expected bytes
 $gone"
-# D-036 builtins on the pinned BusyBox sh. /bin holds only busybox and sh, so PATH cannot supply them;
+# BusyBox shell builtins on the pinned BusyBox sh. /bin holds only busybox and sh, so PATH cannot supply them;
 # unresolved shows that a non-builtin applet name is not found there either.
 expect job-builtins 0 "$(job_boot builtins 3)
 guest result: valid experimental frame

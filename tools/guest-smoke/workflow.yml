@@ -33,7 +33,7 @@ jobs:
     steps:
       - run: echo "complete before the overflow"
       - run: while :; do echo "past the cap"; done
-  # Only D-036 guest commands; the CLI's unit tests check that they are admitted.
+  # Only shell builtins, so BusyBox `sh` can run them. `wsr run` no longer checks which commands a script uses.
   builtins:
     runs-on: ubuntu-24.04-arm
     steps:
