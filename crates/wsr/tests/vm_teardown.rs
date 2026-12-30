@@ -1,8 +1,10 @@
-//! Opt-in checks that `wsr run` leaves no helper or VM behind after overflow or timeout (D-036),
-//! Apple silicon macOS only. They need the cached guest files that
+//! Opt-in checks that `wsr run` leaves no helper or VM behind after overflow, timeout or one of D-036's
+//! failing acceptance rows (a missing command, a workflow command, device access, a result port write,
+//! memory exhaustion and a fork bomb), Apple silicon macOS only. They need the cached guest files that
 //! `vm_examples::passing_example_runs_every_step` downloads. Run the suite with
 //! `cargo test -p wsr --test vm_teardown --locked -- --ignored --nocapture`.
-//! The tests run one at a time and take about six and a half minutes. Use a Mac where no other
+//! The tests run one at a time. The one-minute and five-minute timeout tests take about six minutes
+//! together; the other nine take about 13 s. Use a Mac where no other
 //! Virtualization VM starts or stops during the suite, since that changes the before-and-after
 //! count. On a heavily loaded Mac the sampler may miss the short-lived overflow helper and fail.
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -135,6 +137,111 @@ fn check_killed_shell(redirect: &str) {
         &format!(
             "{NOTICE}\nfirst step stderr\nerror: wsr run: step 2 exceeded the 65536-byte limit for stdout or stderr\n"
         ),
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM"]
+fn a_missing_command_leaves_no_helper_or_vm() {
+    let hint = "warning: wsr run: exit code 127 often means a command was not found; the guest has Ubuntu Base's packages, not GitHub's runner image";
+    check_steps(
+        "missing",
+        &["wsr-missing-command"],
+        "",
+        &format!(
+            "/script.1: 1: wsr-missing-command: not found\n{hint}\nerror: wsr run: step 1 exited with code 127\n"
+        ),
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM"]
+fn a_workflow_command_leaves_no_helper_or_vm() {
+    let command = "step 1 printed a line GitHub's runner may read as a workflow command, which WSR does not implement";
+    check_steps(
+        "command",
+        &["printf '%s%s\\n' : ':warning::x' >&2", "echo two; exit 3"],
+        "two\n",
+        &format!("::warning::x\nerror: wsr run: {command}; step 2 exited with code 3\n"),
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM"]
+fn device_access_leaves_no_helper_or_vm() {
+    let script =
+        "ls /proc/self/fd; stat -c '%U:%G %a' /dev/hvc0 /dev/hvc1 /dev/console; ls /proc/1/fd";
+    check_safety_row(
+        "devices",
+        script,
+        "0\n1\n2\n3\nroot:root 600\nroot:root 600\nroot:root 600\n",
+        "ls: cannot open directory '/proc/1/fd': Permission denied\nerror: wsr run: step 2 exited with code 2\n",
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM"]
+fn a_result_port_write_leaves_no_helper_or_vm() {
+    check_safety_row(
+        "port",
+        "printf 'WSR\\001' > /dev/hvc1",
+        "",
+        "/script.2: 1: cannot create /dev/hvc1: Permission denied\nerror: wsr run: step 2 exited with code 2\n",
+    );
+}
+
+/// Through the CLI there is no kernel console, so the evidence that perl ran is `start` plus dash's
+/// `Killed` and 137; `vm_boot` reads the kernel's out-of-memory line for perl. D-036 allows other failures
+/// with evidence of start; this pins the one seen in this guest, so another legitimate outcome would fail
+/// here and need diagnosis.
+#[test]
+#[ignore = "boots a real VM"]
+fn a_memory_hog_leaves_no_helper_or_vm() {
+    check_safety_row(
+        "memory",
+        "echo start; perl -e 'push @a, \"x\" x 1e6 while 1'",
+        "start\n",
+        "Killed\nerror: wsr run: step 2 exited with code 137\n",
+    );
+}
+
+/// The log overflow is the evidence that `b` ran: step 2 writes 6 bytes before it. D-036 allows other
+/// failures with evidence of start; this pins the overflow seen in this guest, so another legitimate
+/// outcome would fail here and need diagnosis.
+#[test]
+#[ignore = "boots a real VM"]
+fn a_fork_bomb_leaves_no_helper_or_vm() {
+    check_safety_row(
+        "fork",
+        "echo start; b() { b | b; }; b",
+        "",
+        "error: wsr run: step 2 exceeded the 65536-byte limit for stdout or stderr\n",
+    );
+}
+
+/// D-036's safety rows: step 1 is a control that prints `ok`, step 2 is the row's script.
+fn check_safety_row(job: &str, script: &str, stdout: &str, errors: &str) {
+    check_steps(job, &["echo ok", script], &format!("ok\n{stdout}"), errors);
+}
+
+/// Runs one-line scripts as steps of one job under a one-minute deadline, so the 70 s cap is the
+/// deadline plus 10 s. `errors` is everything after the notice on stderr.
+fn check_steps(job: &str, scripts: &[&str], stdout: &str, errors: &str) {
+    let steps: String = scripts
+        .iter()
+        .map(|script| format!("      - shell: sh\n        run: |\n          {script}\n"))
+        .collect();
+    let workflow = format!(
+        "on: workflow_dispatch\npermissions: {{}}\njobs:\n  {job}:\n    runs-on: ubuntu-24.04-arm\n    timeout-minutes: 1\n    steps:\n{steps}"
+    );
+    let cap = Duration::from_secs(70);
+    // The harness polls `try_wait` before it checks the cap, so an exit just after it could pass there.
+    let (elapsed, teardown) =
+        run_and_check_teardown(job, &workflow, cap, stdout, &format!("{NOTICE}\n{errors}"));
+    assert!(elapsed < cap, "{job}: exited after {elapsed:?}");
+    assert!(
+        teardown < cap,
+        "{job}: teardown took {teardown:?} from spawn"
     );
 }
 
