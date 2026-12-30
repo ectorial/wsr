@@ -821,7 +821,11 @@ mod tests {
         let mixed = other.replacen("echo a", "echo ${{ x }}", 1);
         let refusal = try_literal_plan_arm64(mixed.as_bytes()).err();
         assert_eq!(refusal, Some(Refusal::Shape));
-        let refusal = with_bash(mixed.as_bytes()).err();
-        assert!(matches!(refusal, Some(Refusal::Script { step: 1, .. })));
+        let script = Refusal::Script {
+            job: "a".to_owned(),
+            step: 1,
+            construct: Construct::Expression,
+        };
+        assert_eq!(with_bash(mixed.as_bytes()).err(), Some(script));
     }
 }
