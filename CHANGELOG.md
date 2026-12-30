@@ -78,6 +78,7 @@
 
 - The VM helper now checks its configuration before creating the VM and exits 1, naming the device kinds, if it
   holds any device besides its two serial ports, such as a network, shared-directory or disk device.
+- The command restrictions in the entries below no longer apply because of the general-script change above; the variable scan and the step and size limits remain.
 - Before guest setup, `wsr run FILE --job ID` now rejects scripts outside the limited
   `true`, `false`, `exit N`, `export -p`, `sleep N` and `echo TEXT` grammar. Offline previews are unchanged.
 - `wsr run FILE --job ID` also accepts `echo` with one quoted word, such as `echo "Build done!"`
