@@ -1527,6 +1527,7 @@ fn failed_guest_preparation_returns_its_error_and_never_runs_the_helper() {
     assert!(ran.exists(), "the control helper did not run");
 }
 
+// D-036 step 6 deletes this test with the command list.
 // The smoke's job-builtins and job-builtin-false modes run these admitted jobs on the pinned guest sh.
 #[test]
 fn guest_smoke_builtin_jobs_are_admitted() {
@@ -1537,6 +1538,7 @@ fn guest_smoke_builtin_jobs_are_admitted() {
     assert!(admitted("unresolved").is_err());
 }
 
+// D-036 step 6 deletes this test with the command list.
 #[test]
 fn guest_command_refusal_names_the_first_bad_step_without_its_text() {
     let workflow = include_bytes!("../../../../tools/guest-smoke/workflow.yml");
@@ -1549,6 +1551,7 @@ fn guest_command_refusal_names_the_first_bad_step_without_its_text() {
     );
 }
 
+// D-036 step 6 deletes this test with the command list.
 #[test]
 fn guest_command_boundaries() {
     for script in [
@@ -1739,17 +1742,37 @@ fn the_variable_scan_matches_names_the_guest_does_not_set() {
     }
 }
 
+// Job `b` names a variable but is never the selected job.
+#[cfg(test)]
+fn admitted_job_a(steps: &str) -> anyhow::Result<Vec<String>> {
+    let workflow = format!(
+        "on: push\ndefaults: {{run: {{shell: sh}}}}\njobs:\n  a:\n    runs-on: ubuntu-24.04-arm\n    steps: [{steps}]\n  b:\n    runs-on: ubuntu-24.04-arm\n    steps: [{{run: 'echo $GITHUB_SHA'}}]\n"
+    );
+    admitted_scripts(
+        wsr_gha::literal_plan_arm64(workflow.as_bytes()).unwrap(),
+        "a",
+    )
+}
+
+#[test]
+fn the_variable_scan_names_the_first_step_and_ignores_unselected_jobs() {
+    let error = admitted_job_a("{run: echo ok}, {run: 'echo $RUNNER_OS'}, {run: 'echo $CI'}");
+    assert_eq!(
+        error.unwrap_err().to_string(),
+        "wsr run: job 'a' step 2 names RUNNER_, which the guest does not set; comments and quoted text count too"
+    );
+    assert_eq!(
+        admitted_job_a("{run: echo ok}, {run: echo ok}")
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+// D-036 step 6 deletes this test with the command list.
 #[test]
 fn the_variable_scan_names_the_first_step_before_the_command_list_applies() {
-    let workflow = |a: &str| {
-        format!(
-            "on: push\ndefaults: {{run: {{shell: sh}}}}\njobs:\n  a:\n    runs-on: ubuntu-24.04-arm\n    steps: [{a}]\n  b:\n    runs-on: ubuntu-24.04-arm\n    steps: [{{run: 'echo $GITHUB_SHA'}}]\n"
-        )
-    };
-    let refused = |a: &str| {
-        let plan = wsr_gha::literal_plan_arm64(workflow(a).as_bytes()).unwrap();
-        admitted_scripts(plan, "a").unwrap_err().to_string()
-    };
+    let refused = |a: &str| admitted_job_a(a).unwrap_err().to_string();
     // Step 1 is unsupported, so only the scan can name step 2; the command is never echoed.
     assert_eq!(
         refused("{run: ls private}, {run: 'echo $RUNNER_OS'}, {run: 'echo $CI'}"),

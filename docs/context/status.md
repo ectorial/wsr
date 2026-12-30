@@ -543,12 +543,19 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   on the normal build. No command accepted today is known to print such a line, and this is not isolation evidence.
 - [x] `wsr run FILE --job ID` refuses a selected job whose scripts name `GITHUB_`, `RUNNER_` or `$CI`, `${CI`, `${#CI`
   (D-036 "Silent wrong answers", delivery step 4, December 29, 2026), before cache access and while the command list
-  is still enforced, and starts the exit 127 hint on its own line. Unit tests cover the scan directly (14 matches, 12
+  is still enforced. Unit tests cover the scan directly (14 matches, 12
   near misses, a comment, first match in byte order) and `admitted_scripts` (step 2 named though step 1 is
   unsupported; an unselected job's variable ignored). A CLI test shows the message, no script text and no `Library`
   directory for each name. Before the change, three unit tests and the CLI test failed on the missing message or
   newline; the workflow-command-from-a-failing-second-step case already passed. The 11 `vm_examples` tests still
   passed on one Mac. The scan does not find `printenv CI` or a name built at run time. Not isolation evidence.
+- [x] Guest admission tests no longer rely on the command list as their backstop (D-036 delivery step 5, December 29,
+  2026). Backstop steps such as `ls private` and `git status` are now variable-scan refusals; the tests only the list
+  satisfies are marked for deletion in step 6. The CLI tests run `wsr` under `sandbox-exec` with the network denied.
+  With `admitted_script` forced true, 4 unit and 3 CLI tests failed before the change; now only the 4 unit and 1 CLI
+  list-only tests fail. Forcing `guest_variable` to None as well fails 6 unit and 4 CLI tests; three of the four CLI
+  failures were `download failed (exit status: 6)`, the fourth hit its relative `HOME`. Both mutations were reverted.
+  Test-only; product behavior is unchanged.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and

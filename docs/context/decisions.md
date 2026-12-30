@@ -967,7 +967,7 @@ empty `/home/runner`; later steps see files earlier ones left), no network and n
   selected job, checked before cache access, containing `GITHUB_` or `RUNNER_` not preceded by an ASCII letter,
   digit or underscore, or `$CI`, `${CI` or `${#CI` not followed by one. GitHub
   defines `CI` and many such names ([variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables));
-  in WSR they expand empty, so `if [ "$CI" = true ]; then ...; fi` or `echo "$GITHUB_SHA"` succeed with a different
+  in WSR they expand empty, so `if [ "$CI" = true ]; then ...; fi` or `echo "$GITHUB_SHA"` can succeed with a different
   answer. This refuses some scripts accepted today: a comment or quoted string naming them, the cost of a byte scan.
 - Detected in output: after the VM stops, scan both captured streams of every returned step, conservatively, for a
   line the runner may read as a workflow command. The runner reads stdout and stderr
@@ -1043,8 +1043,8 @@ script writes 6 bytes before `b`. Only the first names its workload: another scr
 
 **Migration cost:** no plan, cache, image, PID 1 or protocol change unless a safety row fails. `PROBES`,
 `admitted_script`, `bare_text`, `quoted_text` (`run.rs:156-243`) and `GUEST_COMMANDS` (`run.rs:269`) are removed; the
-variable scan (`guest_variable`, `run.rs:248`) stays. Their unit tests (`run.rs:1531-1702`) and CLI refusal tests become
-scan tests or run tests.
+variable scan (`guest_variable`, `run.rs:248`) stays. Their unit tests (`run.rs:1531-1705`) are deleted with them; the
+CLI refusal tests already rely on the scan (delivery step 5).
 
 **Acceptance (planned behavior, after the switch):** each row is a one-job `ubuntu-24.04-arm` file run through the
 `wsr` binary on Apple silicon, opt-in. "Fails" means exit 1 within the deadline plus 10 s, never success, and an
@@ -1071,7 +1071,13 @@ may merge where that stays within the limit.
 3. The workflow-command check, the 127 hint and the notice text in `stage_job`, with stand-in tests seen red first.
 4. The variable scan and its tests, run while the command list is still enforced.
 5. Migration of the existing admission tests to scan or run tests, unit and CLI parts possibly separate, keeping
-   the CLI check that a refused job never touches the guest cache (`crates/wsr/tests/cli.rs:654-684`).
+   the CLI check that a refused job never touches the guest cache (`crates/wsr/tests/cli.rs:657-686`).
+   Delivered December 29, 2026. Those tests now end in a scan refusal, so they pass with `admitted_script` forced
+   true. Step 6 deletes the list-only tests: `guest_smoke_builtin_jobs_are_admitted`,
+   `guest_command_refusal_names_the_first_bad_step_without_its_text`, `guest_command_boundaries`,
+   `the_variable_scan_names_the_first_step_before_the_command_list_applies` (`run.rs:1531-1705`, `1772-1787`) and
+   `command_list_refusals_name_the_step_without_its_text_and_touch_no_cache` (`cli.rs:772-833`). It also drops the
+   `; expected ...` ending that `unsupported` in `guest_refusals_name_the_job_and_step_and_touch_no_cache` expects.
 6. The switch, after 1-5: remove the list and update `docs/cli/README.md` and `README.md`.
 7. The CLI acceptance sweep for every row above, safety rows included, unless it fits in 6.
 8. GitHub reference runs for the marked rows, recorded in [reference runs](../../tests/reference-runs.md).

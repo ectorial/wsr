@@ -21,6 +21,25 @@ fn invoke(args: &[&str], directory: &Path) -> Output {
         .expect("run wsr")
 }
 
+/// Runs `wsr run FILE --job JOB` with an absolute HOME. On macOS the network is denied, so a check that
+/// fails to stop a job before guest setup fails with `download failed` instead of downloading.
+fn run_job_offline(file: &Path, job: &str, home: &Path) -> Output {
+    let wsr = env!("CARGO_BIN_EXE_wsr");
+    let deny = ["-p", "(version 1)(allow default)(deny network*)", wsr];
+    let (program, prefix) = match cfg!(target_os = "macos") {
+        true => ("/usr/bin/sandbox-exec", &deny[..]),
+        false => (wsr, &[][..]),
+    };
+    Command::new(program)
+        .args(prefix)
+        .args(["run"])
+        .arg(file)
+        .args(["--job", job])
+        .env("HOME", home)
+        .output()
+        .unwrap()
+}
+
 fn assert_placeholder(output: &Output, command: &str) {
     assert_eq!(output.status.code(), Some(1), "{command}: {output:?}");
     assert!(output.stdout.is_empty(), "{command}: {output:?}");
@@ -501,15 +520,7 @@ fn failed_download_on_a_cache_miss_names_the_asset_and_starts_no_vm() {
     let home = tempfile::tempdir().unwrap();
     let file = home.path().join("flow.yml");
     fs::write(&file, "on: push\ndefaults:\n  run:\n    shell: sh\njobs:\n  one:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: echo ok\n").unwrap();
-    let output = Command::new("/usr/bin/sandbox-exec")
-        .args(["-p", "(version 1)(allow default)(deny network*)"])
-        .arg(env!("CARGO_BIN_EXE_wsr"))
-        .arg("run")
-        .arg(&file)
-        .args(["--job", "one"])
-        .env("HOME", home.path())
-        .output()
-        .unwrap();
+    let output = run_job_offline(&file, "one", home.path());
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     // The status text after "download failed" is curl's exit code, which depends on the sandbox.
@@ -557,21 +568,19 @@ fn guest_setup_follows_validation_and_skips_previews() {
     refusal(&["--job", "unknown"], "unknown job");
     refusal(&["--job", "passing", "--job", "smoke"], "exactly one");
     refusal(&["--job", "passing", "--yes"], "--yes");
-    let job = &["--job", "passing"];
-    refusal(job, "unsupported guest command");
-    // Keep the richer, unselected smoke jobs in the same plan. Exactly eight steps are admitted:
-    // the count passes, so only the script or the host stops the job.
+    // Keep the richer, unselected smoke jobs in the same plan. Exactly eight steps pass the count,
+    // so only the script or the host stops the job.
     let admitted = format!(
         "{workflow}\n  simple:\n    runs-on: ubuntu-24.04-arm\n    steps:\n{}      - run: echo \"Build done!\"\n      - run: echo last >&2\n",
         "      - run: echo ok\n".repeat(6)
     );
     let job = &["--job", "simple"];
+    // A script the variable scan refuses: a valid preview still succeeds, the run is refused and
+    // the script is not echoed.
     for script in [
-        "echo private; true",
-        "true\nprivate",
-        "echo $(private)",
-        "echo \"$(private)\"",
-        "exit 256",
+        "echo $GITHUB_SHA private",
+        "echo $RUNNER_OS private",
+        "[ \"$CI\" ] private",
     ] {
         let yaml = admitted.replace("echo last >&2", &format!("{script:?}"));
         fs::write(&file, yaml).unwrap();
@@ -588,7 +597,7 @@ fn guest_setup_follows_validation_and_skips_previews() {
             .status
             .success()
         );
-        refusal(job, "unsupported guest command");
+        refusal(job, "which the guest does not set");
         assert!(!String::from_utf8_lossy(&run(job).stderr).contains("private"));
     }
     fs::write(&file, admitted).unwrap();
@@ -603,13 +612,7 @@ fn guest_setup_follows_validation_and_skips_previews() {
         fs::create_dir_all(&cache).unwrap();
         let kernel = cache.join(format!("sha256-{}", wsr_sandbox::KERNEL_SHA256));
         fs::write(&kernel, "damaged").unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
-            .arg("run")
-            .arg(&file)
-            .args(job)
-            .env("HOME", dir.path())
-            .output()
-            .unwrap();
+        let output = run_job_offline(&file, "simple", dir.path());
         assert_eq!(output.status.code(), Some(1));
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains(setup[1]), "{output:?}");
@@ -661,13 +664,7 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
     };
     let refuse = |yaml: String, reason: &str, hidden: &str| {
         fs::write(&file, yaml).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
-            .arg("run")
-            .arg(&file)
-            .args(["--job", "a"])
-            .env("HOME", dir.path())
-            .output()
-            .unwrap();
+        let output = run_job_offline(&file, "a", dir.path());
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
@@ -676,24 +673,26 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
         // Refused before the host check, so no guest cache and no download.
         assert!(!dir.path().join("Library").exists(), "{output:?}");
     };
-    let command = "wsr run: job 'a' step 2 uses an unsupported guest command; expected true, false, exit N, export -p, sleep N, echo TEXT, cat /etc/os-release, uname -m, id -u, id -un, ls --version or getconf GNU_LIBC_VERSION";
+    let step = |run: &str| format!("      - run: {run}\n");
+    // Every case below ends in this step, which the variable scan refuses. A lost earlier check
+    // stops here instead, with a different message, and never reaches the guest.
+    let tail = step("echo \"$CI\" private");
+    let backstop = "wsr run: job 'a' step 2 names CI, which the guest does not set; comments and quoted text count too\n";
+    // Control: the backstop alone, so its message means something.
     refuse(
-        workflow("      - run: echo ok\n      - run: ls private\n", ""),
-        command,
+        workflow(&(step("echo ok") + &tail), ""),
+        backstop,
         "private",
     );
-    // The decoder refuses these before admission. Every fixture also ends in `ls private` in job
-    // `a`, which admission refuses, so a lost decoder refusal still stops before the guest.
+    // The decoder refuses these before the scan.
     let (expression, nul) = ("echo '${{ github.sha }}'", "\"echo a\\0b\"");
-    let step = |run: &str| format!("      - run: {run}\n");
-    let tail = step("ls private");
-    // The count is checked first and the message ends the line. The unsupported ninth step keeps a
-    // lost count check from reaching the guest.
+    // The count is checked first and the message ends the line. The ninth step is the backstop.
     refuse(
         workflow(&(step("echo private").repeat(8) + &tail), ""),
         "wsr run: job 'a' has 9 steps; at most 8 steps are allowed\n",
         "private",
     );
+    // D-036 step 6 drops the selected job's `; expected ...` ending below.
     // The trailing newline pins the end: the selected job `a` suggests the supported commands, any
     // other job says only that no job accepts it, and neither message carries the other's ending.
     let unsupported = |job: &str, n: u32, what: &str| {
@@ -710,7 +709,7 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
         &unsupported("a", 2, "a NUL byte"),
         "echo a",
     );
-    // Admission alone would accept the single-quoted expression.
+    // The scan alone would accept the single-quoted expression.
     refuse(
         workflow(&(step("echo ok") + &step(expression) + &tail), ""),
         &unsupported("a", 2, "a ${{ }} expression"),
@@ -723,8 +722,7 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
         &unsupported("a", 2, "a ${{ }} expression"),
         "github.sha",
     );
-    // The scan covers every step before the command list. Step 1 and the tail are unsupported, so a
-    // lost scan stops at the command list, not in the guest, and the message would differ.
+    // The backstop follows step 2, so a scan that missed step 2 would name step 3 instead.
     for (script, name, hidden) in [
         ("echo \"$GITHUB_SHA\"", "GITHUB_", "GITHUB_SHA"),
         ("echo $RUNNER_OS", "RUNNER_", "RUNNER_OS"),
@@ -734,19 +732,11 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
             "wsr run: job 'a' step 2 names {name}, which the guest does not set; comments and quoted text count too\n"
         );
         refuse(
-            workflow(&(step("ls private") + &step(script) + &tail), ""),
+            workflow(&(step("echo ok") + &step(script) + &tail), ""),
             &reason,
             hidden,
         );
     }
-    // Another job's variable does not veto the selection: `a` reaches the command list.
-    let other =
-        "  b:\n    runs-on: ubuntu-24.04-arm\n    steps:\n".to_owned() + &step("echo $GITHUB_SHA");
-    refuse(
-        workflow(&(step("echo ok") + &tail), "") + &other,
-        command,
-        "GITHUB_",
-    );
     let (arm, both) = (
         "ubuntu-24.04-arm",
         step("echo ok") + &step(expression) + &step(nul),
@@ -779,26 +769,83 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
     );
 }
 
+// D-036 step 6 deletes this test with the command list. Its "another job's variable" case then
+// becomes a run test: a clean `a` beside a dirty `b` reaches guest setup instead of the list.
+#[test]
+fn command_list_refusals_name_the_step_without_its_text_and_touch_no_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("flow.yml");
+    let refuse = |yaml: &str, job: &str, reason: &str, hidden: &str| {
+        fs::write(&file, yaml).unwrap();
+        let output = run_job_offline(&file, job, dir.path());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert!(stderr.contains(reason), "{output:?}");
+        assert!(!stderr.contains(hidden), "{output:?}");
+        assert!(!dir.path().join("Library").exists(), "{output:?}");
+    };
+    let workflow = |steps: &str| {
+        format!(
+            "on: push\ndefaults: {{run: {{shell: sh}}}}\njobs:\n  a:\n    runs-on: ubuntu-24.04-arm\n    steps:\n{steps}"
+        )
+    };
+    let command = "wsr run: job 'a' step 2 uses an unsupported guest command; expected true, false, exit N, export -p, sleep N, echo TEXT, cat /etc/os-release, uname -m, id -u, id -un, ls --version or getconf GNU_LIBC_VERSION";
+    let (ok, private) = ("      - run: echo ok\n", "      - run: ls private\n");
+    refuse(
+        &workflow(&format!("{ok}{private}")),
+        "a",
+        command,
+        "private",
+    );
+    // Another job's variable does not veto the selection: `a` reaches the command list.
+    let other = "  b:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: echo $GITHUB_SHA\n";
+    refuse(
+        &(workflow(&format!("{ok}{private}")) + other),
+        "a",
+        command,
+        "GITHUB_",
+    );
+    // The scan names step 2 though step 1 is unsupported.
+    let steps = format!("{private}      - run: echo $RUNNER_OS\n{private}");
+    refuse(&workflow(&steps), "a", "step 2 names RUNNER_", "RUNNER_OS");
+    let smoke = include_str!("../../../tools/guest-smoke/workflow.yml");
+    refuse(smoke, "passing", "unsupported guest command", "kept");
+    // Exactly eight steps pass the count, so only the script stops the job.
+    for script in [
+        "echo private; true",
+        "true\nprivate",
+        "echo $(private)",
+        "echo \"$(private)\"",
+        "exit 256",
+    ] {
+        let steps = format!(
+            "{}      - run: echo \"Build done!\"\n      - run: {script:?}\n",
+            ok.repeat(6)
+        );
+        refuse(
+            &workflow(&steps),
+            "a",
+            "step 8 uses an unsupported guest command",
+            "private",
+        );
+    }
+}
+
 #[test]
 fn guest_refuses_decoded_scripts_over_one_mebibyte_and_admits_the_exact_limit() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("flow.yml");
     // Plain one-line scalars: the decoded script is exactly the text after `run: `. The last step is
-    // always refused by admission, so a lost size check stops there and never reaches the guest.
-    let last = "git status";
+    // always refused by the variable scan, so a lost size check stops there and never reaches the guest.
+    let last = "echo $CI";
     let run = |total: usize| {
         let yaml = format!(
             "on: push\ndefaults: {{run: {{shell: sh}}}}\njobs:\n  a:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: echo {}\n      - run: {last}\n",
             "a".repeat(total - last.len() - "echo ".len())
         );
         fs::write(&file, yaml).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
-            .arg("run")
-            .arg(&file)
-            .args(["--job", "a"])
-            .env("HOME", dir.path())
-            .output()
-            .unwrap();
+        let output = run_job_offline(&file, "a", dir.path());
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
         // Refused before the host check, so no guest cache and no download.
@@ -806,7 +853,7 @@ fn guest_refuses_decoded_scripts_over_one_mebibyte_and_admits_the_exact_limit() 
         String::from_utf8_lossy(&output.stderr).into_owned()
     };
     let limit = wsr_sandbox::MAX_JOB_SCRIPT_BYTES;
-    // The size message, not admission's, proves the size check runs first.
+    // The size message, not the scan's, proves the size check runs first.
     let stderr = run(limit + 1);
     assert!(
         stderr.contains(&format!(
@@ -817,11 +864,11 @@ fn guest_refuses_decoded_scripts_over_one_mebibyte_and_admits_the_exact_limit() 
     );
     let stderr = run(limit);
     assert!(
-        stderr.contains("wsr run: job 'a' step 2 uses an unsupported guest command"),
+        stderr.contains("wsr run: job 'a' step 2 names CI, which the guest does not set"),
         "{stderr}"
     );
     assert!(!stderr.contains("bytes are allowed"), "{stderr}");
-    assert!(!stderr.contains("git status"), "{stderr}");
+    assert!(!stderr.contains("$CI"), "{stderr}");
 }
 
 #[test]
