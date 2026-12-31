@@ -1,13 +1,13 @@
 //! The first private literal-step plan: a strict typed decode that keeps GHA syntax here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use saphyr_parser::{Event as Yaml, Parser};
 use serde::Deserialize;
 use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use yaml_rust2::scanner::{Scanner, Token, TokenType};
 
 /// A decoded workflow with only unconfigured `push` and `workflow_dispatch` triggers, which are
 /// validated and dropped. All jobs use `ubuntu-24.04` or all use `ubuntu-24.04-arm`, depending on
@@ -415,37 +415,33 @@ fn decode(raw: &[u8], runner: &'static str, bash: bool) -> Result<LiteralPlan, R
     }
 }
 
-/// Whether `raw` has no YAML tag, and no anchor or alias inside an anchored list or mapping.
-/// serde_yaml hides both. It ignores tags that GitHub rejects, such as `!!map bash`, and GitHub
-/// looks up a nested alias again each time it replays the outer one, so its value can differ.
+/// Whether `raw` has no YAML tag and no anchor name defined twice. `serde_yaml` hides both: it ignores
+/// tags that GitHub rejects, such as `!!map bash`, and can resolve a repeated anchor to the wrong value.
 fn plain_yaml(raw: &[u8]) -> bool {
     let Ok(text) = std::str::from_utf8(raw) else {
         return false;
     };
-    // Open lists and mappings, counted from the outermost anchored one; 0 outside any.
-    let mut depth = 0_usize;
-    for event in Parser::new_from_str(text) {
-        let (anchored, tagged, opens) = match event {
-            Ok((Yaml::Scalar(_, _, anchor, tag), _)) => (anchor != 0, tag.is_some(), false),
-            Ok((Yaml::SequenceStart(anchor, tag) | Yaml::MappingStart(anchor, tag), _)) => {
-                (anchor != 0, tag.is_some(), true)
+    // The two parsers read these differently, so a tag could hide after one.
+    if text.contains(['\u{85}', '\u{2028}', '\u{2029}', '\u{feff}']) {
+        return false;
+    }
+    let mut names = BTreeSet::new();
+    let mut tokens = Scanner::new(text.chars());
+    for Token(_, token) in tokens.by_ref() {
+        let plain = match token {
+            TokenType::Tag(..) => false,
+            // The parsers disagree about where a name with other characters ends.
+            TokenType::Anchor(name) => {
+                (name.bytes()).all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                    && names.insert(name)
             }
-            Ok((Yaml::Alias(_), _)) => (true, false, false),
-            Ok((Yaml::SequenceEnd | Yaml::MappingEnd, _)) => {
-                depth = depth.saturating_sub(1);
-                continue;
-            }
-            Ok(_) => continue,
-            Err(_) => return false,
+            _ => true,
         };
-        if tagged || (anchored && depth > 0) {
+        if !plain {
             return false;
         }
-        if opens && (anchored || depth > 0) {
-            depth += 1;
-        }
     }
-    true
+    tokens.get_error().is_none()
 }
 
 fn scripts(
@@ -863,7 +859,7 @@ mod tests {
     }
 
     #[test]
-    fn refuses_yaml_tags_and_nested_anchors_that_the_typed_decode_hides() {
+    fn refuses_yaml_tags_and_repeated_anchors_that_the_typed_decode_hides() {
         let steps = |shell: &str, run: &str| {
             flow(
                 "",
@@ -871,25 +867,31 @@ mod tests {
                 &format!("      - shell: {shell}\n        run: {run}\n"),
             )
         };
-        let anchored = |job: &str| flow("", job, "      - {shell: sh, run: echo a}\n");
-        let refused = [
+        let sh = |runs: &[&str]| {
+            let step = |run: &&str| format!("      - {{shell: sh, run: {run}}}\n");
+            flow("", "", &runs.iter().map(step).collect::<String>())
+        };
+        let mut refused = vec![
             steps("!!map bash", "echo a"),
-            steps("!!str sh", "echo a"),
             steps("sh", "!!str echo a"),
             steps("sh", "!<tag:yaml.org,2002:str> echo a"),
             "%TAG !e! tag:yaml.org,2002:\n---\n".to_owned() + &steps("!e!str sh", "echo a"),
             steps("sh", "echo a").replace("steps:", "steps: !!seq"),
             steps("sh", "echo a").replace("jobs:", "!!str jobs:"),
-            // GitHub looks `s` up again each time it replays `d`, so a later `s` would change it.
-            anchored("    name: &s sh\n    defaults: &d {run: {shell: *s}}\n"),
-            anchored("    defaults: &d {run: {shell: &s sh}}\n"),
-            anchored("    defaults: &d {run: &r {shell: sh}}\n"),
-            flow(
-                "",
-                "",
-                "      - &a {shell: &s sh, run: echo a}\n      - *a\n",
+            // serde_yaml resolves this `*s` to `echo c`, but GitHub to `echo b`.
+            sh(&["&s echo a", "&s echo b", "&t echo c", "*s"]),
+            // The two parsers end this name in different places.
+            sh(&["&s: echo a"]).replace(
+                "{shell: sh, run: &s: echo a}",
+                "&s: {shell: sh, run: echo a}",
             ),
         ];
+        // Only serde_yaml ends a comment at these, so only it would see the tagged step.
+        for end in ['\u{85}', '\u{2028}', '\u{2029}'] {
+            let hidden = format!("      # x{end}      - {{shell: !!map sh, run: echo b}}\n");
+            refused.push(sh(&["echo a"]) + &hidden);
+        }
+        refused.push(sh(&["\u{feff}echo a"]));
         for raw in refused {
             let refusal = try_literal_plan_arm64(raw.as_bytes()).err();
             assert_eq!(refusal, Some(Refusal::Shape), "{raw}");
@@ -898,13 +900,12 @@ mod tests {
         let accepted = [
             // Tag and anchor characters inside text are not YAML tags or anchors.
             steps("sh", "|\n          !!str &a *a\n          true && ! false"),
-            steps("sh", "'!!str &a *a'"),
-            // Anchors beside each other, and used after the anchored value ends.
-            flow("", "", "      - &a {shell: sh, run: echo a}\n      - *a\n"),
+            steps("sh", "'!!str &a &a'"),
+            sh(&["&s echo a", "&t echo b", "*s"]),
             flow(
                 "",
                 "",
-                "      - {shell: &s sh, run: echo a}\n      - {shell: *s, run: echo b}\n",
+                "      - &a {shell: &s sh, run: echo a}\n      - *a\n      - {shell: *s, run: x}\n",
             ),
         ];
         for raw in accepted {

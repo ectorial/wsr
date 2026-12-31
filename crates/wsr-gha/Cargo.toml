@@ -12,8 +12,8 @@ keywords.workspace   = true
 categories.workspace = true
 
 [dependencies]
-saphyr-parser.workspace = true
 serde.workspace      = true
 serde_yaml.workspace = true
 wsr-expr.workspace   = true
 wsr-types.workspace  = true
+yaml-rust2.workspace = true
