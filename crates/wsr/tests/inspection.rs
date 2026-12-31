@@ -182,7 +182,11 @@ fn decoder_type_errors_do_not_quote_workflow_text() {
             job("\n      - run: {'invalid type: string \"key\", expected key': {k: 1, k: 2}}"),
             "jobs.a.steps[0].run.invalid type: string \"key\", expected key: duplicate entry with key \"k\" at line 5 column 59",
         ),
-        // An integer beyond 64 bits, which can be an env value, is withheld too.
+        // An integer too large for 64 bits, which can be an env value, is withheld from any field.
+        (
+            job(" [18446744073709551616]"),
+            "jobs.a.steps[0]: invalid type: integer, expected struct Step at line 4 column 13",
+        ),
         (
             job("\n      - {run: x, env: {PIN: 18446744073709551616}}"),
             "jobs.a.steps[0].env.PIN: invalid type: integer, expected any YAML value at line 5 column 29",
