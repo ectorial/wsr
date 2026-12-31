@@ -612,6 +612,12 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   `_=/usr/bin/env` beyond what it prints in the `sh` step. Dropping `-o pipefail` made both VM tests
   and the exact-bytes unit test fail (reverted). Not
   hosted CI, not CLI support (`wsr run` still passes only `sh`), not a GitHub comparison; no milestone or gate is closed.
+- [x] `wsr-sandbox::append_ubuntu_job` sets variables per step (December 31, 2026; the D-036 step variables note,
+  staging only). A unit test pins the exact lines, entries and byte limit. An opt-in `vm_boot` test gives an `sh` and both
+  Bash steps a value with quotes, `$`, backticks, a backslash and a newline, an empty value, `PATH` and `IFS`, and a
+  fourth step none. Each step saw exactly its own. The VM test was red with variables ignored and with `'` left
+  unescaped (both reverted). One Apple silicon Mac; not hosted CI, not CLI support (`wsr run` passes none and still
+  refuses `env`), not a GitHub comparison; no milestone or gate is closed.
 - [x] `wsr run FILE --job ID` runs Bash steps (December 30, 2026; the D-036 Bash note, CLI slice). A step's shell is its
   `shell`, else the job's, else the workflow's `defaults.run.shell`: `sh`, declared `bash` (`pipefail`) or none (Bash
   without `pipefail`); any other shell anywhere refuses the file. `--dry-run --literal-plan` and its

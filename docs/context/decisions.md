@@ -1142,6 +1142,16 @@ and Bash's own error text name `/bash.N`, not the temporary path GitHub uses.
 and `--dry-run --literal-plan` with its `wsr:plan/sh` schema keeps refusing anything but `sh`. On December 30, 2026
 `example-vm-bash.yml` gave the same output on GitHub, which logged these same two Bash commands ([record](../../tests/reference-runs.md)).
 
+**Step variables in the guest (December 31, 2026).** `append_ubuntu_job` can also set variables per step. Such a step's
+`script.N` is `exec /usr/bin/env 'NAME=value' ... SHELL /FILE.N`, with the shell and flags above; an `sh` step's exact
+script moves to `sh.N`. Each value is single-quoted, with `'` written as `'\''`, so no shell expands it. This amends "User
+text is never part of the fixed line" for values only. Names and values count towards the 1 MiB limit.
+
+Why: PID 1 and its pinned digests stay as they are, and `env`, unlike `export`, sets names that `sh` treats specially
+without changing how that `sh` runs. Rejected: a file PID 1 would parse, which needs a new guest binary. Tradeoffs: one
+more `exec`, `$0` is `/sh.N` for these steps, and Linux refuses a single variable over 128 KiB, which fails the step.
+Names must be shell-style and values free of NUL bytes; the caller checks both. `wsr run` passes no variables yet.
+
 ### D-037 — Product minimum Rust 1.87
 
 **Decision (December 20, 2026):** the product minimum Rust version is 1.87, up from 1.85. Private `xtask`

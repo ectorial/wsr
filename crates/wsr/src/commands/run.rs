@@ -214,7 +214,7 @@ fn assemble_job(
     steps: &[(wsr_sandbox::StepShell, String)],
     image: &mut Vec<u8>,
 ) -> anyhow::Result<usize> {
-    wsr_sandbox::append_ubuntu_job(image, steps)
+    wsr_sandbox::append_ubuntu_job(image, steps, &[])
         .map_err(|error| anyhow::anyhow!("wsr run: guest image assembly failed: {error}"))?;
     Ok(steps.len())
 }
@@ -1006,7 +1006,7 @@ jobs:
     let mut expected = image.clone();
     let sh = wsr_sandbox::StepShell::Sh;
     let steps = [(sh, "echo z | sort"), (sh, "echo a")];
-    wsr_sandbox::append_ubuntu_job(&mut expected, &steps).unwrap();
+    wsr_sandbox::append_ubuntu_job(&mut expected, &steps, &[]).unwrap();
     assert_eq!(
         assemble_job(&admitted_scripts(plan, "chosen").unwrap(), &mut image).unwrap(),
         2
@@ -1030,7 +1030,7 @@ jobs:
     let mut image = b"base".to_vec();
     let mut expected = image.clone();
     let steps = [(BashDefault, "echo a"), (Sh, "echo b"), (Bash, "echo c")];
-    wsr_sandbox::append_ubuntu_job(&mut expected, &steps).unwrap();
+    wsr_sandbox::append_ubuntu_job(&mut expected, &steps, &[]).unwrap();
     assert_eq!(
         assemble_job(&admitted_scripts(plan, "a").unwrap(), &mut image).unwrap(),
         3
