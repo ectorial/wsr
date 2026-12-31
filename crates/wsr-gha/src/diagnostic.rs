@@ -191,7 +191,7 @@ pub(crate) fn decode<T: de::DeserializeOwned>(raw: &[u8]) -> Result<T, Error> {
             category: Category::Invalid,
             route: None,
             label: None,
-            detail: without_quoted_text(error.to_string()),
+            detail: without_large_integer(without_quoted_text(error.to_string())),
         },
     })
 }
@@ -219,6 +219,23 @@ fn without_quoted_text(message: String) -> String {
         }
         _ => message,
     }
+}
+
+/// Drop the integer that serde prints `as u128` or `as i128` in a type error, which can be an `env`
+/// value. As in [`without_quoted_text`], the fixed text after it holds no quote or `: `.
+fn without_large_integer(message: String) -> String {
+    let shortened = message
+        .rsplit_once("invalid type: integer `")
+        .and_then(|(path, rest)| {
+            let rest = rest.trim_start_matches(|c: char| c == '-' || c.is_ascii_digit());
+            let rest = rest
+                .strip_prefix("` as u128")
+                .or_else(|| rest.strip_prefix("` as i128"))?;
+            let fixed =
+                rest.starts_with(", expected ") && !rest.contains('"') && !rest.contains(": ");
+            fixed.then(|| format!("{path}invalid type: integer{rest}"))
+        });
+    shortened.unwrap_or(message)
 }
 
 /// A source mapping level whose unknown keys are classified against the pinned schema.
