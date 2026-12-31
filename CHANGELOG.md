@@ -9,6 +9,9 @@
   else the job's `defaults.run.shell`, else the workflow's. `sh` runs as before; a declared `bash` runs with `pipefail`;
   a step with no shell runs as Bash without `pipefail`. Other shells are still refused, and the refusal now says
   `sh` or Bash are accepted. `wsr run --dry-run --literal-plan` is unchanged and still accepts only `sh`.
+- `wsr run FILE --job ID` and `wsr run --dry-run --literal-plan` now refuse a file with a YAML tag, such as
+  `shell: !!map bash`, or with an anchor or alias inside an anchored list or mapping. WSR could read these differently
+  from GitHub. Other anchors and aliases still work.
 - `wsr run FILE --job ID` now runs the job in WSR's guest built from Ubuntu Base 24.04.5, instead of BusyBox,
   in a 1 GiB VM. It is not GitHub's runner image. The next run downloads about 30 MB, reusing a cached
   kernel, and caches a 101 MB image; later runs work offline.

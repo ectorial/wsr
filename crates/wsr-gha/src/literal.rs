@@ -5,6 +5,7 @@ use std::fmt;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+use saphyr_parser::{Event as Yaml, Parser};
 use serde::Deserialize;
 use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
@@ -382,6 +383,9 @@ pub fn try_literal_plan_arm64(raw: &[u8]) -> Result<LiteralPlan, Refusal> {
 // accepts declared `bash` and steps with no shell.
 fn decode(raw: &[u8], runner: &'static str, bash: bool) -> Result<LiteralPlan, Refusal> {
     let workflow: Workflow = serde_yaml::from_slice(raw).map_err(|_| Refusal::Shape)?;
+    if !plain_yaml(raw) {
+        return Err(Refusal::Shape);
+    }
     let inherited = workflow.defaults.map(|defaults| defaults.run.shell);
     let timeouts = (workflow.jobs.iter())
         .filter_map(|(id, job)| Some((id.clone(), job.timeout?)))
@@ -409,6 +413,39 @@ fn decode(raw: &[u8], runner: &'static str, bash: bool) -> Result<LiteralPlan, R
             timeouts,
         }),
     }
+}
+
+/// Whether `raw` has no YAML tag, and no anchor or alias inside an anchored list or mapping.
+/// serde_yaml hides both. It ignores tags that GitHub rejects, such as `!!map bash`, and GitHub
+/// looks up a nested alias again each time it replays the outer one, so its value can differ.
+fn plain_yaml(raw: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(raw) else {
+        return false;
+    };
+    // Open lists and mappings, counted from the outermost anchored one; 0 outside any.
+    let mut depth = 0_usize;
+    for event in Parser::new_from_str(text) {
+        let (anchored, tagged, opens) = match event {
+            Ok((Yaml::Scalar(_, _, anchor, tag), _)) => (anchor != 0, tag.is_some(), false),
+            Ok((Yaml::SequenceStart(anchor, tag) | Yaml::MappingStart(anchor, tag), _)) => {
+                (anchor != 0, tag.is_some(), true)
+            }
+            Ok((Yaml::Alias(_), _)) => (true, false, false),
+            Ok((Yaml::SequenceEnd | Yaml::MappingEnd, _)) => {
+                depth = depth.saturating_sub(1);
+                continue;
+            }
+            Ok(_) => continue,
+            Err(_) => return false,
+        };
+        if tagged || (anchored && depth > 0) {
+            return false;
+        }
+        if opens && (anchored || depth > 0) {
+            depth += 1;
+        }
+    }
+    true
 }
 
 fn scripts(
@@ -823,5 +860,55 @@ mod tests {
             construct: Construct::Expression,
         };
         assert_eq!(try_literal_plan_arm64(mixed.as_bytes()).err(), Some(script));
+    }
+
+    #[test]
+    fn refuses_yaml_tags_and_nested_anchors_that_the_typed_decode_hides() {
+        let steps = |shell: &str, run: &str| {
+            flow(
+                "",
+                "",
+                &format!("      - shell: {shell}\n        run: {run}\n"),
+            )
+        };
+        let anchored = |job: &str| flow("", job, "      - {shell: sh, run: echo a}\n");
+        let refused = [
+            steps("!!map bash", "echo a"),
+            steps("!!str sh", "echo a"),
+            steps("sh", "!!str echo a"),
+            steps("sh", "!<tag:yaml.org,2002:str> echo a"),
+            "%TAG !e! tag:yaml.org,2002:\n---\n".to_owned() + &steps("!e!str sh", "echo a"),
+            steps("sh", "echo a").replace("steps:", "steps: !!seq"),
+            steps("sh", "echo a").replace("jobs:", "!!str jobs:"),
+            // GitHub looks `s` up again each time it replays `d`, so a later `s` would change it.
+            anchored("    name: &s sh\n    defaults: &d {run: {shell: *s}}\n"),
+            anchored("    defaults: &d {run: {shell: &s sh}}\n"),
+            anchored("    defaults: &d {run: &r {shell: sh}}\n"),
+            flow(
+                "",
+                "",
+                "      - &a {shell: &s sh, run: echo a}\n      - *a\n",
+            ),
+        ];
+        for raw in refused {
+            let refusal = try_literal_plan_arm64(raw.as_bytes()).err();
+            assert_eq!(refusal, Some(Refusal::Shape), "{raw}");
+            assert!(literal_plan_arm64(raw.as_bytes()).is_none(), "{raw}");
+        }
+        let accepted = [
+            // Tag and anchor characters inside text are not YAML tags or anchors.
+            steps("sh", "|\n          !!str &a *a\n          true && ! false"),
+            steps("sh", "'!!str &a *a'"),
+            // Anchors beside each other, and used after the anchored value ends.
+            flow("", "", "      - &a {shell: sh, run: echo a}\n      - *a\n"),
+            flow(
+                "",
+                "",
+                "      - {shell: &s sh, run: echo a}\n      - {shell: *s, run: echo b}\n",
+            ),
+        ];
+        for raw in accepted {
+            assert!(literal_plan_arm64(raw.as_bytes()).is_some(), "{raw}");
+        }
     }
 }

@@ -34,7 +34,7 @@ fn literal_shape(arm64: bool, shells: &str) -> String {
         "ubuntu-24.04"
     };
     format!(
-        "only unconfigured push and workflow_dispatch triggers (a scalar, a nonempty list without repeats or a nonempty mapping to null or {{}}) with {runner} jobs of one or more literal run steps whose shell is {shells}, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names, optional empty workflow and job permissions ({{}}, which grants nothing) and no other fields"
+        "only unconfigured push and workflow_dispatch triggers (a scalar, a nonempty list without repeats or a nonempty mapping to null or {{}}) with {runner} jobs of one or more literal run steps whose shell is {shells}, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names, optional empty workflow and job permissions ({{}}, which grants nothing), no other fields, no YAML tags, and no anchor or alias inside an anchored list or mapping"
     )
 }
 

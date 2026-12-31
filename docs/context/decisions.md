@@ -1153,6 +1153,17 @@ more `exec`, `$0` is `/sh.N` for these steps, and Linux refuses a `NAME=value` o
 131,071 bytes, or too many bytes in all, which fails the step before its script starts.
 Names must be shell-style and values free of NUL bytes; the caller checks both. `wsr run` passes no variables yet.
 
+**YAML tags and nested anchors (December 31, 2026).** `wsr run FILE --job ID` and `--literal-plan` refuse a file with any
+YAML tag, or with an anchor or alias inside an anchored list or mapping. `serde_yaml` hides both: it read
+`shell: !!map bash` as `bash`, which GitHub rejects, and GitHub's reader looks up a nested alias again on each replay, so
+redefining an anchor can change a value. `wsr-gha` finds them in a second pass with `saphyr-parser`, whose events carry
+tags, anchors and quoting; literal `env` needs the quoting next. `wsr inspect` is unchanged.
+
+Rejected: calling `unsafe-libyaml`, which is already in the build and is the parser `serde_yaml` uses, because it would add
+WSR's first `unsafe` code, on untrusted input; searching the text, which cannot tell a tag from script text; and
+replacing `serde_yaml` now, which would change every inspection error. Tradeoffs: two more crates, a second parse of the file, and
+two parsers that could disagree. A file `saphyr-parser` cannot read is refused.
+
 ### D-037 — Product minimum Rust 1.87
 
 **Decision (December 20, 2026):** the product minimum Rust version is 1.87, up from 1.85. Private `xtask`

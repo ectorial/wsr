@@ -628,6 +628,10 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   `example-vm-bash.yml` (stdout `two of 3`, `pipefail off`, `double brackets`, `pipefail on`) and a `false | true` step that
   fails with code 1 under `shell: bash` and passes with no shell. Not hosted CI. `example-vm-bash.yml`
   later matched GitHub's output ([record](../../tests/reference-runs.md)); no milestone or gate is closed.
+- [x] `wsr run FILE --job ID` and `--literal-plan` refuse YAML tags and nested anchors (December 31, 2026; the D-036 note).
+  The decoder unit test was red on `shell: !!map bash`, which main accepted; it also covers verbatim and `%TAG` tags, tags
+  on keys and lists, nested anchors and aliases, and tag-like script text that stays accepted. A CLI test pins the
+  message. Local tests only, not a GitHub comparison; no milestone or gate is closed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and
