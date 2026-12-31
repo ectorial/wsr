@@ -630,8 +630,8 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   later matched GitHub's output ([record](../../tests/reference-runs.md)); no milestone or gate is closed.
 - [x] `wsr run FILE --job ID` and `--literal-plan` refuse YAML tags and repeated anchor names (December 31, 2026; the D-036
   note). The decoder unit test was red on `shell: !!map bash`, which main accepted. It also covers verbatim and `%TAG`
-  tags, a repeated anchor that gave step 4 the wrong script, a tag hidden behind U+0085, U+2028 or U+2029, and tag-like
-  script text that stays accepted. A CLI test pins the message. Local tests only, not a GitHub comparison; no milestone or gate is closed.
+  tags, a repeated anchor that gave step 4 the wrong script, tags and anchors in flow keys or after U+0085, U+2028 or
+  U+2029, and tag-like script text that stays accepted. A CLI test pins the message. Local tests only, not a GitHub comparison; no milestone or gate is closed.
 - [x] `wsr-sandbox::store_guest_asset` writes bytes into a given directory as `sha256-<hex>` through a synced temporary
   file and a rename (D-036). Unit tests cover exact names, repeated and concurrent stores, replacing a damaged file
   or a symlink, a directory at the final path, a directory that cannot be created, a write that fails partway and

@@ -5,9 +5,9 @@ use std::fmt;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+use libyaml_safer::{Encoding, EventData, Parser};
 use serde::Deserialize;
 use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
-use yaml_rust2::scanner::{Scanner, Token, TokenType};
 
 /// A decoded workflow with only unconfigured `push` and `workflow_dispatch` triggers, which are
 /// validated and dropped. All jobs use `ubuntu-24.04` or all use `ubuntu-24.04-arm`, depending on
@@ -421,27 +421,36 @@ fn plain_yaml(raw: &[u8]) -> bool {
     let Ok(text) = std::str::from_utf8(raw) else {
         return false;
     };
-    // The two parsers read these differently, so a tag could hide after one.
-    if text.contains(['\u{85}', '\u{2028}', '\u{2029}', '\u{feff}']) {
-        return false;
-    }
-    let mut names = BTreeSet::new();
-    let mut tokens = Scanner::new(text.chars());
-    for Token(_, token) in tokens.by_ref() {
-        let plain = match token {
-            TokenType::Tag(..) => false,
-            // The parsers disagree about where a name with other characters ends.
-            TokenType::Anchor(name) => {
-                (name.bytes()).all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-                    && names.insert(name)
-            }
-            _ => true,
+    // libyaml-safer 0.3.0 panics on a comma right after a tag, and on a block scalar that ends the
+    // file without a newline. Neither addition can hide a tag or an anchor.
+    let text = text.replace(',', " ,") + "\n";
+    let mut parser = Parser::new();
+    parser.set_encoding(Encoding::Utf8);
+    parser.set_input(text.as_bytes());
+    let (mut names, mut depth) = (BTreeSet::new(), 0);
+    for event in parser {
+        let Ok(event) = event else {
+            return false;
         };
-        if !plain {
+        let (anchor, tag) = match event.data {
+            EventData::Scalar { anchor, tag, .. } => (anchor, tag),
+            EventData::SequenceStart { anchor, tag, .. }
+            | EventData::MappingStart { anchor, tag, .. } => {
+                depth += 1;
+                (anchor, tag)
+            }
+            EventData::SequenceEnd | EventData::MappingEnd => {
+                depth -= 1;
+                continue;
+            }
+            _ => continue,
+        };
+        // No accepted shape is nearly this deep, and libyaml-safer is slow on very deep nesting.
+        if depth > 128 || tag.is_some() || anchor.is_some_and(|name| !names.insert(name)) {
             return false;
         }
     }
-    tokens.get_error().is_none()
+    true
 }
 
 fn scripts(
@@ -880,18 +889,19 @@ mod tests {
             steps("sh", "echo a").replace("jobs:", "!!str jobs:"),
             // serde_yaml resolves this `*s` to `echo c`, but GitHub to `echo b`.
             sh(&["&s echo a", "&s echo b", "&t echo c", "*s"]),
-            // The two parsers end this name in different places.
-            sh(&["&s: echo a"]).replace(
-                "{shell: sh, run: &s: echo a}",
-                "&s: {shell: sh, run: echo a}",
-            ),
+            // serde_yaml sees `*r` and a second `&s` or a tag here, not an alias named `r:&s`.
+            sh(&["&s echo a"]).replace("run:", "&r run:") + "      - {shell: sh, *r:&s echo b}\n",
+            sh(&["echo a"]).replace("run:", "&r run:") + "      - {shell: sh, *r:!!str echo b}\n",
+            sh(&["echo a"]).replace("shell", "?!!str shell"),
+            sh(&["echo a", "echo b"]).replace("shell", "?&s shell"),
+            // Without the added spaces, libyaml-safer panics at this tag.
+            sh(&["echo a"]).replace("shell: sh", "shell: !!str sh, name: !"),
         ];
-        // Only serde_yaml ends a comment at these, so only it would see the tagged step.
+        // serde_yaml ends a comment at these, so it sees the tagged step.
         for end in ['\u{85}', '\u{2028}', '\u{2029}'] {
             let hidden = format!("      # x{end}      - {{shell: !!map sh, run: echo b}}\n");
             refused.push(sh(&["echo a"]) + &hidden);
         }
-        refused.push(sh(&["\u{feff}echo a"]));
         for raw in refused {
             let refusal = try_literal_plan_arm64(raw.as_bytes()).err();
             assert_eq!(refusal, Some(Refusal::Shape), "{raw}");
@@ -902,6 +912,9 @@ mod tests {
             steps("sh", "|\n          !!str &a *a\n          true && ! false"),
             steps("sh", "'!!str &a &a'"),
             sh(&["&s echo a", "&t echo b", "*s"]),
+            steps("\tsh", "echo a, b\u{85}"),
+            // Without the added newline, libyaml-safer panics at the end of this file.
+            steps("sh", "|\n          echo a").trim_end().to_owned(),
             flow(
                 "",
                 "",

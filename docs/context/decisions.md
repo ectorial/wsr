@@ -1156,17 +1156,18 @@ Names must be shell-style and values free of NUL bytes; the caller checks both. 
 **YAML tags and repeated anchors (December 31, 2026).** `wsr run FILE --job ID` and `--literal-plan` refuse a file with
 any YAML tag or an anchor name defined twice. `serde_yaml` hides both: it read `shell: !!map bash` as `bash`, which GitHub
 rejects, and after one name is redefined, a new anchor can take over its aliases, so a step could run another step's
-script. `wsr-gha` finds them with the token scanner of `yaml-rust2`, which reports tags, anchor names and quoting; literal
-`env` needs the quoting next. `wsr inspect` is unchanged.
+script. `wsr-gha` finds them with `libyaml-safer`, a safe-Rust port of the libyaml code that `serde_yaml` uses, so both
+split a file the same way. It also reports quoting, which literal `env` needs next. `wsr inspect` is unchanged.
 
-`serde_yaml` parses with libyaml, and the two scanners split lines and anchor names differently in rare cases, which
-could hide a tag. Files with U+0085, U+2028, U+2029, U+FEFF or unusual anchor names are therefore refused. In
-36 million random inputs, the rule accepted none in which libyaml saw a tag or a repeated anchor; that is evidence, not proof.
+Version 0.3.0 panics on a comma right after a tag and on a block scalar that ends the file without a newline, so WSR adds
+a space before each comma and a final newline to the copy it checks. A panic would stop `wsr` before any step runs. On
+random input that `serde_yaml` parsed, the check missed no tag or repeated anchor that libyaml saw and never panicked; that
+is evidence, not proof. It says nothing about other differences between libyaml and GitHub's parser.
 
-Rejected: calling libyaml's Rust port directly, because it would add WSR's first `unsafe` code, on untrusted input;
-`saphyr-parser`, which reports no anchor names; searching the text, which cannot tell a tag from script text; and replacing
-`serde_yaml` now, which would change every inspection error. Tradeoffs: new crates, a second scan of the file, and refusing
-some files that GitHub accepts.
+Rejected: calling `unsafe-libyaml` directly, because it needs `unsafe` code on untrusted input; `saphyr-parser` and
+`yaml-rust2`, which split some files differently from `serde_yaml`, so a tag could hide; and replacing `serde_yaml` now, which
+would change every inspection error. Tradeoffs: a new crate, a second parse, and refusing rare plain values that start
+with `-,`, `?,` or `:,`.
 
 ### D-037 — Product minimum Rust 1.87
 

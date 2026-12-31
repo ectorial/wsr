@@ -10,8 +10,8 @@
   a step with no shell runs as Bash without `pipefail`. Other shells are still refused, and the refusal now says
   `sh` or Bash are accepted. `wsr run --dry-run --literal-plan` is unchanged and still accepts only `sh`.
 - `wsr run FILE --job ID` and `wsr run --dry-run --literal-plan` now refuse a file with a YAML tag, such as
-  `shell: !!map bash`, or with an anchor name defined twice, which could run the wrong step's script. They also refuse
-  anchor names with unusual characters and a few rare Unicode characters that could hide a tag. Other anchors still work.
+  `shell: !!map bash`, or with an anchor name defined twice, which could run the wrong step's script. Other
+  anchors still work.
 - `wsr run FILE --job ID` now runs the job in WSR's guest built from Ubuntu Base 24.04.5, instead of BusyBox,
   in a 1 GiB VM. It is not GitHub's runner image. The next run downloads about 30 MB, reusing a cached
   kernel, and caches a 101 MB image; later runs work offline.
