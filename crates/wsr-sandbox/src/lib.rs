@@ -8,6 +8,7 @@
 //! Accepted design and open choices are recorded in the repository PLAN.md.
 //! This placeholder does not establish runtime support or security/compatibility guarantees.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 mod assets;
@@ -36,7 +37,7 @@ pub use ubuntu::ubuntu_image_from_tar_gz;
 /// Most scripts one job may carry (D-036).
 pub const MAX_JOB_SCRIPTS: usize = 8;
 
-/// Most script bytes one job may carry in total, excluding the base image: 1 MiB.
+/// Most script and variable bytes one job may carry in total, excluding the base image: 1 MiB.
 pub const MAX_JOB_SCRIPT_BYTES: usize = 1 << 20;
 
 /// SHA-256 of [`guest_init`], in lowercase hexadecimal.
@@ -155,7 +156,7 @@ pub enum JobScriptsError {
     NoScripts,
     /// The job has more than [`MAX_JOB_SCRIPTS`] scripts.
     TooManyScripts,
-    /// The scripts total more than [`MAX_JOB_SCRIPT_BYTES`] bytes.
+    /// The scripts and any variables total more than [`MAX_JOB_SCRIPT_BYTES`] bytes.
     TooLarge,
 }
 
@@ -164,7 +165,7 @@ impl fmt::Display for JobScriptsError {
         f.write_str(match self {
             Self::NoScripts => "a job needs at least one script",
             Self::TooManyScripts => "a job may have at most 8 scripts",
-            Self::TooLarge => "job scripts exceed 1 MiB in total",
+            Self::TooLarge => "job scripts and variables exceed 1 MiB in total",
         })
     }
 }
@@ -193,23 +194,31 @@ pub fn append_job_scripts(
         .take(MAX_JOB_SCRIPTS + 1)
         .map(|s| (StepShell::Sh, s))
         .collect();
-    append_job(initramfs, None, &steps)
+    append_job(initramfs, None, &steps, &[])
 }
 
 /// Appends an Ubuntu job to a prepared initramfs: [`append_job_scripts`]'s archive, but with
 /// [`guest_init_ubuntu`] first as `init`, a root-owned regular file with mode 0555 and one link.
-/// The refusals are the same, counting only the user's scripts and their bytes, and nothing is
+/// The refusals are the same, counting only the user's scripts and variables, and nothing is
 /// written for a refused job. A [`StepShell::Sh`] step is staged as in [`append_job_scripts`]. A Bash
 /// step's `script.N` is instead one fixed line, `exec /bin/bash` with that shell's flags on
 /// `/bash.N`, and `bash.N` (right after it, same mode) holds the exact script.
+///
+/// `env[i]` sets variables for step `i`; steps past its end have none, and entries past the last step
+/// are ignored. Such a step's line runs its shell
+/// through `/usr/bin/env`, with each `NAME=value` in single quotes, and an `sh` script moves to `sh.N`.
+/// Names and values count towards the byte limit. The caller passes only shell-style names (letters,
+/// digits and `_`, not starting with a digit) and no NUL bytes; this does not check that.
+/// A `NAME=value` over 131,071 bytes is staged, but Linux refuses to start the step's shell with it.
 ///
 /// The base must be an Ubuntu image from [`ensure_ubuntu_image`], which has no `init`; this does not
 /// check that. It only builds bytes; `wsr run` calls it.
 pub fn append_ubuntu_job(
     initramfs: &mut Vec<u8>,
     steps: &[(StepShell, impl AsRef<str>)],
+    env: &[BTreeMap<String, String>],
 ) -> Result<(), JobScriptsError> {
-    append_job(initramfs, Some(guest_init_ubuntu()), steps)
+    append_job(initramfs, Some(guest_init_ubuntu()), steps, env)
 }
 
 /// Validates the job, then appends one archive of `init` (if any), the scripts and the trailer.
@@ -217,6 +226,7 @@ fn append_job(
     initramfs: &mut Vec<u8>,
     init: Option<&[u8]>,
     steps: &[(StepShell, impl AsRef<str>)],
+    env: &[BTreeMap<String, String>],
 ) -> Result<(), JobScriptsError> {
     if steps.is_empty() {
         return Err(JobScriptsError::NoScripts);
@@ -224,7 +234,10 @@ fn append_job(
     if steps.len() > MAX_JOB_SCRIPTS {
         return Err(JobScriptsError::TooManyScripts);
     }
-    if steps.iter().map(|(_, s)| s.as_ref().len()).sum::<usize>() > MAX_JOB_SCRIPT_BYTES {
+    let used = env.iter().take(steps.len()).flatten();
+    let variables = used.map(|(k, v)| k.len() + v.len());
+    let scripts = steps.iter().map(|(_, s)| s.as_ref().len());
+    if scripts.chain(variables).sum::<usize>() > MAX_JOB_SCRIPT_BYTES {
         return Err(JobScriptsError::TooLarge);
     }
     pad(initramfs);
@@ -233,17 +246,27 @@ fn append_job(
     }
     for (i, (shell, script)) in steps.iter().enumerate() {
         let (n, script) = (i + 1, script.as_ref().as_bytes());
-        let flags = match shell {
-            StepShell::Sh => {
+        let variables = env.get(i).filter(|env| !env.is_empty());
+        let (file, shell) = match shell {
+            StepShell::Sh if variables.is_none() => {
                 append_entry(initramfs, &format!("script.{n}"), 0o100_444, 1, script);
                 continue;
             }
-            StepShell::BashDefault => "-e",
-            StepShell::Bash => "--noprofile --norc -e -o pipefail",
+            StepShell::Sh => ("sh", "/bin/sh -e"),
+            StepShell::BashDefault => ("bash", "/bin/bash -e"),
+            StepShell::Bash => ("bash", "/bin/bash --noprofile --norc -e -o pipefail"),
         };
-        // PID 1 runs `/bin/sh -e /script.N`. A Bash step's `script.N` is this fixed line, which execs
-        // Bash on `bash.N`, the exact script, so no user text is interpolated into the line.
-        let exec = format!("exec /bin/bash {flags} /bash.{n}\n");
+        // PID 1 runs `/bin/sh -e /script.N`. Here `script.N` is one line that execs the step's shell on
+        // the exact script. The only user text in it is `env`, single-quoted; `env` sets it, so names
+        // that are special to `sh` stay ordinary variables.
+        let mut exec = "exec ".to_owned();
+        if let Some(variables) = variables {
+            exec.push_str("/usr/bin/env ");
+            for (name, value) in variables {
+                exec.push_str(&format!("'{name}={}' ", value.replace('\'', r"'\''")));
+            }
+        }
+        exec.push_str(&format!("{shell} /{file}.{n}\n"));
         append_entry(
             initramfs,
             &format!("script.{n}"),
@@ -251,7 +274,7 @@ fn append_job(
             1,
             exec.as_bytes(),
         );
-        append_entry(initramfs, &format!("bash.{n}"), 0o100_444, 1, script);
+        append_entry(initramfs, &format!("{file}.{n}"), 0o100_444, 1, script);
     }
     append_entry(initramfs, "TRAILER!!!", 0, 0, b"");
     Ok(())
@@ -487,7 +510,7 @@ mod tests {
         // One base is already a multiple of 4 bytes long, the other is not.
         for base in [vec![7; 8], vec![7; 6]] {
             let mut image = base.clone();
-            append_ubuntu_job(&mut image, &steps).unwrap();
+            append_ubuntu_job(&mut image, &steps, &[]).unwrap();
             assert!(image.starts_with(&base), "base bytes changed");
             let entries = read_archive(&image, base.len());
             let names: Vec<&str> = entries.iter().map(|e| e.0.as_str()).collect();
@@ -517,7 +540,7 @@ mod tests {
             (StepShell::Sh, ""),
         ];
         let mut image = vec![7; 6];
-        append_ubuntu_job(&mut image, &steps).unwrap();
+        append_ubuntu_job(&mut image, &steps, &[]).unwrap();
         let entries = read_archive(&image, 6);
         assert!(
             entries[0].3 == guest_init_ubuntu(),
@@ -550,15 +573,48 @@ mod tests {
     }
 
     #[test]
+    fn env_is_quoted_into_the_line_that_execs_the_steps_shell() {
+        use StepShell::{Bash, BashDefault, Sh};
+        let steps = [Sh, Bash, BashDefault, Sh].map(|shell| (shell, "x"));
+        let env = |value: &str| BTreeMap::from([("A".to_owned(), value.to_owned())]);
+        let mut image = Vec::new();
+        append_ubuntu_job(&mut image, &steps, &[env("it's $B\n"), env(""), env("b")]).unwrap();
+        let entries = read_archive(&image, 0);
+        let list: Vec<_> = entries[1..]
+            .iter()
+            .map(|(name, _, _, data)| (name.as_str(), std::str::from_utf8(data).unwrap()))
+            .collect();
+        let sh = "exec /usr/bin/env 'A=it'\\''s $B\n' /bin/sh -e /sh.1\n";
+        let bash = "exec /usr/bin/env 'A=' /bin/bash --noprofile --norc -e -o pipefail /bash.2\n";
+        let default = "exec /usr/bin/env 'A=b' /bin/bash -e /bash.3\n";
+        #[rustfmt::skip]
+        let expected = [
+            ("script.1", sh), ("sh.1", "x"), ("script.2", bash), ("bash.2", "x"),
+            ("script.3", default), ("bash.3", "x"), ("script.4", "x"),
+        ];
+        assert_eq!(list, expected);
+
+        // The name and value count with the scripts, unless no step uses them, and a refusal leaves
+        // the image alone.
+        let full = MAX_JOB_SCRIPT_BYTES - 5;
+        let mut envs = vec![BTreeMap::new(); 5];
+        (envs[0], envs[4]) = (env(&"v".repeat(full)), env("unused"));
+        append_ubuntu_job(&mut Vec::new(), &steps, &envs).unwrap();
+        let mut image = Vec::new();
+        let over = append_ubuntu_job(&mut image, &steps, &[env(&"v".repeat(full + 1))]);
+        assert_eq!((over, image), (Err(JobScriptsError::TooLarge), Vec::new()));
+    }
+
+    #[test]
     fn bash_steps_count_their_scripts_and_user_bytes_only() {
         for shell in [StepShell::BashDefault, StepShell::Bash] {
             let mut image = Vec::new();
-            append_ubuntu_job(&mut image, &[(shell, "x"); 8]).unwrap();
+            append_ubuntu_job(&mut image, &[(shell, "x"); 8], &[]).unwrap();
             assert_eq!(read_archive(&image, 0).len(), 1 + 16);
 
             // Exactly 1 MiB of user text passes, whatever the fixed lines add.
             let big = vec![(shell, "a".repeat(MAX_JOB_SCRIPT_BYTES / 2)); 2];
-            append_ubuntu_job(&mut Vec::new(), &big).unwrap();
+            append_ubuntu_job(&mut Vec::new(), &big, &[]).unwrap();
             let base = vec![3; 5];
             for (steps, error) in [
                 (
@@ -571,7 +627,7 @@ mod tests {
                 ),
             ] {
                 let mut image = base.clone();
-                assert_eq!(append_ubuntu_job(&mut image, &steps), Err(error));
+                assert_eq!(append_ubuntu_job(&mut image, &steps, &[]), Err(error));
                 assert_eq!(image, base);
             }
         }
@@ -613,7 +669,7 @@ mod tests {
             assert_eq!(image, base);
             for shell in [StepShell::Sh, StepShell::BashDefault, StepShell::Bash] {
                 let steps: Vec<_> = scripts.iter().map(|script| (shell, script)).collect();
-                assert_eq!(append_ubuntu_job(&mut image, &steps), Err(error));
+                assert_eq!(append_ubuntu_job(&mut image, &steps, &[]), Err(error));
                 assert_eq!(image, base);
             }
         }

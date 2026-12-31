@@ -416,15 +416,18 @@ fn run_ubuntu(scripts: &[&str]) -> HelperOutcome {
 /// when it finishes; `None` if it did not, as after a deadline kill.
 fn run_ubuntu_with_console(scripts: &[&str]) -> (HelperOutcome, Option<String>) {
     let steps: Vec<_> = scripts.iter().map(|script| (Sh, *script)).collect();
-    run_ubuntu_steps(&steps)
+    run_ubuntu_steps(&steps, &[])
 }
 
 /// [`run_ubuntu`] for steps that each name their shell.
 fn run_ubuntu_shells(steps: &[(StepShell, &str)]) -> HelperOutcome {
-    run_ubuntu_steps(steps).0
+    run_ubuntu_steps(steps, &[]).0
 }
 
-fn run_ubuntu_steps(steps: &[(StepShell, &str)]) -> (HelperOutcome, Option<String>) {
+fn run_ubuntu_steps(
+    steps: &[(StepShell, &str)],
+    env: &[BTreeMap<String, String>],
+) -> (HelperOutcome, Option<String>) {
     let cache = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/guest-smoke/cache");
     let kernel = cache.join("kata-4.4.0-vmlinux-6.18.62-211");
     let kernel =
@@ -432,7 +435,7 @@ fn run_ubuntu_steps(steps: &[(StepShell, &str)]) -> (HelperOutcome, Option<Strin
             panic!("guest kernel: {error}; run tools/guest-smoke/run.sh prepare")
         });
     let mut image = wsr_sandbox::ensure_ubuntu_image(&cache).unwrap();
-    wsr_sandbox::append_ubuntu_job(&mut image, steps).unwrap();
+    wsr_sandbox::append_ubuntu_job(&mut image, steps, env).unwrap();
     let helper = wsr_sandbox::vm_helper().expect("no signed VM helper in this build");
     let files = BootFiles::stage(&kernel, &image, helper).unwrap();
     let (count, deadline) = (
@@ -695,6 +698,48 @@ fn ubuntu_bash_steps_run_beside_sh_steps() {
     assert_eq!(frames[3].1, "survived\n");
     let verbatim = "it's $HOME `id` \"q\" \\\\ \\n\ndq \"/home/runner\" \\ $x\nlast";
     assert_eq!(frames[4].1, verbatim);
+}
+
+#[test]
+#[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
+fn ubuntu_steps_get_exactly_their_own_env() {
+    let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
+    // These would run a command, expand or end the quoting if any shell read them as code. The
+    // step's shell must still start with an unusable `PATH`.
+    let hostile = "a'b $HOME `id` $(id) \"q\" \\ \nlast'";
+    let env = |tag: &str| {
+        [
+            ("HOSTILE", hostile),
+            ("TAG", tag),
+            ("EMPTY", ""),
+            ("PATH", "/nowhere"),
+        ]
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .into()
+    };
+    let show = "echo \"$TAG [${EMPTY-unset}] $PATH $HOME\"\nprintf %s \"$HOSTILE\"\n";
+    let steps = [
+        (Sh, show),
+        (BashDefault, show),
+        (Bash, show),
+        (Sh, "echo \"${TAG-unset} ${HOSTILE-unset} $PATH\"\n"),
+    ];
+    let envs = [env("sh"), env("default"), env("bash")];
+    let mut expected: Vec<_> = ["sh", "default", "bash"]
+        .map(|tag| {
+            (
+                0,
+                format!("{tag} [] /nowhere /home/runner\n{hostile}"),
+                String::new(),
+            )
+        })
+        .into();
+    expected.push((
+        0,
+        "unset unset /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n".to_owned(),
+        String::new(),
+    ));
+    assert_eq!(frames(run_ubuntu_steps(&steps, &envs).0), expected);
 }
 
 #[test]
