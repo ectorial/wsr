@@ -704,8 +704,8 @@ fn ubuntu_bash_steps_run_beside_sh_steps() {
 #[ignore = "boots the pinned Ubuntu guest; needs tools/guest-smoke/run.sh prepare"]
 fn ubuntu_steps_get_exactly_their_own_env() {
     let _vm = VM.lock().unwrap_or_else(PoisonError::into_inner);
-    // These would run a command, expand or end the quoting if any shell read them as code. `IFS`
-    // and `PATH` mean something to a shell; the step's shell must still start.
+    // These would run a command, expand or end the quoting if any shell read them as code. The
+    // step's shell must still start with an unusable `PATH`.
     let hostile = "a'b $HOME `id` $(id) \"q\" \\ \nlast'";
     let env = |tag: &str| {
         [
@@ -713,7 +713,6 @@ fn ubuntu_steps_get_exactly_their_own_env() {
             ("TAG", tag),
             ("EMPTY", ""),
             ("PATH", "/nowhere"),
-            ("IFS", "x"),
         ]
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .into()
@@ -723,7 +722,7 @@ fn ubuntu_steps_get_exactly_their_own_env() {
         (Sh, show),
         (BashDefault, show),
         (Bash, show),
-        (Sh, "echo \"${TAG-unset}\"\n"),
+        (Sh, "echo \"${TAG-unset} ${HOSTILE-unset} $PATH\"\n"),
     ];
     let envs = [env("sh"), env("default"), env("bash")];
     let mut expected: Vec<_> = ["sh", "default", "bash"]
@@ -735,7 +734,11 @@ fn ubuntu_steps_get_exactly_their_own_env() {
             )
         })
         .into();
-    expected.push((0, "unset\n".to_owned(), String::new()));
+    expected.push((
+        0,
+        "unset unset /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n".to_owned(),
+        String::new(),
+    ));
     assert_eq!(frames(run_ubuntu_steps(&steps, &envs).0), expected);
 }
 

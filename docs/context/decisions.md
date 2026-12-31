@@ -1149,7 +1149,8 @@ text is never part of the fixed line" for values only. Names and values count to
 
 Why: PID 1 and its pinned digests stay as they are, and `env`, unlike `export`, sets names that `sh` treats specially
 without changing how that `sh` runs. Rejected: a file PID 1 would parse, which needs a new guest binary. Tradeoffs: one
-more `exec`, `$0` is `/sh.N` for these steps, and Linux refuses a single variable over 128 KiB, which fails the step.
+more `exec`, `$0` is `/sh.N` for these steps, and Linux refuses a `NAME=value` over
+131,071 bytes, or too many bytes in all, which fails the step before its script starts.
 Names must be shell-style and values free of NUL bytes; the caller checks both. `wsr run` passes no variables yet.
 
 ### D-037 — Product minimum Rust 1.87
