@@ -970,7 +970,7 @@ escaped once (`jobs.b\u{1}: invalid job identifier 'b\u{1}'`); a duplicate job n
 identifier, and one repeated ignoring case also names the first spelling (`jobs.Build: duplicate
 job identifier 'Build'; already defined as 'build'`). Errors raised by the YAML parser or decoder itself (syntax, a scalar where a step
 mapping belongs, duplicate keys inside a value, recursion/alias limits) keep the decoder's wording
-and zero-based path, but a type error omits the string it rejects (`invalid value: string, expected an integer`). Successful static validation does not establish scheduling, conditions,
+and zero-based path, but a type error omits the string it rejects (`invalid value: string, expected an integer`) and any integer beyond 64 bits. Successful static validation does not establish scheduling, conditions,
 matrix expansion, skipped-job behavior or workflow execution.
 
 Inspection does not read `wsr.toml`, discover repositories, install providers, execute commands,

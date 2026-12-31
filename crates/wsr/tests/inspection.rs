@@ -182,6 +182,21 @@ fn decoder_type_errors_do_not_quote_workflow_text() {
             job("\n      - run: {'invalid type: string \"key\", expected key': {k: 1, k: 2}}"),
             "jobs.a.steps[0].run.invalid type: string \"key\", expected key: duplicate entry with key \"k\" at line 5 column 59",
         ),
+        // An integer beyond 64 bits, which can be an env value, is withheld too.
+        (
+            job("\n      - {run: x, env: {PIN: 18446744073709551616}}"),
+            "jobs.a.steps[0].env.PIN: invalid type: integer, expected any YAML value at line 5 column 29",
+        ),
+        (
+            job("\n      - {run: x, env: {PIN: -9223372036854775809}}"),
+            "jobs.a.steps[0].env.PIN: invalid type: integer, expected any YAML value at line 5 column 29",
+        ),
+        (
+            job(
+                "\n      - {run: x, env: {'invalid type: integer `5` as u128, expected key': {k: 1, k: 2}}}",
+            ),
+            "jobs.a.steps[0].env.invalid type: integer `5` as u128, expected key: duplicate entry with key \"k\" at line 5 column 75",
+        ),
         (
             job(" echo hunter2"),
             "jobs.a.steps: invalid type: string, expected a sequence at line 4 column 12",
