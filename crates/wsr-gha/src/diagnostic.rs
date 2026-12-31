@@ -221,8 +221,8 @@ fn without_quoted_text(message: String) -> String {
     }
 }
 
-/// Drop the integer beyond 64 bits that serde prints in a type error, which can be an `env` value. As
-/// in [`without_quoted_text`], the fixed text after it holds no quote or `: `.
+/// Drop the integer that serde prints `as u128` or `as i128` in a type error, which can be an `env`
+/// value. As in [`without_quoted_text`], the fixed text after it holds no quote or `: `.
 fn without_large_integer(message: String) -> String {
     let shortened = message
         .rsplit_once("invalid type: integer `")
