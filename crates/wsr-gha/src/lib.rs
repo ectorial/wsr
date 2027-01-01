@@ -240,7 +240,7 @@ pub fn inspect(raw: &[u8]) -> Result<WorkflowSummary, Error> {
     CALLS.set(call::scan(raw));
     CALL.set(None);
     // Each budget is shared by the whole workflow, so aliases are bounded like matrices (B-32).
-    let budget = raw.len().saturating_mul(2).saturating_add(ALIAS_ALLOWANCE);
+    let budget = alias_budget(raw);
     SCRIPTS.set(budget);
     NEEDS.set(budget);
     INPUTS.set(budget);
@@ -794,6 +794,10 @@ const TEXT_AMPLIFIED: &str = "job and step text repeated through YAML aliases ex
 /// Added to each alias budget (run scripts, needs, env/with/secrets, matrices, job and step text, `on`),
 /// so a small workflow can share values through aliases, as GitHub allows, without being refused.
 const ALIAS_ALLOWANCE: usize = 64 * 1024;
+
+fn alias_budget(raw: &[u8]) -> usize {
+    raw.len().saturating_mul(2).saturating_add(ALIAS_ALLOWANCE)
+}
 
 /// Charges decoded job or step text its length (empty 1), like [`strategy::within`], against one
 /// budget for the workflow, so aliases cannot amplify it past twice the source plus the allowance;
