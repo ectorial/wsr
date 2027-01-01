@@ -1,10 +1,11 @@
 //! The first private literal-step plan: a strict typed decode that keeps GHA syntax here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+use libyaml_safer::{Encoding, EventData, Parser};
 use serde::Deserialize;
 use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
@@ -382,6 +383,9 @@ pub fn try_literal_plan_arm64(raw: &[u8]) -> Result<LiteralPlan, Refusal> {
 // accepts declared `bash` and steps with no shell.
 fn decode(raw: &[u8], runner: &'static str, bash: bool) -> Result<LiteralPlan, Refusal> {
     let workflow: Workflow = serde_yaml::from_slice(raw).map_err(|_| Refusal::Shape)?;
+    if !plain_yaml(raw) {
+        return Err(Refusal::Shape);
+    }
     let inherited = workflow.defaults.map(|defaults| defaults.run.shell);
     let timeouts = (workflow.jobs.iter())
         .filter_map(|(id, job)| Some((id.clone(), job.timeout?)))
@@ -409,6 +413,44 @@ fn decode(raw: &[u8], runner: &'static str, bash: bool) -> Result<LiteralPlan, R
             timeouts,
         }),
     }
+}
+
+/// Whether `raw` has no YAML tag and no anchor name defined twice. `serde_yaml` hides both: it ignores
+/// tags that GitHub rejects, such as `!!map bash`, and can resolve a repeated anchor to the wrong value.
+fn plain_yaml(raw: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(raw) else {
+        return false;
+    };
+    // libyaml-safer 0.3.0 panics on a comma right after a tag, and on a block scalar that ends the
+    // file without a newline. Neither addition can hide a tag or an anchor.
+    let text = text.replace(',', " ,") + "\n";
+    let mut parser = Parser::new();
+    parser.set_encoding(Encoding::Utf8);
+    parser.set_input(text.as_bytes());
+    let (mut names, mut depth) = (BTreeSet::new(), 0);
+    for event in parser {
+        let Ok(event) = event else {
+            return false;
+        };
+        let (anchor, tag) = match event.data {
+            EventData::Scalar { anchor, tag, .. } => (anchor, tag),
+            EventData::SequenceStart { anchor, tag, .. }
+            | EventData::MappingStart { anchor, tag, .. } => {
+                depth += 1;
+                (anchor, tag)
+            }
+            EventData::SequenceEnd | EventData::MappingEnd => {
+                depth -= 1;
+                continue;
+            }
+            _ => continue,
+        };
+        // No accepted shape is nearly this deep, and libyaml-safer is slow on very deep nesting.
+        if depth > 128 || tag.is_some() || anchor.is_some_and(|name| !names.insert(name)) {
+            return false;
+        }
+    }
+    true
 }
 
 fn scripts(
@@ -823,5 +865,68 @@ mod tests {
             construct: Construct::Expression,
         };
         assert_eq!(try_literal_plan_arm64(mixed.as_bytes()).err(), Some(script));
+    }
+
+    #[test]
+    fn refuses_yaml_tags_and_repeated_anchors_that_the_typed_decode_hides() {
+        let steps = |shell: &str, run: &str| {
+            flow(
+                "",
+                "",
+                &format!("      - shell: {shell}\n        run: {run}\n"),
+            )
+        };
+        let sh = |runs: &[&str]| {
+            let step = |run: &&str| format!("      - {{shell: sh, run: {run}}}\n");
+            flow("", "", &runs.iter().map(step).collect::<String>())
+        };
+        let mut refused = vec![
+            steps("!!map bash", "echo a"),
+            steps("sh", "!!str echo a"),
+            steps("sh", "!<tag:yaml.org,2002:str> echo a"),
+            "%TAG !e! tag:yaml.org,2002:\n---\n".to_owned() + &steps("!e!str sh", "echo a"),
+            steps("sh", "echo a").replace("steps:", "steps: !!seq"),
+            steps("sh", "echo a").replace("jobs:", "!!str jobs:"),
+            // serde_yaml resolves this `*s` to `echo c`, but GitHub to `echo b`.
+            sh(&["&s echo a", "&s echo b", "&t echo c", "*s"]),
+            // serde_yaml sees `*r` and a second `&s` or a tag here, not an alias named `r:&s`.
+            sh(&["&s echo a"]).replace("run:", "&r run:") + "      - {shell: sh, *r:&s echo b}\n",
+            sh(&["echo a"]).replace("run:", "&r run:") + "      - {shell: sh, *r:!!str echo b}\n",
+            sh(&["echo a"]).replace("shell", "?!!str shell"),
+            sh(&["echo a", "echo b"]).replace("shell", "?&s shell"),
+            // Without the added spaces, libyaml-safer panics at this tag.
+            flow(
+                "",
+                "    needs: [!x,]\n",
+                "      - {shell: sh, run: echo a}\n",
+            ),
+        ];
+        // serde_yaml ends a comment at these, so it sees the tagged step.
+        for end in ['\u{85}', '\u{2028}', '\u{2029}'] {
+            let hidden = format!("      # x{end}      - {{shell: !!map sh, run: echo b}}\n");
+            refused.push(sh(&["echo a"]) + &hidden);
+        }
+        for raw in refused {
+            let refusal = try_literal_plan_arm64(raw.as_bytes()).err();
+            assert_eq!(refusal, Some(Refusal::Shape), "{raw}");
+            assert!(literal_plan_arm64(raw.as_bytes()).is_none(), "{raw}");
+        }
+        let accepted = [
+            // Tag and anchor characters inside text are not YAML tags or anchors.
+            steps("sh", "|\n          !!str &a *a\n          true && ! false"),
+            steps("sh", "'!!str &a &a'"),
+            sh(&["&s echo a", "&t echo b", "*s"]),
+            steps("\tsh", "echo a, b\u{85}"),
+            // Without the added newline, libyaml-safer panics at the end of this file.
+            steps("sh", "|\n          echo a").trim_end().to_owned(),
+            flow(
+                "",
+                "",
+                "      - &a {shell: &s sh, run: echo a}\n      - *a\n      - {shell: *s, run: x}\n",
+            ),
+        ];
+        for raw in accepted {
+            assert!(literal_plan_arm64(raw.as_bytes()).is_some(), "{raw}");
+        }
     }
 }

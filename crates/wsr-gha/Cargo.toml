@@ -12,7 +12,8 @@ keywords.workspace   = true
 categories.workspace = true
 
 [dependencies]
-serde.workspace      = true
-serde_yaml.workspace = true
-wsr-expr.workspace   = true
-wsr-types.workspace  = true
+libyaml-safer.workspace = true
+serde.workspace         = true
+serde_yaml.workspace    = true
+wsr-expr.workspace      = true
+wsr-types.workspace     = true
