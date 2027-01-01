@@ -770,6 +770,10 @@ mod tests {
         for env in refused {
             assert_eq!(refusal(env), Some(Refusal::Shape), "{env}");
         }
+        // The check covers the whole file, so a quoted value is refused if its text is unquoted elsewhere.
+        let elsewhere = flow("", "", "      - {env: {A: '-0'}, run: -0}\n");
+        let refused = try_literal_plan_arm64(elsewhere.as_bytes()).err();
+        assert_eq!(refused, Some(Refusal::Shape));
     }
 
     #[test]

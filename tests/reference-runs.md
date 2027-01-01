@@ -155,3 +155,28 @@ The step output is identical, byte for byte, after removing GitHub's timestamps 
 This covers two short steps that succeed. A failing pipeline under each form was tested only in WSR, and shells set by job
 or workflow `defaults` were not compared. It does not establish general GitHub compatibility, a matching runner image,
 timing or isolation.
+
+## GitHub and `wsr run` comparison, literal `env` — January 1, 2027
+
+`example-vm-env.yml` (blob `9e8421a6f550c125e7d021b92af8c3e3d0df6784`) ran, unchanged, at revision
+`e5165794f8bbaa55af5dccfbe53975b4f0c68bdb` (PR #272) on GitHub by manual dispatch and in WSR. WSR was a debug build of
+that revision on one Apple silicon Mac (macOS 27.3.1).
+
+| | [example-vm-env.yml](../.github/workflows/example-vm-env.yml) |
+| --- | --- |
+| GitHub run | [Success](https://github.com/ectorial/wsr/actions/runs/53199613376): image `ubuntu-24.04-arm` version 20261213.212.1; all three steps succeeded |
+| Job result | GitHub: success. WSR: exit 0, stderr only the experimental notice |
+| Step 1, `shell: sh` | Both: `workflow job step []`, then `other case`. The nearest level wins, an empty value stays set, and `level` and `LEVEL` are separate |
+| Step 2, `shell: bash` | Both: `true 3 -0 999999999999999 1.10 TrUe 0xdeadbeef-build` (`-0` and `1.10` are quoted in the file), then text with quotes, `$`, backticks, a backslash and a newline, unexpanded |
+| Step 3, no `shell:` | Both: `job workflow unset`. Values from steps 1 and 2 are gone |
+
+The step output is identical, 136 bytes, after removing GitHub's timestamps and command/shell/`env` header groups.
+
+An [earlier run](https://github.com/ectorial/wsr/actions/runs/53198846660) at `86430729cc1657a86ff6a813065133980cd3b9c3`
+(PR #271) had `-0` unquoted and did not match: GitHub printed `0`, WSR `-0`. PR #272 made WSR refuse unquoted `-0`.
+
+The test `compared_env_matches_the_recorded_github_reference_run` fails if this file's scripts or any step's merged
+values change, so a new reference run is needed before it is updated; it starts no VM.
+
+This covers one file. Unquoted `false` and negative numbers such as `-7` were not compared. It does not establish general
+GitHub compatibility, a matching runner image, timing or isolation.

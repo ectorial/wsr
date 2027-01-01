@@ -205,7 +205,7 @@ exact case, the step's value wins, then the job's, then the workflow's. An `sh` 
 `RUNNER_`, and must differ by more than case within one `env`. Values are strings, `true`, `false` or whole numbers of up to 15 digits. Quote any
 other number, such as `1.5`, and any value that GitHub would change, such as `-0`, `010`, `0x1F` or `True`. WSR also refuses the quoted form of these, as a name or a value, if the
 file has the same text unquoted elsewhere. Null values, `${{` and NUL bytes are always refused. An unsupported `env` anywhere in the file
-refuses the whole file. Linux cannot start a step with a `NAME=value` over 131,071 bytes. One two-step example [matched GitHub](../../tests/reference-runs.md). The guest has only
+refuses the whole file. Linux cannot start a step with a `NAME=value` over 131,071 bytes. A Bash example and an `env` example [matched GitHub](../../tests/reference-runs.md). The guest has only
 Ubuntu Base's commands and no checkout, network, `sudo` or GitHub variables. A missing command normally returns 127,
 but the step can still succeed, for example in a pipeline. Programs that a step creates or copies may run in later steps, as UID 1001 in the guest.
 A YAML tag such as `!!str` anywhere in the file also refuses it, as does defining the same anchor name twice; WSR could

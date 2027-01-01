@@ -17,14 +17,15 @@ local-only workflow or catalog registration is required.
 | [example-vm-scripts.yml](../.github/workflows/example-vm-scripts.yml) | Two shell steps: a `sort \| head` pipeline and a variable with arithmetic | Same as above |
 | [example-vm-missing.yml](../.github/workflows/example-vm-missing.yml) | One step runs a command that does not exist and fails with 127 on purpose | Same as above |
 | [example-vm-bash.yml](../.github/workflows/example-vm-bash.yml) | Two Bash steps, with no `shell:` and with `shell: bash`, printing whether `pipefail` is on | Same as above |
-| [example-vm-env.yml](../.github/workflows/example-vm-env.yml) | Three steps printing `env` values set by the workflow, job and step; its current version is not yet run on GitHub | Same as above |
+| [example-vm-env.yml](../.github/workflows/example-vm-env.yml) | Three steps printing `env` values set by the workflow, job and step | Same as above |
 
 The VM examples take no inputs and use only what `wsr run FILE --job steps` supports, so the same
 unchanged files run on GitHub and in WSR. See the comparisons for
 [pass and fail](../tests/reference-runs.md#github-and-wsr-run-comparison--december-23-2026),
 [fail with exit 29](../tests/reference-runs.md#github-and-wsr-run-comparison-exit-29--december-27-2026),
-[Ubuntu](../tests/reference-runs.md#github-and-wsr-run-comparison-ubuntu-example--december-29-2026) and
-[general scripts and a missing command](../tests/reference-runs.md#github-and-wsr-run-comparison-general-scripts-and-a-missing-command--december-30-2026).
+[Ubuntu](../tests/reference-runs.md#github-and-wsr-run-comparison-ubuntu-example--december-29-2026),
+[general scripts and a missing command](../tests/reference-runs.md#github-and-wsr-run-comparison-general-scripts-and-a-missing-command--december-30-2026) and
+[literal `env`](../tests/reference-runs.md#github-and-wsr-run-comparison-literal-env--january-1-2027).
 
 The first two accept `mode=pass` or `mode=fail`. A native fail-mode run must conclude failed
 because of the controlled workload error, not setup problems. The shell failure
