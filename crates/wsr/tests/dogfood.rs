@@ -127,11 +127,14 @@ Job: steps
   Step 2: run (Values arrive as written)
     Shell: bash (not selected)
     Env (not bound):
+      BELOW_ZERO: -7
       COUNT: 3
       HEX_TEXT: \"0xdeadbeef-build\"
       LARGE: 999999999999999
+      LOWEST: -999999999999999
       MINUS_ZERO: \"-0\"
       MIXED: \"TrUe\"
+      NO: false
       QUOTED: \"1.10\"
       TEXT: \"a'b $HOME `id` $(id) \\\"q\\\" \\\\\\nlast\"
       YES: true
@@ -406,7 +409,7 @@ fn compared_env_matches_the_recorded_github_reference_run() {
         steps_scripts("example-vm-env.yml"),
         [
             "echo \"$LEVEL $JOB_WINS $STEP_WINS [${EMPTIED-unset}]\"\necho \"$level\"\n",
-            "echo \"$YES $COUNT $MINUS_ZERO $LARGE $QUOTED $MIXED $HEX_TEXT\"\nprintf '%s\\n' \"$TEXT\"\n",
+            "echo \"$YES $NO $COUNT $BELOW_ZERO $LOWEST $MINUS_ZERO $LARGE $QUOTED $MIXED $HEX_TEXT\"\nprintf '%s\\n' \"$TEXT\"\n",
             "echo \"$STEP_WINS $EMPTIED ${COUNT-unset}\"",
         ]
     );
@@ -421,7 +424,10 @@ fn compared_env_matches_the_recorded_github_reference_run() {
         &[("STEP_WINS", "step"), ("EMPTIED", "")],
         &[
             ("YES", "true"),
+            ("NO", "false"),
             ("COUNT", "3"),
+            ("BELOW_ZERO", "-7"),
+            ("LOWEST", "-999999999999999"),
             ("MINUS_ZERO", "-0"),
             ("LARGE", "999999999999999"),
             ("QUOTED", "1.10"),

@@ -28,7 +28,10 @@ jobs:
         shell: bash
         env:
           YES: true
+          NO: false
           COUNT: 3
+          BELOW_ZERO: -7
+          LOWEST: -999999999999999
           MINUS_ZERO: "-0"
           LARGE: 999999999999999
           QUOTED: "1.10"
@@ -36,7 +39,7 @@ jobs:
           HEX_TEXT: 0xdeadbeef-build
           TEXT: "a'b $HOME `id` $(id) \"q\" \\\nlast"
         run: |
-          echo "$YES $COUNT $MINUS_ZERO $LARGE $QUOTED $MIXED $HEX_TEXT"
+          echo "$YES $NO $COUNT $BELOW_ZERO $LOWEST $MINUS_ZERO $LARGE $QUOTED $MIXED $HEX_TEXT"
           printf '%s\n' "$TEXT"
       - name: "Another step's values are gone"
         run: echo "$STEP_WINS $EMPTIED ${COUNT-unset}"
