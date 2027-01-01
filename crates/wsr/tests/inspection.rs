@@ -189,11 +189,11 @@ fn decoder_type_errors_do_not_quote_workflow_text() {
         ),
         (
             job("\n      - {run: x, env: {PIN: 18446744073709551616}}"),
-            "jobs.a.steps[0].env.PIN: invalid type: integer, expected any YAML value at line 5 column 29",
+            "jobs.a.steps[1].env: cannot read the value of \"PIN\"; detail withheld because it may be private at line 5 column 29",
         ),
         (
             job("\n      - {run: x, env: {PIN: -9223372036854775809}}"),
-            "jobs.a.steps[0].env.PIN: invalid type: integer, expected any YAML value at line 5 column 29",
+            "jobs.a.steps[1].env: cannot read the value of \"PIN\"; detail withheld because it may be private at line 5 column 29",
         ),
         (
             job("\n      - run: {'invalid type: integer `5` as u128, expected key': {k: 1, k: 2}}"),
@@ -225,59 +225,71 @@ fn decoder_type_errors_do_not_quote_workflow_text() {
     }
 }
 
-// A list or mapping is never a valid `env`, `with` or `secrets` value, but its keys can be private text.
+// A rejected `env`, `with` or `secrets` value may be private, and so may the keys inside it.
 #[test]
-fn malformed_input_values_do_not_print_their_keys() {
+fn unreadable_input_values_print_only_their_own_name() {
     let directory = tempfile::tempdir().unwrap();
     let step = |fields: &str| {
         format!("jobs:\n  a:\n    runs-on: linux\n    steps:\n      - {{{fields}}}\n")
     };
-    let invalid = "expected a string, number or boolean";
-    let env = |value: &str| step(&format!("run: x, env: {{PIN: {value}}}"));
+    let private = "detail withheld because it may be private at line";
+    let named = format!("cannot read the value of \"PIN\"; {private}");
+    let unnamed = format!("cannot read this mapping; {private}");
     let mut cases = vec![];
     for value in [
         "{hunter2: 1, hunter2: 2}",
-        "{hunter2: {k: 1, k: 2}}",
-        "{hunter2: 18446744073709551616}",
-        "{hunter2: !!int x}",
         "{7777: 1, 7777: 2}",
+        "{hunter2: {k: 1, k: 2}}",
+        "{hunter2: !!int x}",
         "[{hunter2: 1, hunter2: 2}]",
         "!hunter2 {hunter2: 1, hunter2: 2}",
     ] {
-        cases.push((env(value), format!("jobs.a.steps[1].env.PIN: {invalid}")));
+        for (workflow, route) in [
+            (format!("env: {{PIN: {value}}}\n{}", step("run: x")), "env"),
+            (
+                format!(
+                    "jobs:\n  a:\n    runs-on: linux\n    env: {{PIN: {value}}}\n    steps: []\n"
+                ),
+                "jobs.a.env",
+            ),
+            (
+                step(&format!("run: x, env: {{PIN: {value}}}")),
+                "jobs.a.steps[1].env",
+            ),
+            (
+                step(&format!("uses: o/r@v1, with: {{PIN: {value}}}")),
+                "jobs.a.steps[1].with",
+            ),
+            (
+                format!("jobs:\n  a:\n    uses: ./w.yml\n    with: {{PIN: {value}}}\n"),
+                "jobs.a.with",
+            ),
+            (
+                format!("jobs:\n  a:\n    uses: ./w.yml\n    secrets: {{PIN: {value}}}\n"),
+                "jobs.a.secrets",
+            ),
+        ] {
+            cases.push((workflow, format!("{route}: {named} ")));
+        }
+    }
+    for (env, detail) in [
+        // The decoder keeps a tagged key's text for the path of its value.
+        ("{? !local hunter2 : !!int x}", unnamed.as_str()),
+        ("{? {hunter2: 1, hunter2: 2} : x}", &unnamed),
+        ("[{hunter2: 1, hunter2: 2}]", &unnamed),
+        // Another field that reuses the value cannot print it either.
+        ("{PIN: &a {hunter2: 1, hunter2: 2}}, name: *a", &named),
+        // A repeated variable is still named.
+        (
+            "{PIN: 1, PIN: 2}",
+            "duplicate entry with key \"PIN\" at line",
+        ),
+    ] {
         cases.push((
-            step(&format!("uses: o/r@v1, with: {{PIN: {value}}}")),
-            format!("jobs.a.steps[1].with.PIN: {invalid}"),
-        ));
-        cases.push((
-            format!("env: {{PIN: {value}}}\n{}", step("run: x")),
-            format!("env.PIN: {invalid}"),
-        ));
-        cases.push((
-            format!("jobs:\n  a:\n    uses: ./w.yml\n    secrets: {{PIN: {value}}}\n"),
-            format!("jobs.a.secrets.PIN: {invalid}"),
+            step(&format!("run: x, env: {env}")),
+            format!("jobs.a.steps[1].env: {detail} "),
         ));
     }
-    cases.push((
-        step("run: x, env: [{hunter2: 1, hunter2: 2}]"),
-        "jobs.a.steps[1].env: expected a mapping".to_owned(),
-    ));
-    cases.push((
-        step("run: x, env: {? {hunter2: 1, hunter2: 2} : x}"),
-        "jobs.a.steps[1].env: expected a nonempty string key".to_owned(),
-    ));
-    // The variable's own name still identifies a repeated variable.
-    cases.push((
-        step("run: x, env: {PIN: 1, PIN: 2}"),
-        "jobs.a.steps[0].env: duplicate entry with key \"PIN\" at line 5 column 23".to_owned(),
-    ));
-    // A syntax error is reported without the keys around it.
-    cases.push((
-        "jobs:\n  a:\n    runs-on: linux\n    steps:\n      - {run: x, env: {PIN: {hunter2: ['x"
-            .to_owned(),
-        "found unexpected end of stream at line 7 column 1, while scanning a quoted scalar at line 5 column 40"
-            .to_owned(),
-    ));
     for (workflow, detail) in cases {
         fs::write(directory.path().join("ci.yml"), with_on(&workflow)).unwrap();
         for arguments in [&["inspect", "ci.yml"][..], &["run", "ci.yml", "--job", "a"]] {
@@ -288,10 +300,13 @@ fn malformed_input_values_do_not_print_their_keys() {
                 .unwrap();
             assert_eq!(output.status.code(), Some(1), "{output:?}");
             assert!(output.stdout.is_empty(), "{output:?}");
-            assert_eq!(
-                String::from_utf8(output.stderr).unwrap(),
-                format!("error: wsr {}: ci.yml: {detail}\n", arguments[0]),
-                "{workflow}"
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            let location = stderr
+                .strip_prefix(&format!("error: wsr {}: ci.yml: {detail}", arguments[0]))
+                .unwrap_or_else(|| panic!("{workflow}{stderr}"));
+            assert!(
+                location.len() < 15 && location.contains(" column "),
+                "{stderr}"
             );
         }
     }

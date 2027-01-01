@@ -115,6 +115,14 @@ fn opaque() {
     }
 }
 
+/// Replace an error raised by serde_yaml with `detail`, unless one is already recorded. The enclosing
+/// mapping level supplies the route, and the error keeps its location.
+pub(crate) fn withhold(detail: &str) {
+    if !detected() {
+        detect(Category::Invalid, None, Some(detail.to_owned()));
+    }
+}
+
 /// Record a typed failure detected during decoding and return its serde counterpart.
 pub(crate) fn raise<E: de::Error>(error: Error) -> E {
     raise_with(error, true)

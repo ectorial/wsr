@@ -31,8 +31,9 @@
 - `wsr inspect` and `wsr run` no longer print the string a YAML type error rejects, which could be a `run` script.
   `run: !!int echo hi` now reports `invalid value: string, expected an integer`, with the same location. These
   errors also leave out a rejected integer too large for 64 bits but not for 128, which could be an `env` value.
-- `wsr inspect` and `wsr run` no longer print keys from a list or mapping written as an `env`, `with` or `secrets`
-  value. `env: {PIN: {a: 1, a: 2}}` now reports `env.PIN: expected a string, number or boolean`.
+- When `wsr inspect` or `wsr run` cannot read an `env`, `with` or `secrets` mapping, the error no longer prints keys from
+  inside its values, which could be private. `env: {PIN: {a: 1, a: 2}}` now reports `env: cannot read the value of "PIN"`
+  with its location. A repeated variable is still named.
 - `wsr run` with no `--job`, or with several, now exits 1 with `select exactly one job: wsr run FILE --job ID; list a
   file's jobs with wsr inspect FILE` before reading the file. A bare `wsr run` or `wsr run FILE` used to say
   `not implemented yet`.

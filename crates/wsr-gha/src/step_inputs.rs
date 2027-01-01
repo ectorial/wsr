@@ -3,41 +3,29 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-use serde::de::value::MapAccessDeserializer;
-use serde::de::{
-    DeserializeSeed, Deserializer, EnumAccess, Error as _, IgnoredAny, MapAccess, SeqAccess,
-    VariantAccess, Visitor,
-};
-use serde_yaml::Value;
+use serde::de::value::{EnumAccessDeserializer, SeqAccessDeserializer};
+use serde::de::{Deserializer, EnumAccess, Error as _, MapAccess, SeqAccess, Visitor};
+use serde_yaml::{Mapping, Value};
 use wsr_types::inspection::{SourceText, StepValue};
 
 use crate::NON_STRING;
-use crate::diagnostic::Error;
+use crate::diagnostic::{Error, raise_unrouted, withhold};
 
 const AMPLIFIED: &str = "env, with and secrets values expand beyond twice the workflow source size plus 64 KiB through YAML aliases; not inspected yet";
 const EXPRESSION: &str = "expression is unevaluated; dynamic inspection is not supported yet";
 
-/// Read an `env`, `with` or `secrets` mapping. Its keys and values must be scalars, so the contents of
-/// a list, mapping or tagged value in their place are skipped, and no decoder error can name them.
-/// [`decode`] then rejects the empty list kept instead.
+/// Read an `env`, `with` or `secrets` mapping. A decoder error can quote a key or value inside an entry,
+/// which may be private, so only the entry's own name is kept.
 pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
-    d.deserialize_any(Input { entry: false }).map(Some)
+    d.deserialize_any(Inputs).map(Some).inspect_err(|_| {
+        withhold("cannot read this mapping; detail withheld because it may be private")
+    })
 }
 
-/// The mapping itself, or a key or value in it.
-struct Input {
-    entry: bool,
-}
+/// Reads any value as [`Value`] does, but names the mapping entry that fails.
+struct Inputs;
 
-impl<'de> DeserializeSeed<'de> for Input {
-    type Value = Value;
-
-    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
-        d.deserialize_any(self)
-    }
-}
-
-impl<'de> Visitor<'de> for Input {
+impl<'de> Visitor<'de> for Inputs {
     type Value = Value;
 
     fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -68,45 +56,35 @@ impl<'de> Visitor<'de> for Input {
         Ok(value.into())
     }
 
-    fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<Value, A::Error> {
-        while items.next_element::<IgnoredAny>()?.is_some() {}
-        Ok(Value::Sequence(Vec::new()))
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
-        if !self.entry {
-            return serde_yaml::Mapping::deserialize(MapAccessDeserializer::new(Entries(map)))
-                .map(Value::Mapping);
-        }
-        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-        Ok(Value::Sequence(Vec::new()))
+    fn visit_seq<A: SeqAccess<'de>>(self, items: A) -> Result<Value, A::Error> {
+        Value::deserialize(SeqAccessDeserializer::new(items))
     }
 
     fn visit_enum<A: EnumAccess<'de>>(self, tagged: A) -> Result<Value, A::Error> {
-        let (_, contents) = tagged.variant::<IgnoredAny>()?;
-        contents.newtype_variant::<IgnoredAny>()?;
-        Ok(Value::Sequence(Vec::new()))
-    }
-}
-
-/// Reads each key and value as an [`Input`] entry, leaving repeated keys to `serde_yaml::Mapping`.
-struct Entries<A>(A);
-
-impl<'de, A: MapAccess<'de>> MapAccess<'de> for Entries<A> {
-    type Error = A::Error;
-
-    fn next_key_seed<K: DeserializeSeed<'de>>(
-        &mut self,
-        seed: K,
-    ) -> Result<Option<K::Value>, A::Error> {
-        let key = self.0.next_key_seed(Input { entry: true })?;
-        key.map(|key| seed.deserialize(key).map_err(A::Error::custom))
-            .transpose()
+        Value::deserialize(EnumAccessDeserializer::new(tagged))
     }
 
-    fn next_value_seed<V: DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, A::Error> {
-        let value = self.0.next_value_seed(Input { entry: true })?;
-        seed.deserialize(value).map_err(A::Error::custom)
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+        let mut entries = Mapping::new();
+        while let Some(key) = map.next_key::<Value>()? {
+            if entries.contains_key(&key) {
+                return Err(match key {
+                    Value::String(name) => {
+                        raise_unrouted(&format!("duplicate entry with key {name:?}"))
+                    }
+                    _ => A::Error::custom("duplicate entry"),
+                });
+            }
+            let value = map.next_value::<Value>().inspect_err(|_| {
+                if let Value::String(name) = &key {
+                    withhold(&format!(
+                        "cannot read the value of {name:?}; detail withheld because it may be private"
+                    ));
+                }
+            })?;
+            entries.insert(key, value);
+        }
+        Ok(Value::Mapping(entries))
     }
 }
 
