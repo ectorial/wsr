@@ -172,8 +172,8 @@ impl<'de> Visitor<'de> for EnvVisitor {
     }
 }
 
-/// Whether GitHub reads this unquoted text as a boolean, null or number that it writes differently.
-/// The rules are those of `YamlObjectReader` in `actions/runner`, except that any `0x` or `0o` start counts.
+/// Whether GitHub reads this unquoted text as a boolean, null or number that it writes differently or
+/// rejects, by the rules of `YamlObjectReader` in `actions/runner`.
 fn github_rewrites(text: &str) -> bool {
     let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
     let number = digits.starts_with(|c: char| c == '.' || c.is_ascii_digit())
@@ -182,12 +182,15 @@ fn github_rewrites(text: &str) -> bool {
     let whole = text
         .parse::<i64>()
         .is_ok_and(|n| n.unsigned_abs() < 1_000_000_000_000_000 && n.to_string() == text);
-    let special = match text.to_ascii_lowercase().as_str() {
-        "true" | "false" => !matches!(text, "true" | "false"),
-        "null" | ".nan" | ".inf" | "+.inf" | "-.inf" => true,
-        _ => text.starts_with("0x") || text.starts_with("0o"),
-    };
-    special || (number && !whole)
+    let based = |digits: &str, base| !digits.is_empty() && digits.chars().all(|c| c.is_digit(base));
+    match text {
+        "True" | "TRUE" | "False" | "FALSE" | "null" | "Null" | "NULL" => true,
+        ".nan" | ".NaN" | ".NAN" => true,
+        _ if matches!(digits, ".inf" | ".Inf" | ".INF") => true,
+        _ if text.starts_with("0x") => based(&text[2..], 16),
+        _ if text.starts_with("0o") => based(&text[2..], 8),
+        _ => number && !whole,
+    }
 }
 
 fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
@@ -673,6 +676,8 @@ mod tests {
         let accepted = [
             "{}", "{_a1: 0}", "{A: 0.0.1}", "{A: 1_000}", "{A: 0b11}", "{A: 999999999999999}", "{A: 'null'}",
             "{A: '3.10'}", "{A: '010'}", "{A: '1e400'}", "{A: 'True'}", "{A: &v b, B: *v}",
+            // GitHub reads these unquoted texts as strings.
+            "{A: TrUe}", "{A: nUlL}", "{A: .Nan}", "{A: 0xdeadbeef-build}", "{A: 0o8}", "{A: 0X1F}", "{A: 0x}",
         ];
         for env in accepted {
             assert_eq!(refusal(env), None, "{env}");
