@@ -44,7 +44,7 @@ struct Workflow {
     triggers: Vec<wsr_types::inspection::Trigger>,
     #[serde(default, deserialize_with = "permissions::deserialize")]
     permissions: Option<wsr_types::inspection::Permissions>,
-    #[serde(default, deserialize_with = "present_value")]
+    #[serde(default, deserialize_with = "step_inputs::deserialize")]
     env: Option<serde_yaml::Value>,
     #[serde(default, deserialize_with = "present_value")]
     defaults: Option<serde_yaml::Value>,
@@ -113,7 +113,7 @@ struct JobFields {
         deserialize_with = "continue_on_error"
     )]
     continue_on_error: Option<SourceText>,
-    #[serde(default, deserialize_with = "present_value")]
+    #[serde(default, deserialize_with = "step_inputs::deserialize")]
     env: Option<serde_yaml::Value>,
     #[serde(default, deserialize_with = "present_value")]
     defaults: Option<serde_yaml::Value>,
@@ -131,9 +131,9 @@ struct JobFields {
     steps: Option<Vec<Step>>,
     #[serde(default, deserialize_with = "present_string")]
     uses: Option<String>,
-    #[serde(default, deserialize_with = "present_value")]
+    #[serde(default, deserialize_with = "step_inputs::deserialize")]
     with: Option<serde_yaml::Value>,
-    #[serde(default, deserialize_with = "present_value")]
+    #[serde(default, deserialize_with = "step_inputs::deserialize")]
     secrets: Option<serde_yaml::Value>,
 }
 
@@ -204,9 +204,9 @@ struct Step {
     )]
     working_directory: Option<String>,
     // Interpreted after the step-kind checks, so a misplaced field reports its placement first.
-    #[serde(default, deserialize_with = "present_value")]
+    #[serde(default, deserialize_with = "step_inputs::deserialize")]
     env: Option<serde_yaml::Value>,
-    #[serde(default, deserialize_with = "present_value")]
+    #[serde(default, deserialize_with = "step_inputs::deserialize")]
     with: Option<serde_yaml::Value>,
     #[serde(default, deserialize_with = "present_string")]
     uses: Option<String>,

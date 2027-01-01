@@ -196,10 +196,8 @@ fn decoder_type_errors_do_not_quote_workflow_text() {
             "jobs.a.steps[0].env.PIN: invalid type: integer, expected any YAML value at line 5 column 29",
         ),
         (
-            job(
-                "\n      - {run: x, env: {'invalid type: integer `5` as u128, expected key': {k: 1, k: 2}}}",
-            ),
-            "jobs.a.steps[0].env.invalid type: integer `5` as u128, expected key: duplicate entry with key \"k\" at line 5 column 75",
+            job("\n      - run: {'invalid type: integer `5` as u128, expected key': {k: 1, k: 2}}"),
+            "jobs.a.steps[0].run.invalid type: integer `5` as u128, expected key: duplicate entry with key \"k\" at line 5 column 66",
         ),
         (
             job(" echo hunter2"),
@@ -222,6 +220,78 @@ fn decoder_type_errors_do_not_quote_workflow_text() {
             assert_eq!(
                 String::from_utf8(output.stderr).unwrap(),
                 format!("error: wsr {}: ci.yml: {detail}\n", arguments[0])
+            );
+        }
+    }
+}
+
+// A list or mapping is never a valid `env`, `with` or `secrets` value, but its keys can be private text.
+#[test]
+fn malformed_input_values_do_not_print_their_keys() {
+    let directory = tempfile::tempdir().unwrap();
+    let step = |fields: &str| {
+        format!("jobs:\n  a:\n    runs-on: linux\n    steps:\n      - {{{fields}}}\n")
+    };
+    let invalid = "expected a string, number or boolean";
+    let env = |value: &str| step(&format!("run: x, env: {{PIN: {value}}}"));
+    let mut cases = vec![];
+    for value in [
+        "{hunter2: 1, hunter2: 2}",
+        "{hunter2: {k: 1, k: 2}}",
+        "{hunter2: 18446744073709551616}",
+        "{hunter2: !!int x}",
+        "{7777: 1, 7777: 2}",
+        "[{hunter2: 1, hunter2: 2}]",
+        "!hunter2 {hunter2: 1, hunter2: 2}",
+    ] {
+        cases.push((env(value), format!("jobs.a.steps[1].env.PIN: {invalid}")));
+        cases.push((
+            step(&format!("uses: o/r@v1, with: {{PIN: {value}}}")),
+            format!("jobs.a.steps[1].with.PIN: {invalid}"),
+        ));
+        cases.push((
+            format!("env: {{PIN: {value}}}\n{}", step("run: x")),
+            format!("env.PIN: {invalid}"),
+        ));
+        cases.push((
+            format!("jobs:\n  a:\n    uses: ./w.yml\n    secrets: {{PIN: {value}}}\n"),
+            format!("jobs.a.secrets.PIN: {invalid}"),
+        ));
+    }
+    cases.push((
+        step("run: x, env: [{hunter2: 1, hunter2: 2}]"),
+        "jobs.a.steps[1].env: expected a mapping".to_owned(),
+    ));
+    cases.push((
+        step("run: x, env: {? {hunter2: 1, hunter2: 2} : x}"),
+        "jobs.a.steps[1].env: expected a nonempty string key".to_owned(),
+    ));
+    // The variable's own name still identifies a repeated variable.
+    cases.push((
+        step("run: x, env: {PIN: 1, PIN: 2}"),
+        "jobs.a.steps[0].env: duplicate entry with key \"PIN\" at line 5 column 23".to_owned(),
+    ));
+    // A syntax error is reported without the keys around it.
+    cases.push((
+        "jobs:\n  a:\n    runs-on: linux\n    steps:\n      - {run: x, env: {PIN: {hunter2: ['x"
+            .to_owned(),
+        "found unexpected end of stream at line 7 column 1, while scanning a quoted scalar at line 5 column 40"
+            .to_owned(),
+    ));
+    for (workflow, detail) in cases {
+        fs::write(directory.path().join("ci.yml"), with_on(&workflow)).unwrap();
+        for arguments in [&["inspect", "ci.yml"][..], &["run", "ci.yml", "--job", "a"]] {
+            let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
+                .args(arguments)
+                .current_dir(directory.path())
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert!(output.stdout.is_empty(), "{output:?}");
+            assert_eq!(
+                String::from_utf8(output.stderr).unwrap(),
+                format!("error: wsr {}: ci.yml: {detail}\n", arguments[0]),
+                "{workflow}"
             );
         }
     }
