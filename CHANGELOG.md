@@ -11,7 +11,7 @@
   `sh` or Bash are accepted. `wsr run --dry-run --literal-plan` is unchanged and still accepts only `sh`.
 - `wsr run FILE --job ID` and `wsr run --dry-run --literal-plan` now refuse a file with a YAML tag, such as
   `shell: !!map bash`, or with an anchor name defined twice, which could run the wrong step's script. Other
-  anchors still work.
+  anchors still work. Both also refuse the escape `\/` in double-quoted text, which GitHub's YAML parser rejects.
 - `wsr run FILE --job ID` now accepts literal `env` on steps, jobs and the workflow; the nearest one wins. Values are strings, `true`,
   `false` and whole numbers. Quote other numbers and any value that GitHub would change, such as `-0`, `1.10` or `0x1F`.
   Names and values count towards the 1 MiB script limit, once for each step that gets them.

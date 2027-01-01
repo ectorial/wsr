@@ -523,9 +523,10 @@ fn decode(raw: &[u8], runner: &'static str, bash: bool) -> Result<LiteralPlan, R
     }
 }
 
-/// The unquoted scalars of `raw` that GitHub rewrites, or None if it has a YAML tag or an anchor name
-/// defined twice. `serde_yaml` hides all three: it ignores tags that GitHub rejects, such as `!!map bash`,
-/// can resolve a repeated anchor to the wrong value, and does not say what was quoted.
+/// The unquoted scalars of `raw` that GitHub rewrites, or None if it has a YAML tag, an anchor name
+/// defined twice or a `\/` escape. `serde_yaml` hides all four: it ignores tags that GitHub rejects, such
+/// as `!!map bash`, can resolve a repeated anchor to the wrong value, does not say what was quoted, and
+/// reads `\/`, which GitHub's YAML parser (YamlDotNet 5.3.0) rejects.
 fn plain_yaml(raw: &[u8]) -> Option<BTreeSet<String>> {
     let text = std::str::from_utf8(raw).ok()?;
     // libyaml-safer 0.3.0 panics on a comma right after a tag, and on a block scalar that ends the
@@ -536,7 +537,8 @@ fn plain_yaml(raw: &[u8]) -> Option<BTreeSet<String>> {
     parser.set_input(text.as_bytes());
     let (mut names, mut rewritten, mut depth) = (BTreeSet::new(), BTreeSet::new(), 0);
     for event in parser {
-        let (anchor, tag) = match event.ok()?.data {
+        let event = event.ok()?;
+        let (anchor, tag) = match event.data {
             EventData::Scalar {
                 anchor,
                 tag,
@@ -546,6 +548,11 @@ fn plain_yaml(raw: &[u8]) -> Option<BTreeSet<String>> {
             } => {
                 if style == ScalarStyle::Plain && github_rewrites(&value) {
                     rewritten.insert(value);
+                }
+                // Marks are byte offsets into `text`. They include an anchor, and a comment after it.
+                let marks = event.start_mark.index as usize..event.end_mark.index as usize;
+                if style == ScalarStyle::DoubleQuoted && escapes_slash(text.get(marks)?) {
+                    return None;
                 }
                 (anchor, tag)
             }
@@ -566,6 +573,17 @@ fn plain_yaml(raw: &[u8]) -> Option<BTreeSet<String>> {
         }
     }
     Some(rewritten)
+}
+
+/// Whether double-quoted source text has a `\/` escape; in `\\/` the slash is not escaped.
+fn escapes_slash(quoted: &str) -> bool {
+    let mut chars = quoted.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' && chars.next() == Some('/') {
+            return true;
+        }
+    }
+    false
 }
 
 fn scripts(
@@ -774,6 +792,34 @@ mod tests {
         let elsewhere = flow("", "", "      - {env: {A: '-0'}, run: -0}\n");
         let refused = try_literal_plan_arm64(elsewhere.as_bytes()).err();
         assert_eq!(refused, Some(Refusal::Shape));
+    }
+
+    #[test]
+    fn refuses_an_escaped_slash_only_in_double_quoted_text() {
+        let base = source("echo a");
+        let run = |text: &str| base.replace("echo a", text);
+        let refused = [
+            run(r#""echo a\/b""#),
+            run(r#""echo é, \\\/b""#),
+            run("\"echo a \\\n          \\/b\""),
+            run(r#"&x "echo a\/b""#),
+            format!("name: \"a\\/b\"\n{base}"),
+            base.replace("  a:\n", "  \"\\/\":\n"),
+        ];
+        for raw in refused {
+            assert!(literal_plan(raw.as_bytes()).is_none(), "{raw}");
+        }
+        for (text, script) in [
+            (r#""echo é, a\\/b""#, r"echo é, a\/b"),
+            (r#""echo \"a/b\"""#, r#"echo "a/b""#),
+            (r"'echo a\/b'", r"echo a\/b"),
+            (r#"echo "a\/b""#, r#"echo "a\/b""#),
+            ("|-\n          echo \"a\\/b\"", r#"echo "a\/b""#),
+            (r#""echo a" # "\/""#, "echo a"),
+        ] {
+            let plan = literal_plan(run(text).as_bytes()).expect(text);
+            assert_eq!(plan.jobs["a"], vec![script], "{text}");
+        }
     }
 
     #[test]
