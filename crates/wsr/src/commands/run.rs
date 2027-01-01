@@ -23,7 +23,7 @@ const ARM64_LABELS: [&str; 2] = ["ubuntu-24.04-arm", "ubuntu-22.04-arm"];
 
 /// The shells `--literal-plan` accepts, and those `wsr run --job` accepts.
 const SH_ONLY: &str = "sh by step or exact workflow or job defaults.run.shell";
-const SH_OR_BASH: &str = "sh or bash by step or exact workflow or job defaults.run.shell, or, when none is declared, Bash without pipefail, optional literal step env (strings, true, false and plain whole numbers, no GITHUB_ or RUNNER_ names)";
+const SH_OR_BASH: &str = "sh or bash by step or exact workflow or job defaults.run.shell, or, when none is declared, Bash without pipefail, optional literal env (strings, true, false and plain whole numbers, no GITHUB_ or RUNNER_ names)";
 
 /// The supported workflow shape behind both refusals, differing only in `shells`; arm64 only with
 /// an explicit `--linux-arch arm64` or for `--job`.

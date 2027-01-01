@@ -13,7 +13,7 @@ use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 /// validated and dropped. All jobs use `ubuntu-24.04` or all use `ubuntu-24.04-arm`, depending on
 /// the decoder entry point. Each of the one or more jobs has one or more literal
 /// run steps whose shell is `sh` by step or exact workflow or job `defaults: {run: {shell: sh}}`
-/// ([`try_literal_plan_arm64`] also accepts `bash` in each place, or no shell, and literal step `env`),
+/// ([`try_literal_plan_arm64`] also accepts `bash` in each place, or no shell, and literal `env`),
 /// optional `needs`, optional positive integer `timeout-minutes`, optional literal display
 /// `name`s and optional empty workflow and job `permissions: {}`, which are validated and dropped
 /// without granting or enforcing anything.
@@ -23,11 +23,12 @@ use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 pub struct LiteralPlan {
     jobs: BTreeMap<String, Vec<String>>,
     shells: BTreeMap<String, Vec<RunShell>>,
-    env: BTreeMap<String, Vec<StepEnv>>,
+    workflow_env: StepEnv,
+    env: BTreeMap<String, (StepEnv, Vec<StepEnv>)>,
     timeouts: BTreeMap<String, Duration>,
 }
 
-/// A step's literal `env` names and values; empty without one.
+/// A step's literal `env` names and values; empty without any.
 pub type StepEnv = BTreeMap<String, String>;
 
 impl LiteralPlan {
@@ -51,9 +52,15 @@ impl LiteralPlan {
         self.shells.get(job).cloned()
     }
 
-    /// Move each of a job's step `env`s out in step order, at most once.
+    /// Each of a job's steps' `env` in step order, at most once. As on GitHub, the step's own value
+    /// for a name wins, then the job's, then the workflow's. This copies the shared values per step, so
+    /// limit the number of steps first.
     pub fn take_env(&mut self, job: &str) -> Option<Vec<StepEnv>> {
-        self.env.remove(job)
+        let (job, steps) = self.env.remove(job)?;
+        let mut shared = self.workflow_env.clone();
+        shared.extend(job);
+        let merge = |step| shared.clone().into_iter().chain(step).collect();
+        Some(steps.into_iter().map(merge).collect())
     }
 
     /// Each of a job's decoded script lengths in bytes, in step order; None for an unknown job.
@@ -85,6 +92,8 @@ struct Workflow {
     // Absent or exactly `{}`; it grants nothing and is dropped.
     #[serde(rename = "permissions", default, deserialize_with = "present")]
     _permissions: Option<NoPermissions>,
+    #[serde(default, deserialize_with = "present")]
+    env: Option<Env>,
     jobs: BTreeMap<String, Job>,
 }
 
@@ -117,6 +126,8 @@ struct Job {
     defaults: Option<Defaults>,
     #[serde(rename = "permissions", default, deserialize_with = "present")]
     _permissions: Option<NoPermissions>,
+    #[serde(default, deserialize_with = "present")]
+    env: Option<Env>,
     steps: Vec<Step>,
 }
 
@@ -132,7 +143,7 @@ struct Step {
     run: String,
 }
 
-/// A step's `env` whose names the guest can set and whose values are literal scalars, as written.
+/// An `env` whose names the guest can set and whose values are literal scalars, as written.
 struct Env(StepEnv);
 
 impl<'de> Deserialize<'de> for Env {
@@ -447,7 +458,7 @@ pub fn literal_plan_arm64(raw: &[u8]) -> Option<LiteralPlan> {
 }
 
 /// [`literal_plan_arm64`] that also accepts `bash`, steps with no shell (see [`RunShell`]) and
-/// literal step `env`, and reports which step stopped an otherwise supported file.
+/// literal `env`, and reports which step stopped an otherwise supported file.
 pub fn try_literal_plan_arm64(raw: &[u8]) -> Result<LiteralPlan, Refusal> {
     decode(raw, "ubuntu-24.04-arm", true)
 }
@@ -463,24 +474,24 @@ fn decode(raw: &[u8], runner: &'static str, bash: bool) -> Result<LiteralPlan, R
         .map(|(id, minutes)| (id, Duration::from_secs(u64::from(minutes.get()) * 60)))
         .collect();
     let (mut jobs, mut shells, mut first) = (BTreeMap::new(), BTreeMap::new(), None);
-    let mut envs = BTreeMap::new();
-    for (id, mut job) in workflow.jobs {
-        let own: Vec<_> = job.steps.iter_mut().map(|step| step.env.take()).collect();
-        if !bash && own.iter().any(Option::is_some) {
-            return Err(Refusal::Shape);
-        }
-        let own: Vec<_> = (own
-            .into_iter()
-            .map(|env| env.map_or_else(StepEnv::new, |env| env.0)))
-        .collect();
-        if own
-            .iter()
-            .flatten()
-            .any(|(k, v)| rewritten.contains(k) || rewritten.contains(v))
+    // The sh-only entry points refuse any `env`, even an empty one.
+    let literal = |env: Option<Env>| match env {
+        None => Ok(StepEnv::new()),
+        Some(Env(env))
+            if bash
+                && !(env
+                    .iter()
+                    .any(|(k, v)| rewritten.contains(k) || rewritten.contains(v))) =>
         {
-            return Err(Refusal::Shape);
+            Ok(env)
         }
-        envs.insert(id.clone(), own);
+        Some(_) => Err(Refusal::Shape),
+    };
+    let (workflow_env, mut envs) = (literal(workflow.env)?, BTreeMap::new());
+    for (id, mut job) in workflow.jobs {
+        let shared = literal(job.env.take())?;
+        let steps = job.steps.iter_mut().map(|step| literal(step.env.take()));
+        envs.insert(id.clone(), (shared, steps.collect::<Result<_, _>>()?));
         match scripts(&id, job, inherited, runner, bash) {
             Ok(steps) => {
                 let (resolved, scripts) = steps.into_iter().unzip();
@@ -498,6 +509,7 @@ fn decode(raw: &[u8], runner: &'static str, bash: bool) -> Result<LiteralPlan, R
         None => Ok(LiteralPlan {
             jobs,
             shells,
+            workflow_env,
             env: envs,
             timeouts,
         }),
@@ -669,10 +681,51 @@ mod tests {
     }
 
     #[test]
+    fn env_merges_workflow_then_job_then_step_and_the_nearest_wins() {
+        let env = |pairs: &[(&str, &str)]| -> StepEnv {
+            (pairs.iter().map(|&(k, v)| (k.into(), v.into()))).collect()
+        };
+        let steps =
+            "      - {shell: sh, env: {C: step, D: step}, run: x}\n      - {shell: sh, run: x}\n";
+        let (wf, job) = (
+            "env: {A: wf, B: wf, C: wf}\n",
+            "    env: {B: job, C: job, a: job}\n",
+        );
+        let raw =
+            flow(wf, job, steps) + "  b:\n    runs-on: ubuntu-24.04-arm\n    steps: [{run: x}]\n";
+        let mut plan = try_literal_plan_arm64(raw.as_bytes()).ok().unwrap();
+        // Linux names are case-sensitive, so GitHub keeps both `A` and `a` from different levels.
+        let first = env(&[
+            ("A", "wf"),
+            ("B", "job"),
+            ("C", "step"),
+            ("D", "step"),
+            ("a", "job"),
+        ]);
+        let second = env(&[("A", "wf"), ("B", "job"), ("C", "job"), ("a", "job")]);
+        assert_eq!(plan.take_env("a"), Some(vec![first, second]));
+        let other = env(&[("A", "wf"), ("B", "wf"), ("C", "wf")]);
+        assert_eq!(plan.take_env("b"), Some(vec![other]));
+        for (wf, job) in [(wf, ""), ("", job)] {
+            assert!(
+                literal_plan_arm64(flow(wf, job, "      - {shell: sh, run: x}\n").as_bytes())
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
     fn env_refuses_what_github_would_change_or_the_guest_cannot_give() {
         let refusal = |env: &str| {
-            let raw = flow("", "", &format!("      - {{env: {env}, run: x}}\n"));
-            try_literal_plan_arm64(raw.as_bytes()).err()
+            let step = "      - run: x\n";
+            let [wf, job, step] = [
+                flow(&format!("env: {env}\n"), "", step),
+                flow("", &format!("    env: {env}\n"), step),
+                flow("", "", &format!("      - {{env: {env}, run: x}}\n")),
+            ]
+            .map(|raw| try_literal_plan_arm64(raw.as_bytes()).err());
+            assert!(wf == job && job == step, "{env}");
+            step
         };
         #[rustfmt::skip]
         let accepted = [

@@ -764,7 +764,7 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
     let pwsh = "      - shell: pwsh\n        run: echo ok\n";
     refuse(
         workflow(&(step("echo ok") + pwsh + &tail), ""),
-        "whose shell is sh or bash by step or exact workflow or job defaults.run.shell, or, when none is declared, Bash without pipefail, optional literal step env (strings, true, false and plain whole numbers, no GITHUB_ or RUNNER_ names), optional needs",
+        "whose shell is sh or bash by step or exact workflow or job defaults.run.shell, or, when none is declared, Bash without pipefail, optional literal env (strings, true, false and plain whole numbers, no GITHUB_ or RUNNER_ names), optional needs",
         "pwsh",
     );
     // Inspection accepts this tag, which GitHub rejects; only the literal decoder's own scan sees it.

@@ -1158,7 +1158,8 @@ booleans or null and writes them differently: `1e400` becomes `Infinity`. WSR pa
 file whose `env` uses such a text, following the rules in `actions/runner`'s `YamlObjectReader`. To stay simple, it accepts
 only whole numbers of up to 15 digits, so it also refuses unquoted `1.5` and `1E+15`, which GitHub keeps. The
 `libyaml-safer` scan below finds the unquoted ones. Tradeoff: it collects texts, not places, so a quoted `"010"` is refused if an unquoted
-`010` appears anywhere in the file. Job and workflow `env` stay refused.
+`010` appears anywhere in the file. Job and workflow `env` work too (same day): the step's value for a name wins, then the
+job's, then the workflow's. Names match by exact case across levels, as in the runner on Linux. Each step gets its own copy.
 
 **YAML tags and repeated anchors (December 31, 2026).** `wsr run FILE --job ID` and `--literal-plan` refuse a file with
 any YAML tag or an anchor name defined twice. `serde_yaml` hides both: it read `shell: !!map bash` as `bash`, which GitHub
