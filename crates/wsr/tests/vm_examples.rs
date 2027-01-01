@@ -124,6 +124,19 @@ fn bash_example_runs_both_bash_forms() {
 
 #[test]
 #[ignore = "boots a real VM"]
+fn env_example_applies_each_level_and_keeps_values() {
+    let stdout = "workflow job step []\nother case\n\
+        true 3 -0 999999999999999 1.10 TrUe 0xdeadbeef-build\n\
+        a'b $HOME `id` $(id) \"q\" \\\nlast\n\
+        job workflow unset\n";
+    assert_eq!(
+        run("example-vm-env.yml"),
+        (Some(0), stdout.to_owned(), String::new())
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM"]
 fn only_declared_bash_fails_a_failing_pipeline() {
     let dir = tempfile::tempdir().unwrap();
     let outcome = |shell: &str| {
