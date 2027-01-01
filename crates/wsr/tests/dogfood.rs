@@ -130,7 +130,7 @@ Job: steps
       COUNT: 3
       HEX_TEXT: \"0xdeadbeef-build\"
       LARGE: 999999999999999
-      MINUS_ZERO: 0
+      MINUS_ZERO: \"-0\"
       MIXED: \"TrUe\"
       QUOTED: \"1.10\"
       TEXT: \"a'b $HOME `id` $(id) \\\"q\\\" \\\\\\nlast\"

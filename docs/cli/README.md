@@ -203,7 +203,7 @@ the file refuses the whole file, even where a nearer `sh` or `bash` overrides it
 path. The workflow, a job or a step may set literal `env`, which can replace `PATH` or `HOME`. For the same name, compared with
 exact case, the step's value wins, then the job's, then the workflow's. An `sh` step with any variables has `$0` `/sh.N`. Names use ASCII letters, digits and `_` (quote a boolean or null, such as `true` or `Null`), do not start with a digit, `GITHUB_` or
 `RUNNER_`, and must differ by more than case within one `env`. Values are strings, `true`, `false` or whole numbers of up to 15 digits. Quote any
-other number, such as `1.5`, and any value that GitHub would change, such as `010`, `0x1F` or `True`. WSR also refuses the quoted form of these, as a name or a value, if the
+other number, such as `1.5`, and any value that GitHub would change, such as `-0`, `010`, `0x1F` or `True`. WSR also refuses the quoted form of these, as a name or a value, if the
 file has the same text unquoted elsewhere. Null values, `${{` and NUL bytes are always refused. An unsupported `env` anywhere in the file
 refuses the whole file. Linux cannot start a step with a `NAME=value` over 131,071 bytes. One two-step example [matched GitHub](../../tests/reference-runs.md). The guest has only
 Ubuntu Base's commands and no checkout, network, `sudo` or GitHub variables. A missing command normally returns 127,

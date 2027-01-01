@@ -29,7 +29,7 @@ jobs:
         env:
           YES: true
           COUNT: 3
-          MINUS_ZERO: -0
+          MINUS_ZERO: "-0"
           LARGE: 999999999999999
           QUOTED: "1.10"
           MIXED: TrUe
