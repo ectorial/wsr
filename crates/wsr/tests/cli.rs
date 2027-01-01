@@ -771,7 +771,7 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
     let tagged = "      - shell: !!map bash\n        run: echo ok\n";
     refuse(
         workflow(&(step("echo ok") + tagged + &tail), ""),
-        "no YAML tags and no YAML anchor name defined twice",
+        "no YAML tags, no YAML anchor name defined twice and no \\/ in double-quoted text",
         "!!map",
     );
     refuse(
@@ -2296,7 +2296,7 @@ fn source_sha256_rejects_invalid_pins_and_requires_dry_run_without_echo() {
     assert!(stderr.contains("--dry-run") && !stderr.contains(&pin));
 }
 
-const LITERAL_RULE: &str = "--literal-plan accepts only unconfigured push and workflow_dispatch triggers (a scalar, a nonempty list without repeats or a nonempty mapping to null or {}) with ubuntu-24.04 jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names, optional empty workflow and job permissions ({}, which grants nothing), no other fields, no YAML tags and no YAML anchor name defined twice";
+const LITERAL_RULE: &str = "--literal-plan accepts only unconfigured push and workflow_dispatch triggers (a scalar, a nonempty list without repeats or a nonempty mapping to null or {}) with ubuntu-24.04 jobs of one or more literal run steps whose shell is sh by step or exact workflow or job defaults.run.shell, optional needs, optional positive integer job timeout-minutes, optional literal workflow, job and step names, optional empty workflow and job permissions ({}, which grants nothing), no other fields, no YAML tags, no YAML anchor name defined twice and no \\/ in double-quoted text";
 
 fn literal_workflow(run: &str) -> String {
     format!(

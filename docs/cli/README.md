@@ -209,7 +209,8 @@ refuses the whole file. Linux cannot start a step with a `NAME=value` over 131,0
 Ubuntu Base's commands and no checkout, network, `sudo` or GitHub variables. A missing command normally returns 127,
 but the step can still succeed, for example in a pipeline. Programs that a step creates or copies may run in later steps, as UID 1001 in the guest.
 A YAML tag such as `!!str` anywhere in the file also refuses it, as does defining the same anchor name twice; WSR could
-read either differently from GitHub. Other anchors and aliases work. `--dry-run --literal-plan` has the same tag and anchor rules, but still refuses any `env`.
+read either differently from GitHub. Other anchors and aliases work. The escape `\/` in double-quoted text, such as
+`"a\/b"`, is refused too, because GitHub's YAML parser rejects it; write `/`. `--dry-run --literal-plan` has the same three rules, but still refuses any `env`.
 A refusal for a `run` script with `${{`, a NUL byte or a GitHub variable (below) names the job and the 1-based step. A refusal of a
 `run` value that is a string never prints that string. Errors about anything else, such as a `run` value that is not a string,
 an unknown shell or a bad step `id`, can print what the file holds there, even if it repeats a script.
