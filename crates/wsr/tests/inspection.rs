@@ -189,17 +189,19 @@ fn decoder_type_errors_do_not_quote_workflow_text() {
         ),
         (
             job("\n      - {run: x, env: {PIN: 18446744073709551616}}"),
-            "jobs.a.steps[0].env.PIN: invalid type: integer, expected any YAML value at line 5 column 29",
+            "jobs.a.steps[1].env: cannot read the value of \"PIN\"; detail withheld because it may be private at line 5 column 29",
         ),
         (
             job("\n      - {run: x, env: {PIN: -9223372036854775809}}"),
-            "jobs.a.steps[0].env.PIN: invalid type: integer, expected any YAML value at line 5 column 29",
+            "jobs.a.steps[1].env: cannot read the value of \"PIN\"; detail withheld because it may be private at line 5 column 29",
         ),
         (
-            job(
-                "\n      - {run: x, env: {'invalid type: integer `5` as u128, expected key': {k: 1, k: 2}}}",
-            ),
-            "jobs.a.steps[0].env.invalid type: integer `5` as u128, expected key: duplicate entry with key \"k\" at line 5 column 75",
+            job("\n      - run: -9223372036854775809"),
+            "jobs.a.steps[0].run: invalid type: integer, expected any YAML value at line 5 column 14",
+        ),
+        (
+            job("\n      - run: {'invalid type: integer `5` as u128, expected key': {k: 1, k: 2}}"),
+            "jobs.a.steps[0].run.invalid type: integer `5` as u128, expected key: duplicate entry with key \"k\" at line 5 column 66",
         ),
         (
             job(" echo hunter2"),
@@ -222,6 +224,91 @@ fn decoder_type_errors_do_not_quote_workflow_text() {
             assert_eq!(
                 String::from_utf8(output.stderr).unwrap(),
                 format!("error: wsr {}: ci.yml: {detail}\n", arguments[0])
+            );
+        }
+    }
+}
+
+#[test]
+fn unreadable_input_values_print_only_their_own_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let job = |fields: &str| format!("jobs:\n  a: {{{fields}}}\n");
+    let step = |fields: &str| job(&format!("runs-on: linux, steps: [{{{fields}}}]"));
+    let private = "detail withheld because it may be private at line";
+    let named = format!("cannot read the value of \"PIN\"; {private}");
+    let unnamed = format!("cannot read this mapping; {private}");
+    let mut cases = vec![];
+    for value in [
+        "{hunter2: 1, hunter2: 2}",
+        "{7777: 1, 7777: 2}",
+        "{hunter2: {k: 1, k: 2}}",
+        "{hunter2: !!int x}",
+        "[{hunter2: 1, hunter2: 2}]",
+        "!hunter2 {hunter2: 1, hunter2: 2}",
+    ] {
+        for (workflow, route) in [
+            (format!("env: {{PIN: @}}\n{}", step("run: x")), "env"),
+            (job("runs-on: l, steps: [], env: {PIN: @}"), "jobs.a.env"),
+            (step("run: x, env: {PIN: @}"), "jobs.a.steps[1].env"),
+            (step("uses: o/r@v1, with: {PIN: @}"), "jobs.a.steps[1].with"),
+            (job("uses: ./w.yml, with: {PIN: @}"), "jobs.a.with"),
+            (job("uses: ./w.yml, secrets: {PIN: @}"), "jobs.a.secrets"),
+        ] {
+            let workflow = workflow.replace("PIN: @", &format!("PIN: {value}"));
+            cases.push((workflow, format!("{route}: {named} ")));
+        }
+    }
+    for (env, detail) in [
+        // The decoder keeps a tagged key's text for the path of its value.
+        ("{? !local hunter2 : !!int x}", unnamed.as_str()),
+        ("{? {hunter2: 1, hunter2: 2} : x}", &unnamed),
+        ("[{hunter2: 1, hunter2: 2}]", &unnamed),
+        // Another field that reuses the value cannot print it either.
+        ("{PIN: &a {hunter2: 1, hunter2: 2}}, name: *a", &named),
+        ("!t {PIN: {hunter2: 1, hunter2: 2}}", &named),
+        // A repeated variable is still named.
+        (
+            "{PIN: 1, PIN: 2}",
+            "duplicate entry with key \"PIN\" at line",
+        ),
+        (
+            "!t {PIN: 1, PIN: 2}",
+            "duplicate entry with key \"PIN\" at line",
+        ),
+    ] {
+        cases.push((
+            step(&format!("run: x, env: {env}")),
+            format!("jobs.a.steps[1].env: {detail} "),
+        ));
+    }
+    // A syntax error quotes no workflow text, so it is kept.
+    for (env, detail) in [
+        ("{PIN: \"\\q\"}", "found unknown escape character at line"),
+        ("{PIN: *missing}", "unknown anchor at line"),
+        (
+            "{PIN: {hunter2: 1, hunter2: 2}, B: *missing}",
+            "unknown anchor at line",
+        ),
+    ] {
+        cases.push((step(&format!("run: x, env: {env}")), format!("{detail} ")));
+    }
+    for (workflow, detail) in cases {
+        fs::write(directory.path().join("ci.yml"), with_on(&workflow)).unwrap();
+        for arguments in [&["inspect", "ci.yml"][..], &["run", "ci.yml", "--job", "a"]] {
+            let output = Command::new(env!("CARGO_BIN_EXE_wsr"))
+                .args(arguments)
+                .current_dir(directory.path())
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert!(output.stdout.is_empty(), "{output:?}");
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            let location = stderr
+                .strip_prefix(&format!("error: wsr {}: ci.yml: {detail}", arguments[0]))
+                .unwrap_or_else(|| panic!("{workflow}{stderr}"));
+            assert!(
+                !location.contains("hunter2") && location.contains(" column "),
+                "{stderr}"
             );
         }
     }
