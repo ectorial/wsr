@@ -189,12 +189,12 @@ impl<'de> Visitor<'de> for EnvVisitor {
 
 /// Whether GitHub reads this unquoted text as a boolean, null or number that it writes differently or
 /// rejects, by the rules of `YamlObjectReader` in `actions/runner`. Also true for every other number that
-/// is not whole, such as `1.5`, which GitHub keeps.
+/// is not whole, such as `1.5`, which those rules keep.
 fn github_rewrites(text: &str) -> bool {
     let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
     let number = digits.starts_with(|c: char| c == '.' || c.is_ascii_digit())
         && digits.parse::<f64>().is_ok();
-    // GitHub formats numbers with 15 significant digits and keeps the sign of `-0`.
+    // GitHub formats numbers with 15 significant digits.
     let whole = text.strip_prefix('-').unwrap_or(text);
     let whole =
         (whole.parse::<u64>()).is_ok_and(|n| n < 1_000_000_000_000_000 && n.to_string() == whole);
@@ -202,6 +202,8 @@ fn github_rewrites(text: &str) -> bool {
     match text {
         "True" | "TRUE" | "False" | "FALSE" | "null" | "Null" | "NULL" => true,
         ".nan" | ".NaN" | ".NAN" => true,
+        // Hosted GitHub writes `0`, as a January 1, 2027 run showed.
+        "-0" => true,
         _ if matches!(digits, ".inf" | ".Inf" | ".INF") => true,
         _ if text.starts_with("0x") => based(&text[2..], 16),
         _ if text.starts_with("0o") => based(&text[2..], 8),
@@ -676,11 +678,10 @@ mod tests {
         let raw = flow(
             "",
             "",
-            "      - {shell: sh, env: {A: \"\", B: true, C: -7, D: -0}, run: x}\n      - {shell: sh, run: x}\n",
+            "      - {shell: sh, env: {A: \"\", B: true, C: -7}, run: x}\n      - {shell: sh, run: x}\n",
         );
         let mut plan = try_literal_plan_arm64(raw.as_bytes()).ok().unwrap();
-        let own =
-            [("A", ""), ("B", "true"), ("C", "-7"), ("D", "-0")].map(|(k, v)| (k.into(), v.into()));
+        let own = [("A", ""), ("B", "true"), ("C", "-7")].map(|(k, v)| (k.into(), v.into()));
         assert_eq!(plan.take_env("a"), Some(vec![own.into(), StepEnv::new()]));
         assert!(literal_plan_arm64(raw.as_bytes()).is_none());
     }
@@ -749,7 +750,7 @@ mod tests {
         #[rustfmt::skip]
         let accepted = [
             "{}", "{_a1: 0}", "{A: 0.0.1}", "{A: 1_000}", "{A: 0b11}", "{A: 999999999999999}", "{A: 'null'}",
-            "{A: '3.10'}", "{A: '010'}", "{A: '1e400'}", "{A: 'True'}", "{A: &v b, B: *v}",
+            "{A: '3.10'}", "{A: '010'}", "{A: '-0'}", "{A: '1e400'}", "{A: 'True'}", "{A: &v b, B: *v}",
             // GitHub reads these unquoted texts as strings.
             "{A: TrUe}", "{A: nUlL}", "{A: .Nan}", "{A: 0xdeadbeef-build}", "{A: 0o8}", "{A: 0X1F}", "{A: 0x}",
         ];
@@ -761,7 +762,7 @@ mod tests {
             "~", "[]", "x", "'${{ x }}'", "{A: ~}", "{A: }", "{A: null}", "{A: []}", "{A: {}}",
             // GitHub turns each of these into other text, such as `Infinity` for `1e400`, or an error.
             "{A: 1.50}", "{A: 1.}", "{A: .5}", "{A: 1e400}", "{A: -1E+400}", "{A: .inf}", "{A: -.INF}", "{A: .nan}",
-            "{A: 010}", "{A: -01.5}", "{A: -00}", "{A: +5}", "{A: 1000000000000000}", "{A: 0x1F}", "{A: 0xFFFFFFFF}",
+            "{A: 010}", "{A: -01.5}", "{A: -0}", "{A: -00}", "{A: +5}", "{A: 1000000000000000}", "{A: 0x1F}", "{A: 0xFFFFFFFF}",
             "{A: 0x123456789012345678901234567890123}", "{A: 0o17}", "{A: True}", "{A: FALSE}", "{A: &v 1e400, B: *v}",
             "{A: '${{ x }}'}", "{A: \"a\\0\"}", "{A: b, A: c}", "{A: b, a: c}",
             "{1A: b}", "{A-B: b}", "{'': b}", "{'A=B': c}", "{True: b}", "{GITHUB_SHA: b}", "{RUNNER_OS: b}",

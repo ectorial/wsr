@@ -13,7 +13,7 @@
   `shell: !!map bash`, or with an anchor name defined twice, which could run the wrong step's script. Other
   anchors still work.
 - `wsr run FILE --job ID` now accepts literal `env` on steps, jobs and the workflow; the nearest one wins. Values are strings, `true`,
-  `false` and whole numbers. Quote other numbers and any value that GitHub would change, such as `1.10` or `0x1F`.
+  `false` and whole numbers. Quote other numbers and any value that GitHub would change, such as `-0`, `1.10` or `0x1F`.
   Names and values count towards the 1 MiB script limit, once for each step that gets them.
 - `wsr run FILE --job ID` now runs the job in WSR's guest built from Ubuntu Base 24.04.5, instead of BusyBox,
   in a 1 GiB VM. It is not GitHub's runner image. The next run downloads about 30 MB, reusing a cached
