@@ -1151,7 +1151,13 @@ Why: PID 1 and its pinned digests stay as they are, and `env`, unlike `export`, 
 without changing how that `sh` runs. Rejected: a file PID 1 would parse, which needs a new guest binary. Tradeoffs: one
 more `exec`, `$0` is `/sh.N` for these steps, and Linux refuses a `NAME=value` over
 131,071 bytes, or too many bytes in all, which fails the step before its script starts.
-Names must be shell-style and values free of NUL bytes; the caller checks both. `wsr run` passes no variables yet.
+Names must be shell-style and values free of NUL bytes; the caller checks both.
+
+`wsr run FILE --job ID` uses this for literal step `env` (January 1, 2027). GitHub reads some unquoted values as numbers,
+booleans or null and writes them differently: `1e400` becomes `Infinity`. WSR passes each value as written and refuses a
+file whose `env` uses such a text, following the rules in `actions/runner`'s `YamlObjectReader`. The `libyaml-safer` scan
+below finds the unquoted ones. Tradeoff: it collects texts, not places, so a quoted `"010"` is refused if an unquoted
+`010` appears anywhere in the file. Job and workflow `env` stay refused.
 
 **YAML tags and repeated anchors (December 31, 2026).** `wsr run FILE --job ID` and `--literal-plan` refuse a file with
 any YAML tag or an anchor name defined twice. `serde_yaml` hides both: it read `shell: !!map bash` as `bash`, which GitHub

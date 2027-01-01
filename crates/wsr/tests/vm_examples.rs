@@ -147,6 +147,39 @@ fn only_declared_bash_fails_a_failing_pipeline() {
 
 #[test]
 #[ignore = "boots a real VM"]
+fn each_step_gets_only_its_own_env_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("env.yml");
+    // `HOSTILE` would run commands or end the quoting if any shell read it as code.
+    let workflow = r#"on: workflow_dispatch
+jobs:
+  steps:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - shell: sh
+        env: {FLAG: true, COUNT: 3, HOSTILE: "a'b $HOME `id` $(id) \"q\" \\ \nlast"}
+        run: |
+          echo "$FLAG $COUNT"
+          printf '%s\n' "$HOSTILE"
+      - run: echo "${HOSTILE-unset} $HOME"
+      - shell: bash
+        env: {EMPTY: "", PATH: /nowhere}
+        run: |
+          echo "[${EMPTY-unset}] $PATH"
+          false | true
+"#;
+    std::fs::write(&file, workflow).unwrap();
+    let stdout = "true 3\na'b $HOME `id` $(id) \"q\" \\ \nlast\nunset /home/runner\n[] /nowhere\n";
+    // Pipefail still applies, so the declared Bash step fails.
+    let stderr = "error: wsr run: step 3 exited with code 1\n";
+    assert_eq!(
+        run_file(&file),
+        (Some(1), stdout.to_owned(), stderr.to_owned())
+    );
+}
+
+#[test]
+#[ignore = "boots a real VM"]
 fn quoted_echo_prints_its_word_unchanged() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("quoted.yml");
