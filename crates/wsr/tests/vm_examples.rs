@@ -126,7 +126,7 @@ fn bash_example_runs_both_bash_forms() {
 #[ignore = "boots a real VM"]
 fn env_example_applies_each_level_and_keeps_values() {
     let stdout = "workflow job step []\nother case\n\
-        true 3 -0 999999999999999 1.10 TrUe 0xdeadbeef-build\n\
+        true false 3 -7 -999999999999999 -0 999999999999999 1.10 TrUe 0xdeadbeef-build\n\
         a'b $HOME `id` $(id) \"q\" \\\nlast\n\
         job workflow unset\n";
     assert_eq!(
