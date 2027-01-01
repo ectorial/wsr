@@ -174,6 +174,10 @@ impl<'de> Visitor<'de> for EnvVisitor {
                 // GitHub rejects names that differ only by case.
                 && seen.insert(name.to_ascii_lowercase());
             let value = value.filter(|text| supported && construct(text).is_none());
+            // Inspection charges a number 1, however long its text, so charge the text kept here.
+            let size = name.len() + value.as_ref().map_or(0, String::len);
+            let rest = crate::INPUTS.get().checked_sub(size);
+            crate::INPUTS.set(rest.ok_or_else(|| A::Error::custom("env text repeated"))?);
             env.insert(
                 name,
                 value.ok_or_else(|| A::Error::custom("unsupported env"))?,
@@ -466,6 +470,7 @@ pub fn try_literal_plan_arm64(raw: &[u8]) -> Result<LiteralPlan, Refusal> {
 // Only the two fixed labels above reach `runner`; no caller-supplied label is accepted. `bash` also
 // accepts declared `bash`, steps with no shell and `env`.
 fn decode(raw: &[u8], runner: &'static str, bash: bool) -> Result<LiteralPlan, Refusal> {
+    crate::INPUTS.set(crate::alias_budget(raw));
     let workflow: Workflow = serde_yaml::from_slice(raw).map_err(|_| Refusal::Shape)?;
     let rewritten = plain_yaml(raw).ok_or(Refusal::Shape)?;
     let inherited = workflow.defaults.map(|defaults| defaults.run.shell);
@@ -712,6 +717,20 @@ mod tests {
                     .is_none()
             );
         }
+    }
+
+    #[test]
+    fn env_text_repeated_through_aliases_has_a_limit() {
+        // Inspection charges this text as one short number, but GitHub and the plan keep all of it.
+        let zeros = format!("0b{}", "0".repeat(40 * 1024));
+        let accepted = |aliases: usize| {
+            let job = format!("    env: &e {{A: {zeros}}}\n");
+            let steps = "      - {env: *e, run: x}\n".repeat(aliases);
+            try_literal_plan_arm64(flow("", &job, &steps).as_bytes()).is_ok()
+        };
+        // At most twice the file plus 64 KiB: three copies fit and four do not.
+        assert!(accepted(2));
+        assert!(!accepted(3));
     }
 
     #[test]

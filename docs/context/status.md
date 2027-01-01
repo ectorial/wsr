@@ -617,7 +617,7 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   three. Both were refused before. One Apple silicon Mac; not hosted CI, not yet compared with GitHub.
 - [x] `wsr run FILE --job ID` accepts literal step `env` (January 1, 2027; the D-036 step variables note, CLI slice).
   Unit tests pin accepted and refused names and values, quoted and unquoted. An opt-in `vm_examples` test gives an `sh` and a declared Bash
-  step their own values, one with quotes, `$`, backticks and a newline, and a step between them none. It was refused with
+  step their own values, one with quotes, `$`, backticks and a newline, and a step between them none of these. It was refused with
   the whole-file message before the change. One Apple silicon Mac; not hosted CI, not yet compared with GitHub.
 - [x] `wsr-sandbox::append_ubuntu_job` sets variables per step (December 31, 2026; the D-036 step variables note,
   staging only). A unit test pins the exact lines, entries and byte limit. An opt-in `vm_boot` test gives an `sh` and both
