@@ -86,6 +86,8 @@ struct Detected {
     detail: Option<String>,
     // Whether the parser location is appended to the detail.
     located: bool,
+    // Whether the detail stands in for a serde_yaml or parser error.
+    withheld: bool,
 }
 
 // serde errors cannot carry a typed payload, so a failure detected inside a deserializer records
@@ -101,6 +103,7 @@ fn detect(category: Category, route: Option<String>, detail: Option<String>) {
         route,
         detail,
         located: true,
+        withheld: false,
     }));
 }
 
@@ -115,11 +118,18 @@ fn opaque() {
     }
 }
 
-/// Replace an error raised by serde_yaml with `detail`, unless one is already recorded. The enclosing
-/// mapping level supplies the route, and the error keeps its location.
+/// Report `detail` at the error's route and location instead of serde_yaml's own text, unless a failure
+/// is already recorded. [`decode`] still prefers a syntax error, which quotes no source text.
 pub(crate) fn withhold(detail: &str) {
     if !detected() {
-        detect(Category::Invalid, None, Some(detail.to_owned()));
+        DETECTED.set(Some(Detected {
+            category: Category::Invalid,
+            route: None,
+            label: None,
+            detail: Some(detail.to_owned()),
+            located: true,
+            withheld: true,
+        }));
     }
 }
 
@@ -141,6 +151,7 @@ fn raise_with<E: de::Error>(error: Error, located: bool) -> E {
         label: error.label,
         detail: Some(error.detail),
         located,
+        withheld: false,
     }));
     E::custom(message)
 }
@@ -177,13 +188,29 @@ pub(crate) fn within(prefix: &str) {
 
 pub(crate) fn decode<T: de::DeserializeOwned>(raw: &[u8]) -> Result<T, Error> {
     DETECTED.set(None);
-    serde_yaml::from_slice(raw).map_err(|error| match DETECTED.take() {
+    let error = match serde_yaml::from_slice(raw) {
+        Ok(value) => return Ok(value),
+        Err(error) => error,
+    };
+    let detected = DETECTED.take();
+    if matches!(detected, Some(Detected { withheld: true, .. })) {
+        // Skipping the whole source decodes no value, so only a syntax error can fail it.
+        if let Err(syntax) = serde_yaml::from_slice::<de::IgnoredAny>(raw) {
+            return Err(Error {
+                route: None,
+                label: None,
+                ..Error::invalid("", syntax)
+            });
+        }
+    }
+    Err(match detected {
         Some(Detected {
             category,
             route,
             label,
             detail: Some(detail),
             located,
+            ..
         }) => Error {
             category,
             route,
@@ -377,6 +404,7 @@ impl<V, T: Level> KeyVisitor<'_, V, T> {
             label: Some(key.to_owned()),
             detail: Some(detail.clone()),
             located: true,
+            withheld: false,
         }));
         Err(E::custom(detail))
     }
@@ -399,6 +427,7 @@ impl<V, T: Level> KeyVisitor<'_, V, T> {
                 label: None,
                 detail: Some(detail),
                 located: true,
+                withheld: false,
             }));
         }
         result

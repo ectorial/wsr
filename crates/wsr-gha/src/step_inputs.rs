@@ -3,8 +3,11 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-use serde::de::value::{EnumAccessDeserializer, SeqAccessDeserializer};
-use serde::de::{Deserializer, EnumAccess, Error as _, MapAccess, SeqAccess, Visitor};
+use serde::de::value::SeqAccessDeserializer;
+use serde::de::{
+    DeserializeSeed, Deserializer, EnumAccess, Error as _, IgnoredAny, MapAccess, SeqAccess,
+    VariantAccess, Visitor,
+};
 use serde_yaml::{Mapping, Value};
 use wsr_types::inspection::{SourceText, StepValue};
 
@@ -24,6 +27,14 @@ pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Valu
 
 /// Reads any value as [`Value`] does, but names the mapping entry that fails.
 struct Inputs;
+
+impl<'de> DeserializeSeed<'de> for Inputs {
+    type Value = Value;
+
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+        d.deserialize_any(self)
+    }
+}
 
 impl<'de> Visitor<'de> for Inputs {
     type Value = Value;
@@ -61,7 +72,10 @@ impl<'de> Visitor<'de> for Inputs {
     }
 
     fn visit_enum<A: EnumAccess<'de>>(self, tagged: A) -> Result<Value, A::Error> {
-        Value::deserialize(EnumAccessDeserializer::new(tagged))
+        let (_, contents) = tagged.variant::<IgnoredAny>()?;
+        contents.newtype_variant_seed(self)?;
+        // No tagged value is accepted, so [`decode`] rejects this null in its place.
+        Ok(Value::Null)
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
