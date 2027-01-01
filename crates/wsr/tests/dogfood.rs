@@ -103,6 +103,41 @@ Job: steps
     Shell: bash (not selected)
 ";
 
+const VM_ENV: &str = "Workflow: Example VM env
+Inspection only; execution compatibility is not assessed.
+Trigger: workflow_dispatch (not evaluated)
+Permissions: {} (requested; not granted)
+Env (not bound):
+  EMPTIED: \"workflow\"
+  JOB_WINS: \"workflow\"
+  LEVEL: \"workflow\"
+  STEP_WINS: \"workflow\"
+Job: steps
+  Runner: ubuntu-24.04-arm
+  Timeout minutes: 5 (not applied)
+  Env (not bound):
+    JOB_WINS: \"job\"
+    STEP_WINS: \"job\"
+    level: \"other case\"
+  Step 1: run (The nearest level wins)
+    Shell: sh (not selected)
+    Env (not bound):
+      EMPTIED: \"\"
+      STEP_WINS: \"step\"
+  Step 2: run (Values arrive as written)
+    Shell: bash (not selected)
+    Env (not bound):
+      COUNT: 3
+      HEX_TEXT: \"0xdeadbeef-build\"
+      LARGE: 999999999999999
+      MINUS_ZERO: 0
+      MIXED: \"TrUe\"
+      QUOTED: \"1.10\"
+      TEXT: \"a'b $HOME `id` $(id) \\\"q\\\" \\\\\\nlast\"
+      YES: true
+  Step 3: run (Another step\\'s values are gone)
+";
+
 const VM_FAIL: &str = "Workflow: Example VM fail
 Inspection only; execution compatibility is not assessed.
 Trigger: workflow_dispatch (not evaluated)
@@ -120,7 +155,7 @@ Job: steps
 
 // Golden table: (file, workflow name, run-name prefix, job report). An empty prefix means no
 // `mode` input or run name; the last field is then the whole report.
-const CASES: [(&str, &str, &str, &str); 8] = [
+const CASES: [(&str, &str, &str, &str); 9] = [
     (
         "example-python.yml",
         "Example Python reference",
@@ -134,6 +169,7 @@ const CASES: [(&str, &str, &str, &str); 8] = [
         SHELL,
     ),
     ("example-vm-bash.yml", "Example VM bash", "", VM_BASH),
+    ("example-vm-env.yml", "Example VM env", "", VM_ENV),
     ("example-vm-fail.yml", "Example VM fail", "", VM_FAIL),
     (
         "example-vm-missing.yml",

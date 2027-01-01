@@ -1,0 +1,42 @@
+name: "Example VM env"
+on:
+  workflow_dispatch:
+permissions: {}
+env:
+  LEVEL: workflow
+  JOB_WINS: workflow
+  STEP_WINS: workflow
+  EMPTIED: workflow
+jobs:
+  steps:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    env:
+      JOB_WINS: job
+      STEP_WINS: job
+      level: other case
+    steps:
+      - name: "The nearest level wins"
+        shell: sh
+        env:
+          STEP_WINS: step
+          EMPTIED: ""
+        run: |
+          echo "$LEVEL $JOB_WINS $STEP_WINS [${EMPTIED-unset}]"
+          echo "$level"
+      - name: "Values arrive as written"
+        shell: bash
+        env:
+          YES: true
+          COUNT: 3
+          MINUS_ZERO: -0
+          LARGE: 999999999999999
+          QUOTED: "1.10"
+          MIXED: TrUe
+          HEX_TEXT: 0xdeadbeef-build
+          TEXT: "a'b $HOME `id` $(id) \"q\" \\\nlast"
+        run: |
+          echo "$YES $COUNT $MINUS_ZERO $LARGE $QUOTED $MIXED $HEX_TEXT"
+          printf '%s\n' "$TEXT"
+      - name: "Another step's values are gone"
+        run: echo "$STEP_WINS $EMPTIED ${COUNT-unset}"
