@@ -119,7 +119,7 @@ fn opaque() {
 }
 
 /// Report `detail` at the error's route and location instead of serde_yaml's own text, unless a failure
-/// is already recorded. [`decode`] still prefers a syntax error, which quotes no source text.
+/// is already recorded. [`decode`] still prefers a syntax error, which quotes no source.
 pub(crate) fn withhold(detail: &str) {
     if !detected() {
         DETECTED.set(Some(Detected {
@@ -194,7 +194,7 @@ pub(crate) fn decode<T: de::DeserializeOwned>(raw: &[u8]) -> Result<T, Error> {
     };
     let detected = DETECTED.take();
     if matches!(detected, Some(Detected { withheld: true, .. })) {
-        // Skipping the whole source decodes no value, so only a syntax error can fail it.
+        // Skipping the whole source decodes no value, so only bad syntax or a second document fails it.
         if let Err(syntax) = serde_yaml::from_slice::<de::IgnoredAny>(raw) {
             return Err(Error {
                 route: None,
