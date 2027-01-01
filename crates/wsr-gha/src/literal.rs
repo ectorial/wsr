@@ -895,7 +895,11 @@ mod tests {
             sh(&["echo a"]).replace("shell", "?!!str shell"),
             sh(&["echo a", "echo b"]).replace("shell", "?&s shell"),
             // Without the added spaces, libyaml-safer panics at this tag.
-            sh(&["echo a"]).replace("shell: sh", "shell: !!str sh, name: !"),
+            flow(
+                "",
+                "    needs: [!x,]\n",
+                "      - {shell: sh, run: echo a}\n",
+            ),
         ];
         // serde_yaml ends a comment at these, so it sees the tagged step.
         for end in ['\u{85}', '\u{2028}', '\u{2029}'] {

@@ -1156,7 +1156,7 @@ Names must be shell-style and values free of NUL bytes; the caller checks both. 
 **YAML tags and repeated anchors (December 31, 2026).** `wsr run FILE --job ID` and `--literal-plan` refuse a file with
 any YAML tag or an anchor name defined twice. `serde_yaml` hides both: it read `shell: !!map bash` as `bash`, which GitHub
 rejects, and after one name is redefined, a new anchor can take over its aliases, so a step could run another step's
-script. `wsr-gha` finds them with `libyaml-safer`, a safe-Rust port of the libyaml code that `serde_yaml` uses, so both
+script. `wsr-gha` finds them with `libyaml-safer`, a Rust port of the libyaml code that `serde_yaml` uses, so both
 split a file the same way. It also reports quoting, which literal `env` needs next. `wsr inspect` is unchanged.
 
 Version 0.3.0 panics on a comma right after a tag and on a block scalar that ends the file without a newline, so WSR adds
@@ -1164,10 +1164,11 @@ a space before each comma and a final newline to the copy it checks. A panic wou
 random input that `serde_yaml` parsed, the check missed no tag or repeated anchor that libyaml saw and never panicked; that
 is evidence, not proof. It says nothing about other differences between libyaml and GitHub's parser.
 
-Rejected: calling `unsafe-libyaml` directly, because it needs `unsafe` code on untrusted input; `saphyr-parser` and
+Rejected: calling `unsafe-libyaml` directly, because WSR's own code would need `unsafe`; `saphyr-parser` and
 `yaml-rust2`, which split some files differently from `serde_yaml`, so a tag could hide; and replacing `serde_yaml` now, which
-would change every inspection error. Tradeoffs: a new crate, a second parse, and refusing rare plain values that start
-with `-,`, `?,` or `:,`.
+would change every inspection error. Tradeoffs: a new crate, a second parse, and, because of the
+added spaces, refusing rare plain values that start with `-,`, `?,` or `:,` and block scripts whose first line starts
+with a comma.
 
 ### D-037 — Product minimum Rust 1.87
 
