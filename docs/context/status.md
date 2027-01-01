@@ -614,13 +614,15 @@ re-run with exit 29 on December 27. Nothing broader is claimed.
   hosted CI, not CLI support (`wsr run` still passes only `sh`), not a GitHub comparison; no milestone or gate is closed.
 - [x] `wsr run FILE --job ID` merges literal workflow, job and step `env`, nearest first (January 1, 2027; same D-036 note).
   A unit test pins the merge, name case and job scope, and the refused values at each level. The opt-in VM example below now sets all
-  three. Both were refused before. One Apple silicon Mac; not hosted CI, not yet compared with GitHub.
+  three. Both were refused before. One Apple silicon Mac; not hosted CI. The example
+  [matched GitHub](../../tests/reference-runs.md#github-and-wsr-run-comparison-literal-env--january-1-2027).
 - [x] `wsr run FILE --job ID` accepts literal step `env` (January 1, 2027; the D-036 step variables note, CLI slice).
   Unit tests pin accepted and refused names and values, quoted and unquoted. An opt-in `vm_examples` test gives an `sh` and a declared Bash
   step their own values, one with quotes, `$`, backticks and a newline, and a step between them none of these. It was refused with
   the whole-file message before the change. One Apple silicon Mac; not hosted CI. A first
   [GitHub run](https://github.com/ectorial/wsr/actions/runs/53198846660) of `example-vm-env.yml` differed only in unquoted `-0`, which GitHub
-  changed to `0`. WSR passed `-0` and now refuses it (unit test red, then green). The example now quotes it; that version is not yet compared.
+  changed to `0`. WSR passed `-0` and now refuses it (unit test red, then green). The example now quotes it, and that version
+  [matched](../../tests/reference-runs.md#github-and-wsr-run-comparison-literal-env--january-1-2027).
 - [x] `wsr-sandbox::append_ubuntu_job` sets variables per step (December 31, 2026; the D-036 step variables note,
   staging only). A unit test pins the exact lines, entries and byte limit. An opt-in `vm_boot` test gives an `sh` and both
   Bash steps a value with quotes, `$`, backticks, a backslash and a newline, an empty value and an unusable

@@ -363,14 +363,17 @@ fn shipped_vm_examples_pass_wsr_run_validation() {
 
 // The decoded scripts of job `steps`, complete and in step order, as `wsr run` would receive them.
 fn steps_scripts(name: &str) -> Vec<String> {
-    let raw = fs::read(example(name)).unwrap();
-    wsr_gha::try_literal_plan_arm64(&raw)
-        .unwrap_or_else(|_| panic!("{name} is not a literal plan"))
+    steps_plan(name)
         .take_scripts("steps")
         .unwrap_or_else(|| panic!("{name} has no job `steps`"))
 }
 
-// D-036's table scripts and the Bash example, as compared with GitHub in tests/reference-runs.md (December 30, 2026).
+fn steps_plan(name: &str) -> wsr_gha::LiteralPlan {
+    let raw = fs::read(example(name)).unwrap();
+    wsr_gha::try_literal_plan_arm64(&raw).unwrap_or_else(|_| panic!("{name} is not a literal plan"))
+}
+
+// D-036's table scripts and the Bash and env examples, as compared with GitHub in tests/reference-runs.md.
 // Changing any of these needs a new reference run, recorded there, before this test is updated.
 #[test]
 fn compared_scripts_match_the_recorded_github_reference_runs() {
@@ -394,4 +397,44 @@ fn compared_scripts_match_the_recorded_github_reference_runs() {
             format!("[[ abc == a* ]] && echo \"double brackets\"\n{pipefail}"),
         ]
     );
+}
+
+// As above, for the env example's scripts and the values each step gets after merging all three levels.
+#[test]
+fn compared_env_matches_the_recorded_github_reference_run() {
+    assert_eq!(
+        steps_scripts("example-vm-env.yml"),
+        [
+            "echo \"$LEVEL $JOB_WINS $STEP_WINS [${EMPTIED-unset}]\"\necho \"$level\"\n",
+            "echo \"$YES $COUNT $MINUS_ZERO $LARGE $QUOTED $MIXED $HEX_TEXT\"\nprintf '%s\\n' \"$TEXT\"\n",
+            "echo \"$STEP_WINS $EMPTIED ${COUNT-unset}\"",
+        ]
+    );
+    let inherited = [
+        ("LEVEL", "workflow"),
+        ("JOB_WINS", "job"),
+        ("STEP_WINS", "job"),
+        ("EMPTIED", "workflow"),
+        ("level", "other case"),
+    ];
+    let own: [&[(&str, &str)]; 3] = [
+        &[("STEP_WINS", "step"), ("EMPTIED", "")],
+        &[
+            ("YES", "true"),
+            ("COUNT", "3"),
+            ("MINUS_ZERO", "-0"),
+            ("LARGE", "999999999999999"),
+            ("QUOTED", "1.10"),
+            ("MIXED", "TrUe"),
+            ("HEX_TEXT", "0xdeadbeef-build"),
+            ("TEXT", "a'b $HOME `id` $(id) \"q\" \\\nlast"),
+        ],
+        &[],
+    ];
+    let expected = own.map(|own| {
+        let pairs = inherited.iter().chain(own);
+        pairs.map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    });
+    let env = steps_plan("example-vm-env.yml").take_env("steps");
+    assert_eq!(env, Some(Vec::from(expected)));
 }

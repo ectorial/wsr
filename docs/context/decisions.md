@@ -1156,7 +1156,8 @@ Names must be shell-style and values free of NUL bytes; the caller checks both.
 `wsr run FILE --job ID` uses this for literal step `env` (January 1, 2027). GitHub reads some unquoted values as numbers,
 booleans or null and writes them differently: `1e400` becomes `Infinity`. WSR passes each value as written and refuses a
 file whose `env` uses such a text, following the rules in `actions/runner`'s `YamlObjectReader`. Those rules suggested that GitHub keeps `-0`, but a
-[hosted run](https://github.com/ectorial/wsr/actions/runs/53198846660) printed `0`, so unquoted `-0` is refused too. To stay simple, it accepts
+[hosted run](https://github.com/ectorial/wsr/actions/runs/53198846660) printed `0`, so unquoted `-0` is refused too. With `-0` quoted, the
+[`env` example matched](../../tests/reference-runs.md#github-and-wsr-run-comparison-literal-env--january-1-2027). To stay simple, it accepts
 only whole numbers of up to 15 digits, so it also refuses unquoted `1.5` and `1E+15`, which those rules keep. The
 `libyaml-safer` scan below finds the unquoted ones. Tradeoff: it collects texts, not places, so a quoted `"010"` is refused if an unquoted
 `010` appears anywhere in the file. Job and workflow `env` work too (same day): the step's value for a name wins, then the
