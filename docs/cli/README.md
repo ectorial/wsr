@@ -201,16 +201,16 @@ without `pipefail`. Any other shell (`pwsh`, `python`, a custom template, `BASH`
 the file refuses the whole file, even where a nearer `sh` or `bash` overrides it, and `defaults` stay exactly
 `{run: {shell: sh}}` or `{run: {shell: bash}}`. Bash's own messages and `$0` name `/bash.N`, not GitHub's temporary
 path. A step may set literal `env`, which only that step sees and which can replace `PATH` or `HOME`; an `sh` step with
-variables has `$0` `/sh.N`. Names use ASCII letters, digits and `_` (quote `true`, `false` and `null`), do not start with a digit, `GITHUB_` or
+variables has `$0` `/sh.N`. Names use ASCII letters, digits and `_` (quote a boolean or null, such as `true` or `Null`), do not start with a digit, `GITHUB_` or
 `RUNNER_`, and must differ by more than case. Values are strings, `true`, `false` or whole numbers of up to 15 digits. Quote any
-other number, such as `1.5`, and any value that GitHub would change, such as `010`, `0x1F` or `True`. WSR also refuses the quoted form if the
+other number, such as `1.5`, and any value that GitHub would change, such as `010`, `0x1F` or `True`. WSR also refuses the quoted form of these if the
 file has the same text unquoted elsewhere. Null values, `${{` and NUL bytes are always refused. An unsupported `env` anywhere in the file, and any job or
 workflow `env`, refuses the whole file. Linux cannot start a step with a `NAME=value` over 131,071 bytes. One two-step example [matched GitHub](../../tests/reference-runs.md). The guest has only
 Ubuntu Base's commands and no checkout, network, `sudo` or GitHub variables. A missing command normally returns 127,
 but the step can still succeed, for example in a pipeline. Programs that a step creates or copies may run in later steps, as UID 1001 in the guest.
 A YAML tag such as `!!str` anywhere in the file also refuses it, as does defining the same anchor name twice; WSR could
 read either differently from GitHub. Other anchors and aliases work. `--dry-run --literal-plan` has the same tag and anchor rules, but still refuses step `env`.
-A refusal for `${{`, a NUL byte or a GitHub variable (below) names the job and the 1-based step. A refusal of a
+A refusal for a `run` script with `${{`, a NUL byte or a GitHub variable (below) names the job and the 1-based step. A refusal of a
 `run` value that is a string never prints that string. Errors about anything else, such as a `run` value that is not a string,
 an unknown shell or a bad step `id`, can print what the file holds there, even if it repeats a script.
 A run script with `${{` or a NUL byte anywhere in the file, even in an unselected job, is refused the same way, naming
