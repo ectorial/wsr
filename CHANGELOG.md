@@ -12,6 +12,9 @@
 - `wsr run FILE --job ID` and `wsr run --dry-run --literal-plan` now refuse a file with a YAML tag, such as
   `shell: !!map bash`, or with an anchor name defined twice, which could run the wrong step's script. Other
   anchors still work.
+- `wsr run FILE --job ID` now accepts literal step `env`, which only that step sees. Values are strings, `true`,
+  `false` and whole numbers. Quote other numbers and any value that GitHub would change, such as `1.10` or `0x1F`.
+  Job and workflow `env` are still refused. Names and values count towards the 1 MiB script limit.
 - `wsr run FILE --job ID` now runs the job in WSR's guest built from Ubuntu Base 24.04.5, instead of BusyBox,
   in a 1 GiB VM. It is not GitHub's runner image. The next run downloads about 30 MB, reusing a cached
   kernel, and caches a 101 MB image; later runs work offline.

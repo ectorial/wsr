@@ -764,7 +764,7 @@ fn guest_refusals_name_the_job_and_step_and_touch_no_cache() {
     let pwsh = "      - shell: pwsh\n        run: echo ok\n";
     refuse(
         workflow(&(step("echo ok") + pwsh + &tail), ""),
-        "whose shell is sh or bash by step or exact workflow or job defaults.run.shell, or, when none is declared, Bash without pipefail, optional needs",
+        "whose shell is sh or bash by step or exact workflow or job defaults.run.shell, or, when none is declared, Bash without pipefail, optional literal step env (strings, true, false and plain whole numbers, no GITHUB_ or RUNNER_ names), optional needs",
         "pwsh",
     );
     // Inspection accepts this tag, which GitHub rejects; only the literal decoder's own scan sees it.
@@ -791,9 +791,9 @@ fn guest_refuses_decoded_scripts_over_one_mebibyte_and_admits_the_exact_limit() 
     // Plain one-line scalars: the decoded script is exactly the text after `run: `. The last step is
     // always refused by the variable scan, so a lost size check stops there and never reaches the guest.
     let last = "echo $CI";
-    let run = |total: usize| {
+    let run_with = |env: &str, total: usize| {
         let yaml = format!(
-            "on: push\ndefaults: {{run: {{shell: sh}}}}\njobs:\n  a:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: echo {}\n      - run: {last}\n",
+            "on: push\ndefaults: {{run: {{shell: sh}}}}\njobs:\n  a:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - {env}run: echo {}\n      - run: {last}\n",
             "a".repeat(total - last.len() - "echo ".len())
         );
         fs::write(&file, yaml).unwrap();
@@ -804,12 +804,19 @@ fn guest_refuses_decoded_scripts_over_one_mebibyte_and_admits_the_exact_limit() 
         assert!(!dir.path().join("Library").exists(), "{output:?}");
         String::from_utf8_lossy(&output.stderr).into_owned()
     };
+    let run = |total: usize| run_with("", total);
     let limit = wsr_sandbox::MAX_JOB_SCRIPT_BYTES;
+    // The three bytes of `A` and `BC` count too.
+    let env = "env: {A: BC}\n        ";
+    let stderr = run_with(env, limit - 2);
+    let total = format!("env total {} bytes", limit + 1);
+    assert!(stderr.contains(&total), "{stderr}");
+    assert!(run_with(env, limit - 3).contains("names CI"));
     // The size message, not the scan's, proves the size check runs first.
     let stderr = run(limit + 1);
     assert!(
         stderr.contains(&format!(
-            "wsr run: job 'a' decoded scripts total {} bytes; at most {limit} bytes are allowed",
+            "wsr run: job 'a' decoded scripts and env total {} bytes; at most {limit} bytes are allowed",
             limit + 1
         )),
         "{stderr}"

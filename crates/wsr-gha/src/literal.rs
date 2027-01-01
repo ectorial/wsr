@@ -5,7 +5,7 @@ use std::fmt;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use libyaml_safer::{Encoding, EventData, Parser};
+use libyaml_safer::{Encoding, EventData, Parser, ScalarStyle};
 use serde::Deserialize;
 use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
@@ -13,7 +13,7 @@ use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 /// validated and dropped. All jobs use `ubuntu-24.04` or all use `ubuntu-24.04-arm`, depending on
 /// the decoder entry point. Each of the one or more jobs has one or more literal
 /// run steps whose shell is `sh` by step or exact workflow or job `defaults: {run: {shell: sh}}`
-/// ([`try_literal_plan_arm64`] also accepts `bash` in each place, or no shell),
+/// ([`try_literal_plan_arm64`] also accepts `bash` in each place, or no shell, and literal step `env`),
 /// optional `needs`, optional positive integer `timeout-minutes`, optional literal display
 /// `name`s and optional empty workflow and job `permissions: {}`, which are validated and dropped
 /// without granting or enforcing anything.
@@ -23,8 +23,12 @@ use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 pub struct LiteralPlan {
     jobs: BTreeMap<String, Vec<String>>,
     shells: BTreeMap<String, Vec<RunShell>>,
+    env: BTreeMap<String, Vec<StepEnv>>,
     timeouts: BTreeMap<String, Duration>,
 }
+
+/// A step's literal `env` names and values; empty without one.
+pub type StepEnv = BTreeMap<String, String>;
 
 impl LiteralPlan {
     /// The shell of every step in an sh-only plan; [`try_literal_plan_arm64`] needs [`Self::shells`].
@@ -45,6 +49,11 @@ impl LiteralPlan {
     /// Each of a job's step shells in step order; None for an unknown job.
     pub fn shells(&self, job: &str) -> Option<Vec<RunShell>> {
         self.shells.get(job).cloned()
+    }
+
+    /// Move each of a job's step `env`s out in step order, at most once.
+    pub fn take_env(&mut self, job: &str) -> Option<Vec<StepEnv>> {
+        self.env.remove(job)
     }
 
     /// Each of a job's decoded script lengths in bytes, in step order; None for an unknown job.
@@ -118,7 +127,71 @@ struct Step {
     _name: Option<Name>,
     #[serde(default, deserialize_with = "present")]
     shell: Option<Shell>,
+    #[serde(default, deserialize_with = "present")]
+    env: Option<Env>,
     run: String,
+}
+
+/// A step's `env` whose names the guest can set and whose values are literal scalars, as written.
+struct Env(StepEnv);
+
+impl<'de> Deserialize<'de> for Env {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(EnvVisitor)
+    }
+}
+
+struct EnvVisitor;
+
+impl<'de> Visitor<'de> for EnvVisitor {
+    type Value = Env;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a mapping of literal variables")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut entries: A) -> Result<Env, A::Error> {
+        let (mut env, mut seen) = (StepEnv::new(), BTreeSet::new());
+        // An `Option` tells an unquoted null from text.
+        while let Some((name, value)) = entries.next_entry::<String, Option<String>>()? {
+            // GitHub keeps its own `GITHUB_*` and `RUNNER_*` values, and the guest has none.
+            let supported = !name.is_empty()
+                && !name.starts_with(|c: char| c.is_ascii_digit())
+                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                && !name.starts_with("GITHUB_")
+                && !name.starts_with("RUNNER_")
+                // GitHub rejects names that differ only by case.
+                && seen.insert(name.to_ascii_lowercase());
+            let value = value.filter(|text| supported && construct(text).is_none());
+            env.insert(
+                name,
+                value.ok_or_else(|| A::Error::custom("unsupported env"))?,
+            );
+        }
+        Ok(Env(env))
+    }
+}
+
+/// Whether GitHub reads this unquoted text as a boolean, null or number that it writes differently or
+/// rejects, by the rules of `YamlObjectReader` in `actions/runner`. Also true for every other number that
+/// is not whole, such as `1.5`, which GitHub keeps.
+fn github_rewrites(text: &str) -> bool {
+    let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+    let number = digits.starts_with(|c: char| c == '.' || c.is_ascii_digit())
+        && digits.parse::<f64>().is_ok();
+    // GitHub formats numbers with 15 significant digits and keeps the sign of `-0`.
+    let whole = text.strip_prefix('-').unwrap_or(text);
+    let whole =
+        (whole.parse::<u64>()).is_ok_and(|n| n < 1_000_000_000_000_000 && n.to_string() == whole);
+    let based = |digits: &str, base| !digits.is_empty() && digits.chars().all(|c| c.is_digit(base));
+    match text {
+        "True" | "TRUE" | "False" | "FALSE" | "null" | "Null" | "NULL" => true,
+        ".nan" | ".NaN" | ".NAN" => true,
+        _ if matches!(digits, ".inf" | ".Inf" | ".INF") => true,
+        _ if text.starts_with("0x") => based(&text[2..], 16),
+        _ if text.starts_with("0o") => based(&text[2..], 8),
+        _ => number && !whole,
+    }
 }
 
 fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
@@ -373,26 +446,41 @@ pub fn literal_plan_arm64(raw: &[u8]) -> Option<LiteralPlan> {
     decode(raw, "ubuntu-24.04-arm", false).ok()
 }
 
-/// [`literal_plan_arm64`] that also accepts `bash` and steps with no shell (see [`RunShell`]), and
-/// reports which step stopped an otherwise supported file.
+/// [`literal_plan_arm64`] that also accepts `bash`, steps with no shell (see [`RunShell`]) and
+/// literal step `env`, and reports which step stopped an otherwise supported file.
 pub fn try_literal_plan_arm64(raw: &[u8]) -> Result<LiteralPlan, Refusal> {
     decode(raw, "ubuntu-24.04-arm", true)
 }
 
 // Only the two fixed labels above reach `runner`; no caller-supplied label is accepted. `bash` also
-// accepts declared `bash` and steps with no shell.
+// accepts declared `bash`, steps with no shell and `env`.
 fn decode(raw: &[u8], runner: &'static str, bash: bool) -> Result<LiteralPlan, Refusal> {
     let workflow: Workflow = serde_yaml::from_slice(raw).map_err(|_| Refusal::Shape)?;
-    if !plain_yaml(raw) {
-        return Err(Refusal::Shape);
-    }
+    let rewritten = plain_yaml(raw).ok_or(Refusal::Shape)?;
     let inherited = workflow.defaults.map(|defaults| defaults.run.shell);
     let timeouts = (workflow.jobs.iter())
         .filter_map(|(id, job)| Some((id.clone(), job.timeout?)))
         .map(|(id, minutes)| (id, Duration::from_secs(u64::from(minutes.get()) * 60)))
         .collect();
     let (mut jobs, mut shells, mut first) = (BTreeMap::new(), BTreeMap::new(), None);
-    for (id, job) in workflow.jobs {
+    let mut envs = BTreeMap::new();
+    for (id, mut job) in workflow.jobs {
+        let own: Vec<_> = job.steps.iter_mut().map(|step| step.env.take()).collect();
+        if !bash && own.iter().any(Option::is_some) {
+            return Err(Refusal::Shape);
+        }
+        let own: Vec<_> = (own
+            .into_iter()
+            .map(|env| env.map_or_else(StepEnv::new, |env| env.0)))
+        .collect();
+        if own
+            .iter()
+            .flatten()
+            .any(|(k, v)| rewritten.contains(k) || rewritten.contains(v))
+        {
+            return Err(Refusal::Shape);
+        }
+        envs.insert(id.clone(), own);
         match scripts(&id, job, inherited, runner, bash) {
             Ok(steps) => {
                 let (resolved, scripts) = steps.into_iter().unzip();
@@ -410,30 +498,38 @@ fn decode(raw: &[u8], runner: &'static str, bash: bool) -> Result<LiteralPlan, R
         None => Ok(LiteralPlan {
             jobs,
             shells,
+            env: envs,
             timeouts,
         }),
     }
 }
 
-/// Whether `raw` has no YAML tag and no anchor name defined twice. `serde_yaml` hides both: it ignores
-/// tags that GitHub rejects, such as `!!map bash`, and can resolve a repeated anchor to the wrong value.
-fn plain_yaml(raw: &[u8]) -> bool {
-    let Ok(text) = std::str::from_utf8(raw) else {
-        return false;
-    };
+/// The unquoted scalars of `raw` that GitHub rewrites, or None if it has a YAML tag or an anchor name
+/// defined twice. `serde_yaml` hides all three: it ignores tags that GitHub rejects, such as `!!map bash`,
+/// can resolve a repeated anchor to the wrong value, and does not say what was quoted.
+fn plain_yaml(raw: &[u8]) -> Option<BTreeSet<String>> {
+    let text = std::str::from_utf8(raw).ok()?;
     // libyaml-safer 0.3.0 panics on a comma right after a tag, and on a block scalar that ends the
     // file without a newline. Neither addition can hide a tag or an anchor.
     let text = text.replace(',', " ,") + "\n";
     let mut parser = Parser::new();
     parser.set_encoding(Encoding::Utf8);
     parser.set_input(text.as_bytes());
-    let (mut names, mut depth) = (BTreeSet::new(), 0);
+    let (mut names, mut rewritten, mut depth) = (BTreeSet::new(), BTreeSet::new(), 0);
     for event in parser {
-        let Ok(event) = event else {
-            return false;
-        };
-        let (anchor, tag) = match event.data {
-            EventData::Scalar { anchor, tag, .. } => (anchor, tag),
+        let (anchor, tag) = match event.ok()?.data {
+            EventData::Scalar {
+                anchor,
+                tag,
+                value,
+                style,
+                ..
+            } => {
+                if style == ScalarStyle::Plain && github_rewrites(&value) {
+                    rewritten.insert(value);
+                }
+                (anchor, tag)
+            }
             EventData::SequenceStart { anchor, tag, .. }
             | EventData::MappingStart { anchor, tag, .. } => {
                 depth += 1;
@@ -447,10 +543,10 @@ fn plain_yaml(raw: &[u8]) -> bool {
         };
         // No accepted shape is nearly this deep, and libyaml-safer is slow on very deep nesting.
         if depth > 128 || tag.is_some() || anchor.is_some_and(|name| !names.insert(name)) {
-            return false;
+            return None;
         }
     }
-    true
+    Some(rewritten)
 }
 
 fn scripts(
@@ -555,6 +651,51 @@ mod tests {
         ] {
             let mixed = arm.clone() + &job.replace("RUNNER", runner);
             assert!(literal_plan_arm64(mixed.as_bytes()).is_none(), "{runner}");
+        }
+    }
+
+    #[test]
+    fn only_the_run_entry_accepts_step_env_and_keeps_each_steps_own() {
+        let raw = flow(
+            "",
+            "",
+            "      - {shell: sh, env: {A: \"\", B: true, C: -7, D: -0}, run: x}\n      - {shell: sh, run: x}\n",
+        );
+        let mut plan = try_literal_plan_arm64(raw.as_bytes()).ok().unwrap();
+        let own =
+            [("A", ""), ("B", "true"), ("C", "-7"), ("D", "-0")].map(|(k, v)| (k.into(), v.into()));
+        assert_eq!(plan.take_env("a"), Some(vec![own.into(), StepEnv::new()]));
+        assert!(literal_plan_arm64(raw.as_bytes()).is_none());
+    }
+
+    #[test]
+    fn env_refuses_what_github_would_change_or_the_guest_cannot_give() {
+        let refusal = |env: &str| {
+            let raw = flow("", "", &format!("      - {{env: {env}, run: x}}\n"));
+            try_literal_plan_arm64(raw.as_bytes()).err()
+        };
+        #[rustfmt::skip]
+        let accepted = [
+            "{}", "{_a1: 0}", "{A: 0.0.1}", "{A: 1_000}", "{A: 0b11}", "{A: 999999999999999}", "{A: 'null'}",
+            "{A: '3.10'}", "{A: '010'}", "{A: '1e400'}", "{A: 'True'}", "{A: &v b, B: *v}",
+            // GitHub reads these unquoted texts as strings.
+            "{A: TrUe}", "{A: nUlL}", "{A: .Nan}", "{A: 0xdeadbeef-build}", "{A: 0o8}", "{A: 0X1F}", "{A: 0x}",
+        ];
+        for env in accepted {
+            assert_eq!(refusal(env), None, "{env}");
+        }
+        #[rustfmt::skip]
+        let refused = [
+            "~", "[]", "x", "'${{ x }}'", "{A: ~}", "{A: }", "{A: null}", "{A: []}", "{A: {}}",
+            // GitHub turns each of these into other text, such as `Infinity` for `1e400`, or an error.
+            "{A: 1.50}", "{A: 1.}", "{A: .5}", "{A: 1e400}", "{A: -1E+400}", "{A: .inf}", "{A: -.INF}", "{A: .nan}",
+            "{A: 010}", "{A: -01.5}", "{A: -00}", "{A: +5}", "{A: 1000000000000000}", "{A: 0x1F}", "{A: 0xFFFFFFFF}",
+            "{A: 0x123456789012345678901234567890123}", "{A: 0o17}", "{A: True}", "{A: FALSE}", "{A: &v 1e400, B: *v}",
+            "{A: '${{ x }}'}", "{A: \"a\\0\"}", "{A: b, A: c}", "{A: b, a: c}",
+            "{1A: b}", "{A-B: b}", "{'': b}", "{'A=B': c}", "{True: b}", "{GITHUB_SHA: b}", "{RUNNER_OS: b}",
+        ];
+        for env in refused {
+            assert_eq!(refusal(env), Some(Refusal::Shape), "{env}");
         }
     }
 
