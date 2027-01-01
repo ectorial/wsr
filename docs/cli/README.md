@@ -201,7 +201,7 @@ without `pipefail`. Any other shell (`pwsh`, `python`, a custom template, `BASH`
 the file refuses the whole file, even where a nearer `sh` or `bash` overrides it, and `defaults` stay exactly
 `{run: {shell: sh}}` or `{run: {shell: bash}}`. Bash's own messages and `$0` name `/bash.N`, not GitHub's temporary
 path. A step may set literal `env`, which only that step sees and which can replace `PATH` or `HOME`; an `sh` step with
-`env` has `$0` `/sh.N`. Names use ASCII letters, digits and `_`, do not start with a digit, `GITHUB_` or
+variables has `$0` `/sh.N`. Names use ASCII letters, digits and `_` (quote `true`, `false` and `null`), do not start with a digit, `GITHUB_` or
 `RUNNER_`, and must differ by more than case. Values are strings, `true`, `false` or whole numbers of up to 15 digits. Quote any
 other number, such as `1.5`, and any value that GitHub would change, such as `010`, `0x1F` or `True`. WSR also refuses the quoted form if the
 file has the same text unquoted elsewhere. Null values, `${{` and NUL bytes are always refused. An unsupported `env` anywhere in the file, and any job or

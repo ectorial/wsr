@@ -1144,7 +1144,7 @@ and `--dry-run --literal-plan` with its `wsr:plan/sh` schema keeps refusing anyt
 
 **Step variables in the guest (December 31, 2026).** `append_ubuntu_job` can also set variables per step. Such a step's
 `script.N` is `exec /usr/bin/env 'NAME=value' ... SHELL /FILE.N`, with the shell and flags above; an `sh` step's exact
-script moves to `sh.N`. Each value is single-quoted, with `'` written as `'\''`, so no shell expands it. This amends "User
+script moves to `sh.N`. Each value is single-quoted, with `'` written as `'\''`, so this line expands nothing (Bash still expands `BASH_ENV` itself, as on GitHub). This amends "User
 text is never part of the fixed line" for values only. Names and values count towards the 1 MiB limit.
 
 Why: PID 1 and its pinned digests stay as they are, and `env`, unlike `export`, sets names that `sh` treats specially
